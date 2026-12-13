@@ -1,0 +1,29 @@
+name = "JDoEScript"
+uuid = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1005"
+authors = ["JDoE contributors"]
+version = "0.0.1"
+
+[deps]
+Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
+JDoECore = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1001"
+JDoEData = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1002"
+JDoEPlatforms = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1004"
+JDoEStats = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1003"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+
+[compat]
+Distributions = "0.25"
+julia = "1.11"
+
+[sources]
+JDoECore = {path = "../JDoECore"}
+JDoEData = {path = "../JDoEData"}
+JDoEStats = {path = "../JDoEStats"}
+JDoEPlatforms = {path = "../JDoEPlatforms"}
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

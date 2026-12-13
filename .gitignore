@@ -1,0 +1,25 @@
+# Julia derived manifest & precompile/coverage artifacts
+Manifest.toml
+packages/*/Manifest.toml
+scripts/*/Manifest.toml
+*.ji
+*.cov
+coverage/
+
+# Native compiled libraries & build outputs
+*.so
+*.dll
+*.dylib
+desktop/target/
+.runtime/
+dist/
+
+# Python bytecode caches
+__pycache__/
+**/__pycache__/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*~

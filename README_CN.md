@@ -1,0 +1,167 @@
+# JDoE
+
+**开源实验设计（DOE）与交互式统计分析工作台**
+
+[官方网站](https://jdoe.dpdns.org) · [English README](README.md) · [路线图](docs/ROADMAP_CN.md) · [开源协议 (MIT)](LICENSE)
+
+[![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)](https://jdoe.dpdns.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Julia](https://img.shields.io/badge/Julia-1.11%2B%20(1.13.5)-9558B2.svg)](https://julialang.org/)
+[![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20jlrs-DEA584.svg)](https://www.rust-lang.org/)
+
+> **读音 "Jay-Doe"（当前版本：`v0.0.1` 早期预览版）。**  
+> 采用原生 **Rust / egui** 多窗口桌面前端与进程内嵌入的 **Julia** 统计计算引擎，通过 **jlrs** 进行零 JSON 序列化开销的原生数据结构通信。
+
+---
+
+## 核心特性
+
+- **完整的实验设计（DOE）体系**
+  - **定制设计（Custom Design）**：D-最优 / I-最优坐标交换、线性约束、协变量因子、难改/极难改因子、功效分析、FDS 预测方差分布与相关性色图诊断
+  - **轻松实验设计（Easy DOE）**：引导式与灵活模式全流程设计、扩充设计（Augment Design）、确定性筛选设计（DSD）与拟合
+  - **经典与特殊目的设计**：**完全析因设计**（多水平连续/分类因子、单位、响应限值与可调列宽表格）、筛选/部分析因/Plackett-Burman、响应曲面（CCD / Box-Behnken）、混料设计、田口数组、选择设计、MaxDiff、覆盖阵列、空间填充、恒定应力 ALT、非线性设计、BIBD、MSA 设计、组正交超饱和设计，以及 18 项样本量与功效分析器
+- **102 个统计与图形分析平台**
+  - **基础统计与回归建模**：分布（25+ 连续/离散分布族、一键全部拟合、拟合优度检验）、以 X 拟合 Y、拟合模型（标准最小二乘、逐步回归、MANOVA、Logistic 回归、广义线性模型 GLM、参数生存、比例风险）
+  - **最小二乘报告内嵌多响应交互式刻画器**：
+    - 实时**预测刻画器（Prediction Profiler）**：含 95% 置信带、可拖动因子垂线与“记住的设置”对比表
+    - 多响应**合意性优化（Optimization）**：支持因子上下限、因子锁定与线性约束（$\sum a_i X_i \le b$）
+    - 实时 2D **等高线刻画器（Contour Profiler）**：Marching-Squares 等高线、**超限不可行区域阴影着色（留白即为可行设计空间 Design Space）**，以及内联 3D 曲面图网格
+    - 外部学生化残差图（Bonferroni 95% 红线 + 单点 95% 绿线）、未编码估计值、内联编辑模型，以及**保存列**（预测公式列、残差、学生化残差、帽子值、Cook 距离、均值/单值置信区间、预测方差）
+  - **预测建模与专业分析**：神经网络、分割树、Bootstrap 森林、提升树、KNN、朴素贝叶斯、支持向量机 SVM、函数数据分析、高斯过程、**贝叶斯优化**（按需加载 `Turing.jl` MAP/NUTS 扩展 + 内置 **Bayes 优化模拟器**）、时间序列与预测、结构方程模型 SEM、多元分析与聚类、质量与过程控制图、可靠性与生存分析、消费者研究与生命科学分析
+- **多窗口交互式数据表与工作区**
+  - 原生 Apache Arrow IPC（`.jdoe`）数据表格式，单文件完整保存列属性（`Coding`、`DesignRole`、`ResponseLimits`、`Units`、`SpecLimits`、`Formula`）与行状态
+  - 完整 13 项**表操作**（含可视化 **JDoE 查询生成器** `SELECT/WHERE/GROUP BY/ORDER BY/LIMIT` 与 SQL 预览）、**Excel 导入向导**、**批量导入多个文件**，支持 SQLite / PostgreSQL / ODBC / HDF5 / Parquet 连接器
+  - 原生系统剪贴板多行多列复制/粘贴（`Ctrl+V` / `Ctrl+Shift+V` 带列名粘贴，支持从 Excel 等外部表格直接粘贴）、列头迷你直方图与实时汇总统计、交互式绘图工具、自包含 HTML 报告发布与 12 页首选项
+  - 内置 **JDoE 脚本** 与 **Julia 脚本** 编辑器，配备实时脚本索引、代码段库、括号匹配、代码块折叠与逐句脚本调试器
+
+---
+
+## 系统架构
+
+```mermaid
+flowchart TB
+    subgraph Desktop["Rust / egui 原生多窗口桌面端 (desktop/)"]
+        UI["独立操作系统窗口: 主窗口 · 数据表 · 报告 · 刻画器 · DOE 设计器 · 脚本编辑器"]
+        Bridge["jlrs local-rt 引擎线程 (零 JSON 原生 FFI)"]
+        UI <--> Bridge
+    end
+
+    subgraph Root["根 Julia 服务包 (src/JDoE.jl)"]
+        Dispatch["desktop_dispatch() — 表驱动操作路由器"]
+        Services["会话管理 · 表/行/列服务 · 拟合模型 · DOE · 工作区操作"]
+        LazyExt["按需懒加载扩展: JDoEGraphExt · JDoEExcelExt · JDoEStatsTuringExt"]
+        Dispatch --> Services
+        Services -. 按需 require .-> LazyExt
+    end
+
+    subgraph Headless["无头 Julia 核心计算栈 (packages/)"]
+        Core["JDoECore\n报告树契约 · AnalysisReport · Session"]
+        Data["JDoEData\nDataTable · .jdoe Arrow IPC · 公式引擎 · 13 项表操作"]
+        Stats["JDoEStats\n基于 StatsBase/Distributions/Optim/GLM/MultivariateStats/Clustering/[weakdep: Turing]"]
+        Platforms["JDoEPlatforms\n102 个分析、图形与 DOE 平台"]
+        Graph["JDoEGraph\n60 种 CairoMakie 2D/3D/三元图渲染器"]
+        Script["JDoEScript\n脚本词法/语法解析 · 解释执行 · 平台回放"]
+        Doc["JDoEDoc\n记录 · 项目 · 工作流 · 笔记本 · 应用/仪表板 · 插件"]
+        Conn["JDoEConnectors\nCSV · XLSX · SQLite · PostgreSQL · ODBC · HDF5 · Parquet"]
+    end
+
+    Bridge <--> Dispatch
+    Services --> Platforms
+    Services --> Script
+    Services --> Data
+    LazyExt --> Graph
+    LazyExt --> Doc
+    LazyExt --> Conn
+    Platforms --> Stats --> Data --> Core
+    Graph --> Data
+    Script --> Platforms
+    Doc --> Script
+    Conn --> Platforms
+```
+
+### 目录结构
+
+```text
+JDoE/
+├── desktop/                 Rust egui/eframe 多窗口桌面外壳（通过 jlrs 嵌入 Julia）
+├── src/                     根 Julia 包 `JDoE`（桌面服务层与启动预编译）
+├── ext/                     按需加载的 Julia 扩展（CairoMakie 绘图、Excel 等）
+├── packages/                8 个可独立无头使用的核心 Julia 子包
+│   ├── JDoECore/            报告树契约（`ReportNode` / `AnalysisReport`）与 `Session`
+│   ├── JDoEData/            `DataTable`、`.jdoe` Arrow I/O、公式求值与 13 项表操作
+│   ├── JDoEStats/           统计与实验设计数值内核 + 按需加载 `JDoEStatsTuringExt`
+│   ├── JDoEPlatforms/       102 个统计、质量、可靠性、预测与 DOE 平台
+│   ├── JDoEGraph/           60 种 CairoMakie 图形渲染器（PNG / SVG / PDF）
+│   ├── JDoEScript/          脚本解析器、解释器与平台脚本回放
+│   ├── JDoEDoc/             记录、项目、工作流、笔记本、仪表板与插件包
+│   └── JDoEConnectors/      Excel、SQLite、PostgreSQL、ODBC、HDF5 与 Parquet 连接器
+├── scripts/                 构建、启动、测试、sysimage 与跨平台安装包打包脚本
+├── test/                    根包集成测试与桌面桥接单测
+├── examples/                示例数据集与生物工艺案例
+└── docs/                    中英文开发路线图（`ROADMAP.md` / `ROADMAP_CN.md`）与设计规格
+```
+
+### 核心设计原则
+
+- **结构化报告树**：每个平台均返回纯数据 `AnalysisReport` 树与可复现脚本，计算与渲染彻底解耦。
+- **零 JSON 原生通信**：Rust 与 Julia 通过 `jlrs` 直接交换原生字典、字符串与数值数组。
+- **无头优先与单向依赖**：`packages/` 下全部计算层可脱离 GUI 直接用于 Julia 脚本、笔记本或 CI 流水线。
+- **快速冷启动**：重型组件（`CairoMakie`、`JDoEDoc`、`JDoEConnectors`、`Turing`）均按需懒加载。
+
+---
+
+## 快速开始
+
+### 环境依赖
+
+- **Julia** `>= 1.11`（已在 `1.13.5` 完整验证）
+- **Rust** stable 工具链 `>= 1.97`（`rustup` + `cargo`）
+- **Python 3**（运行启动、测试与打包脚本）
+- Linux 图形运行库（`libxkbcommon`、`libwayland`/`libX11`、`libGL`、`fontconfig`）或 Windows 10/11（MSVC）
+
+### 编译并启动桌面端
+
+```bash
+# 1. 首次初始化环境（实例化 Julia 依赖并拉取 Cargo 依赖）
+python3 scripts/run_egui.py --setup --release
+
+# 2. 启动 JDoE 桌面工作台
+python3 scripts/run_egui.py --offline --release
+```
+
+### 运行测试
+
+```bash
+# Rust 桌面端单元测试
+python3 scripts/test_desktop.py
+
+# Julia 全量引擎与桥接测试
+julia --project=. scripts/test_all.jl
+
+# 发布版端到端烟雾测试
+python3 scripts/run_egui.py --offline --release --smoke-test
+```
+
+### 无头 Julia 调用示例
+
+```julia
+using JDoEData, JDoEStats, JDoEPlatforms
+
+dt = read_table("examples/demo.csv")
+rep = run_platform(:Distribution, dt, RoleSpec(y = [:Y]))
+println(render_text(rep))
+```
+
+---
+
+## 路线图与待实现功能
+
+详见中文路线图 **[docs/ROADMAP_CN.md](docs/ROADMAP_CN.md)** 与英文路线图 **[docs/ROADMAP.md](docs/ROADMAP.md)**。
+
+---
+
+## 开源协议与免责声明
+
+- 本项目基于 **[MIT License](LICENSE)** 开源。
+- 官方网站：**[https://jdoe.dpdns.org](https://jdoe.dpdns.org)**
+- **独立开源声明**：JDoE 是一个完全独立的开源实验设计与统计分析工作台项目，与任何商业统计软件厂商无任何从属、背书或赞助关系。仓库内全部源码、矢量图标与文档均基于开源 Julia 与 Rust 生态独立编写。

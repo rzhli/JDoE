@@ -1,0 +1,126 @@
+name: Release Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.0.1)"
+        required: false
+        default: "0.0.1"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux (.tar.gz + .deb)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev dpkg-dev
+
+      - name: Install Julia 1.13
+        uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.13"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release binary
+        shell: bash
+        run: |
+          JDIR="$(julia --startup-file=no -e 'print(dirname(Sys.BINDIR))')"
+          export JLRS_JULIA_DIR="$JDIR"
+          export LD_LIBRARY_PATH="$JDIR/lib:$JDIR/lib/julia:${LD_LIBRARY_PATH:-}"
+          cargo build --manifest-path desktop/Cargo.toml --release --locked
+
+      - name: Package Linux .tar.gz and .deb
+        shell: bash
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
+            VER="${{ inputs.version }}"
+          fi
+          python3 scripts/package_release.py --platform linux --version "$VER"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-installers
+          path: dist/*
+
+  build-windows:
+    name: Build Windows (.zip + NSIS .exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Julia 1.13
+        uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.13"
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release binary
+        shell: pwsh
+        run: |
+          $JDIR = (julia --startup-file=no -e 'print(dirname(Sys.BINDIR))').Trim()
+          $env:JLRS_JULIA_DIR = $JDIR
+          $env:PATH = "$JDIR\bin;$env:PATH"
+          cargo build --manifest-path desktop/Cargo.toml --release --locked
+
+      - name: Package Windows .zip and NSIS .exe
+        shell: pwsh
+        run: |
+          $VER = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.version }}") { "${{ inputs.version }}" } else { "${{ github.ref_name }}".TrimStart("v") }
+          if (-not $VER) { $VER = "0.0.1" }
+          python scripts/package_release.py --platform windows --version "$VER"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: dist/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            ## JDoE ${{ github.ref_name }}
+
+            Official website: https://jdoe.dpdns.org
+
+            ### Installers & Portable Archives
+            - **Linux**: `.deb` (Debian/Ubuntu) and portable `.tar.gz`
+            - **Windows**: NSIS installer `-setup.exe` and portable `.zip`
+
+            *Prerequisites*: Julia `>= 1.11` (`1.13.x` recommended) on `PATH`.
+          files: release-assets/*

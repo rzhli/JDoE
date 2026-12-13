@@ -1,0 +1,167 @@
+# JDoE
+
+**An Open-Source Design of Experiments (DOE) and Interactive Statistical Workbench**
+
+[Website](https://jdoe.dpdns.org) · [中文文档](README_CN.md) · [Roadmap](docs/ROADMAP.md) · [License (MIT)](LICENSE)
+
+[![Version](https://img.shields.io/badge/version-0.0.1-blue.svg)](https://jdoe.dpdns.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Julia](https://img.shields.io/badge/Julia-1.11%2B%20(1.13.5)-9558B2.svg)](https://julialang.org/)
+[![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20jlrs-DEA584.svg)](https://www.rust-lang.org/)
+
+> **Pronounced "Jay-Doe" (`v0.0.1` Early Preview).**  
+> Built with a native **Rust / egui** multi-window desktop front end and an embedded **Julia** statistical engine connected in-process via **jlrs** (zero JSON serialization overhead).
+
+---
+
+## Highlights
+
+- **Comprehensive Design of Experiments (DOE)**
+  - Custom Design (D-Optimal / I-Optimal coordinate exchange, linear constraints, covariates, hard/very-hard factor changes, Power & FDS & Color Map on Correlations diagnostics)
+  - Easy DOE (Guided & Flexible end-to-end DOE workflow), Augment Design, Definitive Screening Design & Fit
+  - Classical & Special Purpose: **Full Factorial** (multi-level continuous & categorical, Units, Response Limits), Screening / Fractional Factorial / Plackett-Burman, Response Surface (CCD / Box-Behnken), Mixture, Taguchi Arrays, Choice, MaxDiff, Covering Arrays, Space Filling, Constant Stress ALT, Nonlinear, BIBD, MSA, Group Orthogonal Supersaturated, and 18 Sample Size & Power Explorers
+- **102 Analytical & Graphical Platforms**
+  - **Core & Regression**: Distribution (25+ continuous/discrete families, Fit All, GoF), Fit Y by X, Fit Model (Standard Least Squares, Stepwise, MANOVA, Logistic, GLM, Parametric Survival, Proportional Hazards)
+  - **Interactive Multi-Response Profilers** inside Fit Least Squares:
+    - Live **Prediction Profiler** with 95% confidence bands, draggable factor hairlines, and Remembered Settings
+    - Multi-response **Desirability Optimizer** with factor bounds, locks, and linear constraints ($\sum a_i X_i \le b$)
+    - Live 2D **Contour Profiler** with marching-squares iso-contours, shaded infeasible regions (clear white Design Space window), and inline 3D Surface Plot grid
+    - Externally Studentized Residuals (Bonferroni & individual 95% limits), Uncoded Estimates, inline Edit Model, and Save Columns (Prediction Formula, Residuals, Hats, Cook's D, Confidence Intervals)
+  - **Predictive & Specialized Modeling**: Neural Networks, Partition, Bootstrap Forest, Boosted Tree, KNN, Naive Bayes, SVM, Functional Data Explorer, Gaussian Process, **Bayesian Optimization** (lazy `Turing.jl` MAP/NUTS GP extension + built-in **Bayes Opt Simulator**), Time Series & Forecasting, Structural Equation Models, Multivariate & Clustering, Quality & Control Charts, Reliability & Survival, Consumer Research, and Life Sciences
+- **Interactive Multi-Window Data Table & Workspace**
+  - Native Apache Arrow IPC (`.jdoe`) table format with embedded schema, column properties (`Coding`, `DesignRole`, `ResponseLimits`, `Units`, `SpecLimits`, `Formula`), and row states
+  - Full **Tables** suite including visual **JDoE Query Builder** (`SELECT` / `WHERE` / `GROUP BY` / `ORDER BY` / `LIMIT` + SQL preview), **Excel Import Wizard**, **Import Multiple Files**, SQLite / PostgreSQL / ODBC / HDF5 / Parquet connectors
+  - Direct OS clipboard copy/paste (`Ctrl+V` / `Ctrl+Shift+V` with column names), column header mini-histograms & live summary statistics, interactive plot tools, self-contained HTML publishing, and 12-page Preferences
+  - Built-in **JDoE Script** & **Julia Script** editors with live Scripting Index, Code Snippets, Bracket Balance, Block Folding, and Step-by-Step Script Debugger
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph Desktop["Rust / egui Native Multi-Window Desktop (desktop/)"]
+        UI["OS Viewports: Home · Data Table · Reports · Profilers · DOE Builders · Script Editors"]
+        Bridge["jlrs local-rt Engine Thread (native zero-JSON FFI)"]
+        UI <--> Bridge
+    end
+
+    subgraph Root["Root Julia Service Package (src/JDoE.jl)"]
+        Dispatch["desktop_dispatch() — Table-Driven Operation Router"]
+        Services["Session · Table/Row/Col Services · Fit Model · DOE · Workspace"]
+        LazyExt["On-Demand Extensions: JDoEGraphExt · JDoEExcelExt · JDoEStatsTuringExt"]
+        Dispatch --> Services
+        Services -. lazy require .-> LazyExt
+    end
+
+    subgraph Headless["Headless Julia Stack (packages/)"]
+        Core["JDoECore\nReportNode · AnalysisReport · Session"]
+        Data["JDoEData\nDataTable · .jdoe Arrow IPC · Formulas · 13 Table Ops"]
+        Stats["JDoEStats\nStatsBase · Distributions · Optim · GLM · MultivariateStats · Clustering · [weakdep: Turing]"]
+        Platforms["JDoEPlatforms\n102 Analysis, Graph & DOE Platforms"]
+        Graph["JDoEGraph\n60 CairoMakie 2D/3D/Ternary Plot Renderers"]
+        Script["JDoEScript\nParser · Interpreter · Platform Replay"]
+        Doc["JDoEDoc\nJournals · Projects · Workflows · Notebooks · Apps · Add-Ins"]
+        Conn["JDoEConnectors\nCSV · XLSX · SQLite · PostgreSQL · ODBC · HDF5 · Parquet"]
+    end
+
+    Bridge <--> Dispatch
+    Services --> Platforms
+    Services --> Script
+    Services --> Data
+    LazyExt --> Graph
+    LazyExt --> Doc
+    LazyExt --> Conn
+    Platforms --> Stats --> Data --> Core
+    Graph --> Data
+    Script --> Platforms
+    Doc --> Script
+    Conn --> Platforms
+```
+
+### Repository Layout
+
+```text
+JDoE/
+├── desktop/                 Rust egui/eframe multi-window desktop shell (embeds Julia via jlrs)
+├── src/                     Root Julia package `JDoE` (desktop service handlers & precompile)
+├── ext/                     Lazy Julia package extensions (CairoMakie graphics, Excel, etc.)
+├── packages/                8 independent headless Julia packages (usable without the GUI)
+│   ├── JDoECore/            Report tree contract (`ReportNode`, `AnalysisReport`) & `Session`
+│   ├── JDoEData/            `DataTable`, Arrow `.jdoe` I/O, formula engine, 13 table ops
+│   ├── JDoEStats/           Statistical & DOE numerical kernels + lazy `JDoEStatsTuringExt`
+│   ├── JDoEPlatforms/       102 statistical, quality, reliability, predictive & DOE platforms
+│   ├── JDoEGraph/           60 CairoMakie plot renderers (PNG / SVG / PDF)
+│   ├── JDoEScript/          Script parser, interpreter & platform replay
+│   ├── JDoEDoc/             Journals, projects, workflows, notebooks, dashboards & add-ins
+│   └── JDoEConnectors/      Excel, SQLite, PostgreSQL, ODBC, HDF5 & Parquet connectors
+├── scripts/                 Build, launch, test, sysimage & release packaging scripts
+├── test/                    Root integration & desktop bridge tests
+├── examples/                Sample tables and bioprocess case studies
+└── docs/                    Roadmap (`ROADMAP.md` / `ROADMAP_CN.md`) & technical specs
+```
+
+### Design Principles
+
+- **Structured reports everywhere**: Every platform returns a data-only `AnalysisReport` tree plus a reproducible script—never preformatted prose strings.
+- **Zero-JSON native FFI**: Rust and Julia exchange native dictionaries, strings, and numeric arrays directly over `jlrs`.
+- **Headless-first & one-way dependencies**: Every computational layer under `packages/` runs standalone in Julia scripts, notebooks, or CI without opening a GUI.
+- **Fast startup**: Heavy packages (`CairoMakie`, `JDoEDoc`, `JDoEConnectors`, `Turing`) load lazily on demand.
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- **Julia** `>= 1.11` (tested with `1.13.5`)
+- **Rust** stable toolchain `>= 1.97` (`rustup` + `cargo`)
+- **Python 3** (for launcher & packaging scripts)
+- Linux GUI libraries (`libxkbcommon`, `libwayland`/`libX11`, `libGL`, `fontconfig`) or Windows 10/11 (MSVC)
+
+### Build & Run Desktop
+
+```bash
+# 1. First-time setup (instantiate Julia packages & fetch Cargo crates)
+python3 scripts/run_egui.py --setup --release
+
+# 2. Launch JDoE Desktop
+python3 scripts/run_egui.py --offline --release
+```
+
+### Run Tests
+
+```bash
+# Rust desktop unit tests
+python3 scripts/test_desktop.py
+
+# Julia package & desktop-bridge test suite
+julia --project=. scripts/test_all.jl
+
+# End-to-end release smoke test
+python3 scripts/run_egui.py --offline --release --smoke-test
+```
+
+### Headless Julia Usage
+
+```julia
+using JDoEData, JDoEStats, JDoEPlatforms
+
+dt = read_table("examples/demo.csv")
+rep = run_platform(:Distribution, dt, RoleSpec(y = [:Y]))
+println(render_text(rep))
+```
+
+---
+
+## Roadmap & What's Next
+
+See the full bilingual roadmap in **[docs/ROADMAP.md](docs/ROADMAP.md)** / **[docs/ROADMAP_CN.md](docs/ROADMAP_CN.md)** for completed phases (`P0`–`P8`) and planned `v0.0.2` → `v1.0.0` milestones.
+
+---
+
+## License & Disclaimer
+
+- Released under the **[MIT License](LICENSE)**.
+- Official website: **[https://jdoe.dpdns.org](https://jdoe.dpdns.org)**
+- **Independent project notice**: JDoE is an independent open-source statistical and experimental-design workbench. It is not affiliated with, endorsed by, or sponsored by any commercial statistical software vendor. All code, icons, and documentation in this repository are independently authored using open-source Julia and Rust ecosystems.

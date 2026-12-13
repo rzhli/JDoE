@@ -1,0 +1,45 @@
+name = "JDoE"
+uuid = "aabd1e15-8be8-49e0-886a-3526c647be9c"
+version = "0.0.1"
+authors = ["JDoE contributors"]
+
+[deps]
+Base64 = "2a0f44e3-6c83-55bd-87e4-b1978d98bd5f"
+JDoEConnectors = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1008"
+JDoECore = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1001"
+JDoEData = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1002"
+JDoEDoc = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1007"
+JDoEGraph = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1006"
+JDoEPlatforms = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1004"
+JDoEScript = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1005"
+JDoEStats = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1003"
+JlrsCore = "29be08bc-e5fd-4da2-bbc1-72011c6ea2c9"
+PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
+Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
+
+[sources]
+JDoEConnectors = {path = "packages/JDoEConnectors"}
+JDoECore = {path = "packages/JDoECore"}
+JDoEData = {path = "packages/JDoEData"}
+JDoEDoc = {path = "packages/JDoEDoc"}
+JDoEGraph = {path = "packages/JDoEGraph"}
+JDoEPlatforms = {path = "packages/JDoEPlatforms"}
+JDoEScript = {path = "packages/JDoEScript"}
+JDoEStats = {path = "packages/JDoEStats"}
+
+[extensions]
+JDoEExcelExt = "JDoEConnectors"
+JDoEGraphConnectorsExt = ["JDoEGraph", "JDoEConnectors"]
+JDoEGraphExt = "JDoEGraph"
+
+[compat]
+JlrsCore = "0.8.0"
+PrecompileTools = "1.2"
+Turing = "0.49.0"
+julia = "1.11"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

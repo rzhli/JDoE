@@ -1,0 +1,201 @@
+@testset "Analyze wiring: MatchedPairs, ProcessCapability, ControlChart options, OC Curves, Fit Model personalities" begin
+    dt = DataTable("AnalyzeWire"; columns = [
+        Column("Before", Float64[10.0, 12.0, 11.5, 13.0, 14.0, 12.5, 11.0, 13.5, 12.2, 11.8]),
+        Column("After",  Float64[11.0, 13.2, 12.1, 13.8, 15.1, 13.0, 11.8, 14.2, 12.9, 12.6]),
+        Column("Third",  Float64[10.8, 12.9, 11.9, 13.5, 14.8, 12.8, 11.5, 14.0, 12.5, 12.1]),
+        Column("Proc",   Float64[10.1, 10.4, 9.8, 10.2, 10.0, 9.9, 10.3, 10.1, 10.0, 10.2];
+               properties = ColumnProperty[SpecLimits(lsl = 9.5, target = 10.0, usl = 10.5)]),
+        Column("Grp",    String["G1", "G1", "G2", "G2", "G3", "G3", "G4", "G4", "G5", "G5"]),
+        Column("Phase",  String["P1", "P1", "P1", "P1", "P1", "P2", "P2", "P2", "P2", "P2"]),
+        Column("Def",    Float64[2, 3, 1, 4, 2, 3, 2, 1, 2, 3]),
+        Column("Units",  Float64[50, 50, 50, 50, 50, 50, 50, 50, 50, 50]),
+        Column("Time",   Float64[5, 8, 12, 15, 20, 25, 30, 35, 40, 45]),
+        Column("Cens",   Int64[0, 0, 1, 0, 0, 1, 0, 0, 0, 1]),
+        Column("X",      Float64[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]),
+        Column("Freq",   Int64[1, 1, 2, 1, 1, 1, 2, 1, 1, 1]),
+        Column("Cat",    String["Lo", "Lo", "Lo", "Lo", "Lo", "Hi", "Hi", "Hi", "Hi", "Hi"]),
+    ])
+
+    @testset "MatchedPairs platform, replay and desktop launch" begin
+        @test :MatchedPairs in platform_names()
+        rep = run_platform(:MatchedPairs, dt, RoleSpec(y = [:Before, :After, :Third]))
+        @test rep.platform === :MatchedPairs
+        @test length(rep.root.children) == 3  # 3 choose 2 pairs
+        replay = only(run_script(rep.script[1]; table = dt))
+        @test replay.platform === :MatchedPairs
+        @test length(replay.root.children) == 3
+
+        rep_by = run_platform(:MatchedPairs, dt, RoleSpec(y = [:Before, :After], by = [:Phase], freq = [:Freq]); level = 0.90)
+        @test length(rep_by.root.children) == 2
+        replay_by = only(run_script(rep_by.script[1]; table = dt))
+        @test replay_by.platform === :MatchedPairs
+
+        @test_throws ArgumentError run_platform(:MatchedPairs, dt, RoleSpec(y = [:Before]))
+        @test_throws ArgumentError run_platform(:MatchedPairs, dt, RoleSpec(y = [:Before, :Grp]))
+
+        JDoE.SESSION[] = Session(dt, "AnalyzeWire", String[])
+        r = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "launch", "platform" => "MatchedPairs",
+            "roles" => Dict("y" => ["Before", "After"]),
+            "options" => Dict("alpha" => "0.1"),
+        ))
+        @test r["ok"]
+        @test r["snapshot"]["report"]["platform"] == "MatchedPairs"
+        @test !isempty(r["snapshot"]["plot_paths"])
+    end
+
+    @testset "ProcessCapability platform, replay and desktop launch" begin
+        @test :ProcessCapability in platform_names()
+        rep = run_platform(:ProcessCapability, dt, RoleSpec(y = [:Proc]))
+        @test rep.platform === :ProcessCapability
+        replay = only(run_script(rep.script[1]; table = dt))
+        @test replay.platform === :ProcessCapability
+
+        # Column without SpecLimits fails unless manual override is provided.
+        @test_throws ArgumentError run_platform(:ProcessCapability, dt, RoleSpec(y = [:Before]))
+        rep_ov = run_platform(:ProcessCapability, dt, RoleSpec(y = [:Before]);
+                              options = Dict(:lsl => 9.0, :target => 12.0, :usl => 15.0))
+        replay_ov = only(run_script(rep_ov.script[1]; table = dt))
+        @test replay_ov.platform === :ProcessCapability
+
+        JDoE.SESSION[] = Session(dt, "AnalyzeWire", String[])
+        r1 = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "launch", "platform" => "ProcessCapability",
+            "roles" => Dict("y" => ["Proc"]),
+            "options" => Dict{String,Any}(),
+        ))
+        @test r1["ok"]
+        @test !isempty(r1["snapshot"]["plot_paths"])
+
+        r2 = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "launch", "platform" => "ProcessCapability",
+            "roles" => Dict("y" => ["Before"]),
+            "options" => Dict("lsl" => "9", "target" => "12", "usl" => "15", "alpha" => "0.05"),
+        ))
+        @test r2["ok"]
+
+        r_bad = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "launch", "platform" => "ProcessCapability",
+            "roles" => Dict("y" => ["Before"]),
+            "options" => Dict{String,Any}(),
+        ))
+        @test !r_bad["ok"]
+        @test occursin("Spec Limits", r_bad["error"])
+    end
+
+    @testset "ControlChart presets and options via desktop launch" begin
+        JDoE.SESSION[] = Session(dt, "AnalyzeWire", String[])
+        cases = [
+            ("imr", "Before", String[], Dict("range_span" => "2", "median_moving_range" => false, "tests" => true)),
+            ("xbar_r", "Before", ["Grp"], Dict("k" => "3", "phase" => "Phase", "oc_curve" => true)),
+            ("xbar_s", "Before", ["Grp"], Dict("k" => "3")),
+            ("xbar", "Before", ["Grp"], Dict("k" => "3")),
+            ("r", "Before", ["Grp"], Dict("k" => "3")),
+            ("s", "Before", ["Grp"], Dict("k" => "3")),
+            ("im", "Before", String[], Dict("k" => "3")),
+            ("mr", "Before", String[], Dict("k" => "3")),
+            ("run", "Before", String[], Dict{String,Any}()),
+            ("p", "Def", String[], Dict("sample_size" => "50", "oc_curve" => true)),
+            ("np", "Def", String[], Dict("sample_size" => "Units")),
+            ("c", "Def", String[], Dict("k" => "3")),
+            ("u", "Def", String[], Dict("sample_size" => "Units")),
+            ("levey_jennings", "Before", String[], Dict("k" => "3")),
+            ("presummarize", "Before", ["Grp"], Dict("on" => "means")),
+            ("presummarize", "Before", ["Grp"], Dict("on" => "std_devs")),
+            ("uwma", "Before", String[], Dict("span" => "3")),
+            ("ewma", "Before", String[], Dict("weight" => "0.25")),
+            ("cusum", "Before", String[], Dict("h" => "5", "shift" => "1", "head_start" => "0", "two_sided" => true, "data_units" => false)),
+        ]
+        for (chart, ycol, xcols, extra) in cases
+            roles = isempty(xcols) ? Dict("y" => [ycol]) : Dict("y" => [ycol], "x" => xcols)
+            opts = merge(Dict{String,Any}("chart" => chart), extra)
+            r = JDoE.desktop_dispatch(Dict{String,Any}(
+                "op" => "launch", "platform" => "ControlChart",
+                "roles" => roles, "options" => opts,
+            ))
+            @test r["ok"]
+        end
+        r_bad = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "launch", "platform" => "ControlChart",
+            "roles" => Dict("y" => ["Before"]),
+            "options" => Dict("chart" => "nonexistent"),
+        ))
+        @test !r_bad["ok"]
+    end
+
+    @testset "Standalone OC Curves via desktop_dispatch" begin
+        # Works with no open data table.
+        JDoE.SESSION[] = Session()
+        for (kind, lcl, ucl, n, probe) in [
+            ("xbar", "-3", "3", "5", "1.5"),
+            ("p", "0", "0.2", "50", "0.12"),
+            ("np", "0", "10", "50", "6"),
+            ("c", "0", "10", "1", "7"),
+            ("u", "0", "2", "5", "1.2"),
+        ]
+            r = JDoE.desktop_dispatch(Dict{String,Any}(
+                "op" => "oc_curve", "kind" => kind, "lcl" => lcl, "ucl" => ucl,
+                "n" => n, "sigma" => "1", "center" => "0", "probe" => probe,
+            ))
+            @test r["ok"]
+            @test r["snapshot"]["report"]["platform"] == "OCCurve"
+            @test !isempty(r["snapshot"]["plot_paths"])
+        end
+        @test !JDoE.desktop_dispatch(Dict{String,Any}("op" => "oc_curve", "kind" => "xbar", "lcl" => "5", "ucl" => "2", "n" => "5"))["ok"]
+        @test !JDoE.desktop_dispatch(Dict{String,Any}("op" => "oc_curve", "kind" => "p", "lcl" => "-0.1", "ucl" => "0.5", "n" => "50"))["ok"]
+    end
+
+    @testset "Fit Model multi-personality desktop backend" begin
+        JDoE.SESSION[] = Session(dt, "AnalyzeWire", String[])
+        ref = JDoE.desktop_dispatch(Dict{String,Any}("op" => "refresh"))
+        gen = ref["snapshot"]["table_generation"]
+        src = JDoE.desktop_dispatch(Dict{String,Any}("op" => "fit_model_source", "table_generation" => gen))
+        @test src["ok"]
+        @test all(c -> haskey(c, "numeric"), src["data"]["columns"])
+
+        r_ps = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "fit_model_run", "table_generation" => gen,
+            "personality" => "parametric_survival",
+            "y" => ["Time"], "effects" => [["X"]], "censor" => "Cens", "censor_code" => "1",
+            "distribution" => "weibull", "freq" => ["Freq"], "save_setup" => false,
+        ))
+        @test r_ps["ok"]
+        @test occursin("Parametric Survival", r_ps["snapshot"]["report_text"])
+
+        r_ph = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "fit_model_run", "table_generation" => gen,
+            "personality" => "proportional_hazard",
+            "y" => ["Time"], "effects" => [["X"]], "censor" => "Cens", "censor_code" => "1",
+            "ties" => "efron", "risk_ratios" => true, "baseline_survival" => true,
+            "save_setup" => false,
+        ))
+        @test r_ph["ok"]
+        @test occursin("Proportional Hazards", r_ph["snapshot"]["report_text"])
+
+        r_nl = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "fit_model_run", "table_generation" => gen,
+            "personality" => "nominal_logistic",
+            "y" => ["Cat"], "effects" => [["X"]], "odds_ratios" => true, "save_setup" => false,
+        ))
+        @test r_nl["ok"]
+        @test occursin("Nominal Logistic", r_nl["snapshot"]["report_text"])
+
+        r_ol = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "fit_model_run", "table_generation" => gen,
+            "personality" => "ordinal_logistic",
+            "y" => ["Cat"], "effects" => [["X"]], "save_setup" => false,
+        ))
+        @test r_ol["ok"]
+        @test occursin("Ordinal Logistic", r_ol["snapshot"]["report_text"])
+
+        r_glm = JDoE.desktop_dispatch(Dict{String,Any}(
+            "op" => "fit_model_run", "table_generation" => gen,
+            "personality" => "generalized_linear_model",
+            "y" => ["Before"], "effects" => [["X"]],
+            "glm_distribution" => "normal", "link" => "identity", "overdispersion" => true,
+            "save_setup" => false,
+        ))
+        @test r_glm["ok"]
+        @test occursin("Generalized Linear Model", r_glm["snapshot"]["report_text"])
+    end
+end
