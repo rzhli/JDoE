@@ -193,7 +193,10 @@ impl Dialog {
                             .map_err(|_| "The selected filename is not UTF-8.".to_owned())?;
                         // Remove only the helper's terminator. Spaces and embedded line
                         // breaks are valid in real paths (including the bioprocess case).
-                        let path = text.strip_suffix('\n').unwrap_or(&text);
+                        let path = text
+                            .strip_suffix("\r\n")
+                            .or_else(|| text.strip_suffix('\n'))
+                            .unwrap_or(&text);
                         if path.is_empty() {
                             Ok(Outcome::Cancelled)
                         } else {
@@ -214,7 +217,7 @@ impl Drop for Dialog {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn test_helper(path: &Path, exit: u8, confirm: u8) -> (PathBuf, Helper) {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!(

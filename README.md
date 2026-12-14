@@ -9,7 +9,7 @@
 [![Julia](https://img.shields.io/badge/Julia-1.11%2B%20(1.13.5)-9558B2.svg)](https://julialang.org/)
 [![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20jlrs-DEA584.svg)](https://www.rust-lang.org/)
 
-> **Pronounced "Jay-Doe" (`v0.0.1` Early Preview).**  
+> **J = Julia, DoE = Design of Experiments** (`v0.0.1` Early Preview).  
 > Built with a native **Rust / egui** multi-window desktop front end and an embedded **Julia** statistical engine connected in-process via **jlrs** (zero JSON serialization overhead).
 
 ---

@@ -9,7 +9,7 @@
 [![Julia](https://img.shields.io/badge/Julia-1.11%2B%20(1.13.5)-9558B2.svg)](https://julialang.org/)
 [![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20jlrs-DEA584.svg)](https://www.rust-lang.org/)
 
-> **读音 "Jay-Doe"（当前版本：`v0.0.1` 早期预览版）。**  
+> **J = Julia，DoE = Design of Experiments（实验设计）**（当前版本：`v0.0.1` 早期预览版）。  
 > 采用原生 **Rust / egui** 多窗口桌面前端与进程内嵌入的 **Julia** 统计计算引擎，通过 **jlrs** 进行零 JSON 序列化开销的原生数据结构通信。
 
 ---

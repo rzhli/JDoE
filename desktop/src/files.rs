@@ -507,6 +507,7 @@ impl FilePicker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     fn run(picker: &mut FilePicker) -> (bool, Option<String>) {
         let ctx = egui::Context::default();
         let mut open = true;
@@ -521,6 +522,7 @@ mod tests {
         }
         (open, result)
     }
+    #[cfg(unix)]
     #[test]
     fn native_selection_preserves_unicode_whitespace_and_embedded_newlines() {
         let dir = std::env::temp_dir();
@@ -535,6 +537,7 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir_all(fixture).unwrap();
     }
+    #[cfg(unix)]
     #[test]
     fn native_cancel_and_failure_never_return_a_selected_file() {
         for code in [1, 2] {
@@ -551,6 +554,7 @@ mod tests {
             std::fs::remove_dir_all(fixture).unwrap();
         }
     }
+    #[cfg(unix)]
     #[test]
     fn helper_launch_error_with_exit_one_is_visible_instead_of_cancellation() {
         let (fixture, helper) = crate::native_dialog::test_helper(Path::new(""), 1, 0);
@@ -564,6 +568,7 @@ mod tests {
         assert!(picker.error.contains("Unknown option"));
         std::fs::remove_dir_all(fixture).unwrap();
     }
+    #[cfg(unix)]
     #[test]
     fn native_save_confirms_the_final_path_after_adding_its_extension() {
         for confirm in [0, 1] {
