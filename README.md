@@ -112,7 +112,17 @@ JDoE/
 
 ## Quick Start
 
-### Prerequisites
+### Install Prebuilt Packages (Recommended, Self-Contained)
+
+Download the latest release from [GitHub Releases](https://github.com/rzhli/JDoE/releases):
+- **Windows**: `jdoe-*-windows-x86_64-setup.exe` (installer; precompiles offline during setup) or portable `.zip`
+- **Linux**: `jdoe_*_amd64.deb` (Debian/Ubuntu; precompiles offline during install) or portable `.tar.gz`
+
+All release packages bundle the matched **Julia 1.13 runtime** and **all required packages**—no separate Julia installation or internet access is required.
+
+### Build from Source
+
+#### Prerequisites
 
 - **Julia** `>= 1.11` (tested with `1.13.5`)
 - **Rust** stable toolchain `>= 1.97` (`rustup` + `cargo`)

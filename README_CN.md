@@ -112,7 +112,17 @@ JDoE/
 
 ## 快速开始
 
-### 环境依赖
+### 直接下载安装包（推荐，全自包含离线即用）
+
+前往 [GitHub Releases](https://github.com/rzhli/JDoE/releases) 下载对应平台安装包：
+- **Windows**：`jdoe-*-windows-x86_64-setup.exe`（安装向导，安装末尾自动离线预编译）或便携 `.zip`
+- **Linux**：`jdoe_*_amd64.deb`（Debian/Ubuntu 安装包，安装时自动离线预编译）或便携 `.tar.gz`
+
+发行版安装包均已内置匹配的 **Julia 1.13 运行时**与**全部统计/绘图依赖包**，无需提前安装 Julia，也无需联网下载依赖。
+
+### 从源码编译
+
+#### 环境依赖
 
 - **Julia** `>= 1.11`（已在 `1.13.5` 完整验证）
 - **Rust** stable 工具链 `>= 1.97`（`rustup` + `cargo`）

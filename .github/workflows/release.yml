@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-linux:
-    name: Build Linux (.tar.gz + .deb)
+    name: Build Linux (Self-Contained .tar.gz + .deb)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +34,16 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Populate isolated offline Julia depot
+        shell: bash
+        run: |
+          BUNDLE_DEPOT="${RUNNER_TEMP}/jdoe-bundle-depot"
+          rm -rf "$BUNDLE_DEPOT"
+          mkdir -p "$BUNDLE_DEPOT"
+          JULIA_DEPOT_PATH="$BUNDLE_DEPOT:" JULIA_LOAD_PATH="@:@v#.#:@stdlib" \
+            julia --startup-file=no --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
+          du -sh "$BUNDLE_DEPOT/packages" "$BUNDLE_DEPOT/artifacts" || true
+
       - name: Build release binary
         shell: bash
         run: |
@@ -42,14 +52,44 @@ jobs:
           export LD_LIBRARY_PATH="$JDIR/lib:$JDIR/lib/julia:${LD_LIBRARY_PATH:-}"
           cargo build --manifest-path desktop/Cargo.toml --release --locked
 
-      - name: Package Linux .tar.gz and .deb
+      - name: Package self-contained Linux .tar.gz and .deb
         shell: bash
         run: |
           VER="${GITHUB_REF_NAME#v}"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
             VER="${{ inputs.version }}"
           fi
-          python3 scripts/package_release.py --platform linux --version "$VER"
+          JDIR="$(julia --startup-file=no -e 'print(dirname(Sys.BINDIR))')"
+          python3 scripts/package_release.py \
+            --platform linux \
+            --version "$VER" \
+            --julia-dir "$JDIR" \
+            --depot-dir "${RUNNER_TEMP}/jdoe-bundle-depot"
+          rm -rf "${RUNNER_TEMP}/jdoe-bundle-depot"
+
+      - name: Offline end-to-end smoke test (no system Julia, no network)
+        shell: bash
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
+            VER="${{ inputs.version }}"
+          fi
+          SMOKE="${RUNNER_TEMP}/jdoe-smoke"
+          rm -rf "$SMOKE"
+          mkdir -p "$SMOKE/data" "$SMOKE/config"
+          tar -xzf "dist/jdoe-${VER}-linux-x86_64.tar.gz" -C "$SMOKE"
+          APP="$SMOKE/jdoe-${VER}-linux-x86_64"
+          # Strip system Julia from PATH to prove the bundle is truly self-contained
+          CLEAN_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          env -i HOME="$SMOKE" PATH="$CLEAN_PATH" \
+            XDG_DATA_HOME="$SMOKE/data" XDG_CONFIG_HOME="$SMOKE/config" \
+            JDOE_PREPARE_OPTIONAL=1 \
+            "$APP/bin/precompile.sh" "$SMOKE/data/jdoe/depot"
+          env -i HOME="$SMOKE" PATH="$CLEAN_PATH" \
+            XDG_DATA_HOME="$SMOKE/data" XDG_CONFIG_HOME="$SMOKE/config" \
+            JDOE_PREPARE_OPTIONAL=1 \
+            "$APP/jdoe" --startup-check
+          rm -rf "$SMOKE"
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
@@ -58,7 +98,7 @@ jobs:
           path: dist/*
 
   build-windows:
-    name: Build Windows (.zip + NSIS .exe)
+    name: Build Windows (Self-Contained .zip + NSIS .exe)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +111,16 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Populate isolated offline Julia depot
+        shell: pwsh
+        run: |
+          $BUNDLE_DEPOT = Join-Path $env:RUNNER_TEMP "jdoe-bundle-depot"
+          if (Test-Path $BUNDLE_DEPOT) { Remove-Item -Recurse -Force $BUNDLE_DEPOT }
+          New-Item -ItemType Directory -Force -Path $BUNDLE_DEPOT | Out-Null
+          $env:JULIA_DEPOT_PATH = "$BUNDLE_DEPOT;"
+          $env:JULIA_LOAD_PATH = "@;@v#.#;@stdlib"
+          julia --startup-file=no --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
+
       - name: Build release binary
         shell: pwsh
         run: |
@@ -79,12 +129,54 @@ jobs:
           $env:PATH = "$JDIR\bin;$env:PATH"
           cargo build --manifest-path desktop/Cargo.toml --release --locked
 
-      - name: Package Windows .zip and NSIS .exe
+      - name: Ensure NSIS is installed
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") -and
+              -not (Test-Path "C:\Program Files\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+
+      - name: Package self-contained Windows .zip and NSIS .exe
+        shell: pwsh
+        env:
+          JDOE_REQUIRE_NSIS: "1"
+        run: |
+          $VER = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.version }}") { "${{ inputs.version }}" } else { "${{ github.ref_name }}".TrimStart("v") }
+          if (-not $VER) { $VER = "0.0.1" }
+          $JDIR = (julia --startup-file=no -e 'print(dirname(Sys.BINDIR))').Trim()
+          $BUNDLE_DEPOT = Join-Path $env:RUNNER_TEMP "jdoe-bundle-depot"
+          python scripts/package_release.py `
+            --platform windows `
+            --version "$VER" `
+            --julia-dir "$JDIR" `
+            --depot-dir "$BUNDLE_DEPOT"
+          Remove-Item -Recurse -Force $BUNDLE_DEPOT
+
+      - name: Offline end-to-end smoke test (no system Julia, no network)
         shell: pwsh
         run: |
           $VER = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.version }}") { "${{ inputs.version }}" } else { "${{ github.ref_name }}".TrimStart("v") }
           if (-not $VER) { $VER = "0.0.1" }
-          python scripts/package_release.py --platform windows --version "$VER"
+          $SMOKE = Join-Path $env:RUNNER_TEMP "jdoe-smoke"
+          if (Test-Path $SMOKE) { Remove-Item -Recurse -Force $SMOKE }
+          New-Item -ItemType Directory -Force -Path "$SMOKE\localappdata", "$SMOKE\appdata" | Out-Null
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "dist\jdoe-$VER-windows-x86_64.zip" "$SMOKE"
+          $APP = Join-Path $SMOKE "jdoe-$VER-windows-x86_64"
+          # Strip system Julia from PATH to prove the bundle is truly self-contained
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
+          $env:LOCALAPPDATA = "$SMOKE\localappdata"
+          $env:APPDATA = "$SMOKE\appdata"
+          $env:JULIA_DEPOT_PATH = ""
+          $env:JULIA_PROJECT = ""
+          $env:JLRS_JULIA_DIR = ""
+          $env:JDOE_PREPARE_OPTIONAL = "1"
+          & "$APP\bin\precompile.bat"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$APP\jdoe.bat" --startup-check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Recurse -Force $SMOKE
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -118,9 +210,9 @@ jobs:
 
             Official website: https://jdoe.dpdns.org
 
-            ### Installers & Portable Archives
-            - **Linux**: `.deb` (Debian/Ubuntu) and portable `.tar.gz`
-            - **Windows**: NSIS installer `-setup.exe` and portable `.zip`
+            ### Self-Contained Offline Installers & Portable Archives
+            Every package below bundles the matched **Julia 1.13 runtime** and **all required statistical & graphics packages**. **No separate Julia installation or internet connection is required.**
 
-            *Prerequisites*: Julia `>= 1.11` (`1.13.x` recommended) on `PATH`.
+            - **Windows**: `jdoe-*-windows-x86_64-setup.exe` (NSIS installer with offline precompilation during setup) and portable `jdoe-*-windows-x86_64.zip`
+            - **Linux**: `jdoe_*_amd64.deb` (Debian/Ubuntu package with offline `postinst` precompilation) and portable `jdoe-*-linux-x86_64.tar.gz`
           files: release-assets/*
