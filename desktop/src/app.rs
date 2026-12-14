@@ -5375,13 +5375,9 @@ impl Workbench {
                                     egui::ViewportCommand::Focus,
                                 );
                                 ctx.request_repaint_of(egui::ViewportId::ROOT);
-                                // Wayland compositors (e.g. KDE KWin) ignore cross-window
-                                // focus_window() without an xdg_activation token; minimizing
-                                // the covering child window via xdg_toplevel_set_minimized
-                                // immediately reveals and focuses JDoE Home underneath.
                                 #[cfg(target_os = "linux")]
                                 if !cfg!(test) && std::env::var_os("WAYLAND_DISPLAY").is_some() {
-                                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                                    activate_home_on_wayland(ctx);
                                 }
                             }
                             ui.separator();
@@ -5912,6 +5908,71 @@ impl eframe::App for Workbench {
                 crate::scripts::Action::SetScale(scale) => self.set_scale(ctx, scale),
             }
         }
+    }
+}
+
+/// On Linux Wayland, compositors ignore cross-window `focus_window()` and
+/// `Minimized(false)` from another surface. On KDE Plasma 6 (KWin), a tiny
+/// ephemeral KWin script un-minimizes and activates `JDoE Home` without
+/// minimizing the current data/report window.
+#[cfg(target_os = "linux")]
+fn activate_home_on_wayland(ctx: &egui::Context) {
+    let is_kde = std::env::var("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .to_uppercase()
+        .contains("KDE");
+    let qdbus = if is_kde {
+        ["qdbus6", "qdbus"].into_iter().find(|bin| {
+            std::env::var_os("PATH").is_some_and(|paths| {
+                std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file())
+            })
+        })
+    } else {
+        None
+    };
+    if let Some(bin) = qdbus {
+        std::thread::spawn(move || {
+            let script_path = std::env::temp_dir().join(format!(
+                "jdoe-focus-home-{}.js",
+                std::process::id()
+            ));
+            let js = "for (const w of workspace.windowList()) {\n\
+                if (w.caption === \"JDoE Home\" || w.caption === \"JDoE 主窗口\") {\n\
+                    w.minimized = false;\n\
+                    workspace.activeWindow = w;\n\
+                    break;\n\
+                }\n\
+            }\n";
+            if std::fs::write(&script_path, js).is_ok() {
+                let name = "jdoe_focus_home";
+                let _ = std::process::Command::new(bin)
+                    .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", name])
+                    .output();
+                if let Ok(out) = std::process::Command::new(bin)
+                    .args([
+                        "org.kde.KWin",
+                        "/Scripting",
+                        "org.kde.kwin.Scripting.loadScript",
+                        &script_path.to_string_lossy(),
+                        name,
+                    ])
+                    .output()
+                {
+                    if out.status.success() {
+                        let _ = std::process::Command::new(bin)
+                            .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.start"])
+                            .output();
+                        let _ = std::process::Command::new(bin)
+                            .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", name])
+                            .output();
+                    }
+                }
+                let _ = std::fs::remove_file(&script_path);
+            }
+        });
+    } else {
+        // Non-KDE Wayland fallback: step the covering child window aside.
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
     }
 }
 
