@@ -574,6 +574,7 @@ impl ClassicalDoeDialog {
     fn show_ff_contents(&mut self, ui: &mut egui::Ui, busy: bool) -> (Option<Value>, bool) {
         let mut close = false;
         let mut request = None;
+        let panel_bottom = ui.max_rect().bottom();
         ui.add_enabled_ui(!self.pending && !busy, |ui| {
             egui::ScrollArea::vertical().id_salt("ff_main_scroll").show(ui, |ui| {
                 ui.horizontal(|ui| {
@@ -1008,25 +1009,31 @@ impl ClassicalDoeDialog {
                 if !self.preview_notes.is_empty() {
                     ui.separator();
                     ui.strong(&self.preview_notes);
-                    egui::ScrollArea::both()
-                        .auto_shrink([false, true])
-                        .id_salt("ff_preview_grid")
-                        .max_height(260.0)
+                    let preview_h = (panel_bottom - ui.cursor().top() - 8.0).max(260.0);
+                    egui::Frame::group(ui.style())
+                        .fill(egui::Color32::WHITE)
                         .show(ui, |ui| {
-                            egui::Grid::new("ff_preview_table")
-                                .striped(true)
-                                .spacing([10.0, 3.0])
+                            egui::ScrollArea::both()
+                                .auto_shrink([false, false])
+                                .id_salt("ff_preview_grid")
+                                .min_scrolled_height(preview_h)
+                                .max_height(preview_h)
                                 .show(ui, |ui| {
-                                    for c in &self.preview_columns {
-                                        ui.strong(c);
-                                    }
-                                    ui.end_row();
-                                    for row in self.preview_rows.iter().take(60) {
-                                        for cell in row {
-                                            ui.label(cell);
-                                        }
-                                        ui.end_row();
-                                    }
+                                    egui::Grid::new("ff_preview_table")
+                                        .striped(true)
+                                        .spacing([10.0, 3.0])
+                                        .show(ui, |ui| {
+                                            for c in &self.preview_columns {
+                                                ui.strong(c);
+                                            }
+                                            ui.end_row();
+                                            for row in self.preview_rows.iter().take(200) {
+                                                for cell in row {
+                                                    ui.label(cell);
+                                                }
+                                                ui.end_row();
+                                            }
+                                        });
                                 });
                         });
                 }

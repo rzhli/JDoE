@@ -5375,6 +5375,14 @@ impl Workbench {
                                     egui::ViewportCommand::Focus,
                                 );
                                 ctx.request_repaint_of(egui::ViewportId::ROOT);
+                                // Wayland compositors (e.g. KDE KWin) ignore cross-window
+                                // focus_window() without an xdg_activation token; minimizing
+                                // the covering child window via xdg_toplevel_set_minimized
+                                // immediately reveals and focuses JDoE Home underneath.
+                                #[cfg(target_os = "linux")]
+                                if !cfg!(test) && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                                }
                             }
                             ui.separator();
                         }
