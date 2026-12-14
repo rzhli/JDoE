@@ -799,11 +799,57 @@ impl ClassicalDoeDialog {
                                                         }
                                                     });
                                                     row.col(|ui| {
-                                                        ui.label(if f.categorical {
+                                                        let prev_cat = f.categorical;
+                                                        let role_txt = if f.categorical {
                                                             t("Categorical", "分类")
                                                         } else {
                                                             t("Continuous", "连续")
-                                                        });
+                                                        };
+                                                        egui::ComboBox::from_id_salt(("ff_frole", i))
+                                                            .width((ui.available_width() - 4.0).max(82.0))
+                                                            .selected_text(role_txt)
+                                                            .show_ui(ui, |ui| {
+                                                                ui.selectable_value(
+                                                                    &mut f.categorical,
+                                                                    false,
+                                                                    t("Continuous", "连续"),
+                                                                );
+                                                                ui.selectable_value(
+                                                                    &mut f.categorical,
+                                                                    true,
+                                                                    t("Categorical", "分类"),
+                                                                );
+                                                            });
+                                                        if f.categorical != prev_cat {
+                                                            if !f.categorical {
+                                                                let all_num = f
+                                                                    .values
+                                                                    .iter()
+                                                                    .all(|s| s.trim().parse::<f64>().is_ok());
+                                                                if !all_num {
+                                                                    let lv = f.values.len().max(2);
+                                                                    f.values = (0..lv)
+                                                                        .map(|k| {
+                                                                            let v = -1.0
+                                                                                + 2.0 * (k as f64)
+                                                                                    / ((lv - 1) as f64);
+                                                                            if (v - v.round()).abs() < 1e-9 {
+                                                                                format!("{}", v.round() as i64)
+                                                                            } else {
+                                                                                format!("{v:.3}")
+                                                                            }
+                                                                        })
+                                                                        .collect();
+                                                                }
+                                                                f.low = f.values.first().cloned().unwrap_or_else(|| "-1".into());
+                                                                f.high = f.values.last().cloned().unwrap_or_else(|| "1".into());
+                                                            } else {
+                                                                f.l1 = f.values.first().cloned().unwrap_or_else(|| "L1".into());
+                                                                f.l2 = f.values.get(1).cloned().unwrap_or_else(|| "L2".into());
+                                                            }
+                                                            self.preview_rows.clear();
+                                                            self.preview_notes.clear();
+                                                        }
                                                     });
                                                     row.col(|ui| {
                                                         for val in &mut f.values {

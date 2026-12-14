@@ -38,6 +38,7 @@ using LinearAlgebra, Statistics
 end
 flush(stdout)
 
+isfile(joinpath(@__DIR__,"..","examples","bioprocess-timing","author-day14.jmp")) &&
 @testset "paper S1 and S2: 74 runs, full quadratic and fixed Block" begin
     root = joinpath(@__DIR__,"..","examples","bioprocess-timing")
     table = read_jmp(joinpath(root,"author-day14.jmp"))

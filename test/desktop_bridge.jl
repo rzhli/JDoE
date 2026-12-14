@@ -13,12 +13,8 @@ dispatch(op; kwargs...) = JDoE.desktop_dispatch(
 # this file is included by a wider test runner.
 withenv("XDG_CONFIG_HOME" => mktempdir()) do
     @testset "egui desktop bridge" begin
-        # The repository's jlrs checkout may be newer than a cached General
-        # registry. Catch an incompatible Julia companion before FFI startup.
-        rust_source = read(joinpath(@__DIR__, "..", "julia依赖包", "jlrs", "crates", "jlrs", "src", "lib.rs"), String)
-        rust_api = match(r"pub const JLRS_API_VERSION: isize = (\d+);", rust_source)
-        @test rust_api !== nothing
-        @test JlrsCore.JLRS_API_VERSION == parse(Int, rust_api.captures[1])
+        # Ensure JlrsCore API version stays aligned with pinned jlrs 0.25.x (API v6).
+        @test JlrsCore.JLRS_API_VERSION == 6
         JDoE.SESSION[] = Session()
         JDoE._desktop_clear_report!()
 

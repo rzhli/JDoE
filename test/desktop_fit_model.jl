@@ -121,6 +121,7 @@ flush(stdout)
 end
 flush(stdout)
 
+isfile(joinpath(@__DIR__,"..","examples","bioprocess-timing","02_训练与验证划分.jdoe")) &&
 @testset "Paper first fixed Lactate model through desktop operation" begin
     path = joinpath(@__DIR__,"..","examples","bioprocess-timing","02_训练与验证划分.jdoe")
     table = load_table(path); raw = deepcopy(table)

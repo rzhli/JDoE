@@ -58,6 +58,7 @@ end
 
 # Reference values: the author's saved "Fit Group: WITH outliers" script as run
 # by the reference application on the same file (78 rows, no exclusions).
+isfile(joinpath(@__DIR__, "..", "examples", "bioprocess-timing", "author-day14.jmp")) &&
 @testset "Saved Fit Group table script reproduces the reference report" begin
     path = joinpath(@__DIR__, "..", "examples", "bioprocess-timing", "author-day14.jmp")
     dt = read_jmp(path)

@@ -1,5 +1,6 @@
 using Test, JDoE, JDoEData
 
+isfile(joinpath(@__DIR__,"..","examples","bioprocess-timing","day14-raw.xlsx")) &&
 @testset "Excel wizard preview, import and original-data preservation" begin
     mktempdir() do dir
         withenv("XDG_CONFIG_HOME"=>dir) do

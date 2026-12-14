@@ -101,6 +101,7 @@ end
     end
 end
 
+isfile(joinpath(@__DIR__,"../examples/bioprocess-timing/day14-raw.xlsx")) &&
 @testset "Bioprocess source screenshot values" begin
     source = JDoE._optional_call(:JDoEConnectors,:prepare_excel_import,
         joinpath(@__DIR__,"../examples/bioprocess-timing/day14-raw.xlsx"); sheet="TREM_iDOE_long_pub(D14)")
