@@ -12,7 +12,7 @@ using Test, JDoE, JDoEData, JDoECore, JDoEStats
     report = JDoE.jdoe_report()
     @test report["title"] == "Fit Group"
     @test report["nodes"][1]["meta"]["layout"] == "fit_group"
-    @test report["nplots"] == 5
+    @test report["nplots"] == 6
     @test any(n->get(get(n,"meta",Dict()),"presentation","")=="effect_summary",report["nodes"])
     source = Dict("table_generation"=>generation,"from_report"=>true,"response"=>"y")
     setup = JDoE._desktop_fit_model(source,"fit_model_source")["saved_setup"]
@@ -46,7 +46,7 @@ using Test, JDoE, JDoEData, JDoECore, JDoEStats
     @test occursin(" & RS",JDoE._desktop_fit_model_script(current))
     JDoE._desktop_fit_model(merge(source,Dict("effect_indices"=>[3])),"fit_model_delete")
     @test JDoE.LAST_REPORT[].input[:Y]==[:y,:y2]
-    @test JDoE.LAST_REPORT[].root.children[2] === original_group.root.children[2]
+    @test JDoE.LAST_REPORT[].root.children[3] === original_group.root.children[3]
     changed=JDoE._desktop_fit_model(source,"fit_model_source")["saved_setup"]
     @test changed["effects"]==[["x"],["z"],["x","z"]]
     @test changed["effect_attributes"][1]==["rs"]
