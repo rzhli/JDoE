@@ -41,7 +41,7 @@ jobs:
           rm -rf "$BUNDLE_DEPOT"
           mkdir -p "$BUNDLE_DEPOT"
           JULIA_DEPOT_PATH="$BUNDLE_DEPOT:" JULIA_LOAD_PATH="@:@v#.#:@stdlib" \
-            julia --startup-file=no --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
+            julia --startup-file=no --project=. -e 'using Pkg; Pkg.Registry.add("General"); Pkg.instantiate()'
           du -sh "$BUNDLE_DEPOT/packages" "$BUNDLE_DEPOT/artifacts" || true
 
       - name: Build release binary
@@ -119,7 +119,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $BUNDLE_DEPOT | Out-Null
           $env:JULIA_DEPOT_PATH = "$BUNDLE_DEPOT;"
           $env:JULIA_LOAD_PATH = "@;@v#.#;@stdlib"
-          julia --startup-file=no --project=. -e 'using Pkg; Pkg.resolve(); Pkg.instantiate()'
+          julia --startup-file=no --project=. -e 'using Pkg; Pkg.Registry.add("General"); Pkg.instantiate()'
 
       - name: Build release binary
         shell: pwsh
