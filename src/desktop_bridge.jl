@@ -684,6 +684,12 @@ function _op_run_table_script(request::DesktopObject, ::String)
     if name == "DOE Dialog" && _desktop_has_custom_dialog(table)
         return _desktop_restore_custom_design(table)
     end
+    if name == "DOE Dialog" && haskey(table.metadata, "classical_doe_spec")
+        spec = deepcopy(table.metadata["classical_doe_spec"])
+        if spec isa AbstractDict
+            return Dict{String,Any}("dialog" => "classical_doe", "spec" => spec)
+        end
+    end
     return _desktop_mutate(() -> _desktop_run_script(table.table_scripts[index].source))
 end
 

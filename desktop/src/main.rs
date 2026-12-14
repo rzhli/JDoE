@@ -38,6 +38,7 @@ mod table_filter;
 mod row_editor;
 mod row_statistics;
 mod table_statistics;
+mod text_menu;
 mod table_corner;
 mod row_menu;
 mod formula_editor;

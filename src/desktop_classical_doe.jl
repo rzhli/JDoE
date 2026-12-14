@@ -82,74 +82,86 @@ function _classical_doe_preview_payload(dt::DataTable, notes::String)
     )
 end
 
-function _desktop_classical_doe(request::AbstractDict, operation::String)
-    if operation == "classical_doe_choices"
-        k = _desktop_integer(request, "k"; min = 2, max = 30)
-        choices = screening_designs(k)
-        return Dict{String,Any}(
-            "choices" => [Dict{String,Any}(
-                "index" => i,
-                "runs" => c.runs,
-                "kind" => string(c.type),
-                "resolution" => c.resolution,
-                "label" => c.type === :plackett_burman ?
-                    "Plackett-Burman ($(c.runs) runs)" :
-                    "Fractional Factorial ($(c.runs) runs, Res $(c.resolution))",
-            ) for (i, c) in enumerate(choices)],
-        )
-    elseif operation == "classical_doe_preview"
-        kind = lowercase(strip(_desktop_string(request, "kind")))
-        factors = kind in ("bibd", "maxdiff", "msa") ? DOEFactor[] : _classical_doe_factors(get(request, "factors", Any[]), kind)
-        responses = _classical_doe_responses(get(request, "responses", Any[]))
-        run_order = Symbol(lowercase(strip(_desktop_string(request, "run_order"; default = "randomize"))))
-        run_order in (:randomize, :sort_left_to_right, :sort_right_to_left, :keep_the_same) ||
-            (run_order = :randomize)
-        seed_raw = get(request, "seed", nothing)
-        seed = (seed_raw === nothing || (seed_raw isa AbstractString && isempty(strip(seed_raw)))) ? nothing :
-               (seed_raw isa AbstractString ? parse(Int, strip(seed_raw)) : Int(seed_raw))
-        dt, notes = if kind == "full_factorial"
-            cp = _desktop_integer(request, "center_points"; default = 0, min = 0, max = 50)
-            reps = _desktop_integer(request, "replicates"; default = 0, min = 0, max = 20)
-            inc_ord = _desktop_boolean(request, "include_order"; default = false)
-            res = full_factorial_design(factors; responses = responses, center_points = cp,
-                                        replicates = reps, run_order = run_order, seed = seed,
-                                        name = "Full Factorial")
-            out_dt = res.table
-            # Attach Coding, DesignRole, Units & ResponseLimits column properties
-            raw_f = get(request, "factors", Any[])
-            for (i, f) in enumerate(factors)
-                if f.kind === :continuous
-                    set_property!(out_dt, f.name, Coding(f.low, f.high))
-                    set_property!(out_dt, f.name, DesignRole("Continuous"))
-                else
-                    set_property!(out_dt, f.name, DesignRole("Categorical"))
-                end
-                if raw_f isa AbstractVector && i <= length(raw_f) && raw_f[i] isa AbstractDict
-                    u = strip(string(get(raw_f[i], "units", "")))
-                    isempty(u) || set_property!(out_dt, f.name, Units(u))
-                end
-            end
-            raw_r = get(request, "responses", Any[])
-            for (i, r) in enumerate(responses)
-                gstr = r.goal === :minimize ? "Minimize" : r.goal === :match_target ? "Match Target" :
-                       r.goal === :none ? "None" : "Maximize"
-                lo = isnan(r.lower) ? nothing : r.lower
-                hi = isnan(r.upper) ? nothing : r.upper
-                mid = (lo !== nothing && hi !== nothing) ? (lo + hi) / 2 : nothing
-                imp = isnan(r.importance) ? nothing : r.importance
-                set_property!(out_dt, r.name, ResponseLimits(; goal = gstr, lower = lo, middle = mid, upper = hi, importance = imp))
-                if raw_r isa AbstractVector && i <= length(raw_r) && raw_r[i] isa AbstractDict
-                    u = strip(string(get(raw_r[i], "units", "")))
-                    isempty(u) || set_property!(out_dt, r.name, Units(u))
-                end
-            end
-            if inc_ord && !has_column(out_dt, "Run Order")
-                add_column!(out_dt, Column("Run Order", collect(1:n_rows(out_dt));
-                                           data_type = :Numeric, modeling_type = :Continuous))
-            end
-            dims = join([string(f.kind === :continuous ? max(2, length(f.levels)) : length(f.levels)) for f in factors], "×")
-            out_dt, "Full Factorial ($dims, $(n_rows(out_dt)) runs$(reps > 0 ? ", $reps replicate(s)" : "")$(cp > 0 ? ", $cp center point(s)" : ""))"
-        elseif kind == "screening"
+function _desktop_full_factorial_build(request::AbstractDict, factors::Vector{DOEFactor},
+                                       responses::Vector{DOEResponse}, run_order::Symbol, seed)
+    cp = _desktop_integer(request, "center_points"; default = 0, min = 0, max = 50)
+    reps = _desktop_integer(request, "replicates"; default = 0, min = 0, max = 20)
+    inc_ord = _desktop_boolean(request, "include_order"; default = false)
+    res = full_factorial_design(factors; responses = responses, center_points = cp,
+                                replicates = reps, run_order = run_order, seed = seed,
+                                name = "Full Factorial")
+    out_dt = res.table
+    # Attach Coding, DesignRole, Units & ResponseLimits column properties
+    raw_f = get(request, "factors", Any[])
+    for (i, f) in enumerate(factors)
+        if f.kind === :continuous
+            set_property!(out_dt, f.name, Coding(f.low, f.high))
+            set_property!(out_dt, f.name, DesignRole("Continuous"))
+        else
+            set_property!(out_dt, f.name, DesignRole("Categorical"))
+        end
+        if raw_f isa AbstractVector && i <= length(raw_f) && raw_f[i] isa AbstractDict
+            u = strip(string(get(raw_f[i], "units", "")))
+            isempty(u) || set_property!(out_dt, f.name, Units(u))
+        end
+    end
+    raw_r = get(request, "responses", Any[])
+    for (i, r) in enumerate(responses)
+        gstr = r.goal === :minimize ? "Minimize" : r.goal === :match_target ? "Match Target" :
+               r.goal === :none ? "None" : "Maximize"
+        lo = isnan(r.lower) ? nothing : r.lower
+        hi = isnan(r.upper) ? nothing : r.upper
+        mid = (lo !== nothing && hi !== nothing) ? (lo + hi) / 2 : nothing
+        imp = isnan(r.importance) ? nothing : r.importance
+        set_property!(out_dt, r.name, ResponseLimits(; goal = gstr, lower = lo, middle = mid, upper = hi, importance = imp))
+        if raw_r isa AbstractVector && i <= length(raw_r) && raw_r[i] isa AbstractDict
+            u = strip(string(get(raw_r[i], "units", "")))
+            isempty(u) || set_property!(out_dt, r.name, Units(u))
+        end
+    end
+    if inc_ord && !has_column(out_dt, "Run Order")
+        pos = (!isempty(out_dt.columns) && out_dt.columns[1].name == "Pattern") ? 2 : 1
+        insert!(out_dt.columns, pos, Column("Run Order", collect(1:n_rows(out_dt));
+                                            data_type = :Numeric, modeling_type = :Continuous))
+    end
+    dims = join([string(f.kind === :continuous ? max(2, length(f.levels)) : length(f.levels)) for f in factors], "×")
+    notes = "Full Factorial ($dims, $(n_rows(out_dt)) runs$(reps > 0 ? ", $reps replicate(s)" : "")$(cp > 0 ? ", $cp center point(s)" : ""))"
+    return out_dt, notes
+end
+
+function _desktop_classical_doe_build(request::AbstractDict)
+    kind = lowercase(strip(_desktop_string(request, "kind")))
+    factors = kind in ("bibd", "maxdiff", "msa") ? DOEFactor[] : _classical_doe_factors(get(request, "factors", Any[]), kind)
+    responses = _classical_doe_responses(get(request, "responses", Any[]))
+    run_order = Symbol(lowercase(strip(_desktop_string(request, "run_order"; default = "randomize"))))
+    run_order in (:randomize, :sort_left_to_right, :sort_right_to_left, :keep_the_same) ||
+        (run_order = :randomize)
+    seed_raw = get(request, "seed", nothing)
+    seed = (seed_raw === nothing || (seed_raw isa AbstractString && isempty(strip(seed_raw)))) ? nothing :
+           (seed_raw isa AbstractString ? parse(Int, strip(seed_raw)) : Int(seed_raw))
+    dt, notes = if kind == "full_factorial"
+        _desktop_full_factorial_build(request, factors, responses, run_order, seed)
+    else
+        _desktop_classical_doe_build_other(request, kind, factors, responses, run_order, seed)
+    end
+    # Persist dialog spec in table metadata so clicking "DOE Dialog" restores
+    # the Classical / Full Factorial dialog immediately without running JDoEScript.
+    dt.metadata["classical_doe_spec"] = Dict{String,Any}(
+        "kind" => kind,
+        "factors" => deepcopy(get(request, "factors", Any[])),
+        "responses" => deepcopy(get(request, "responses", Any[])),
+        "run_order" => String(run_order),
+        "seed" => seed === nothing ? "" : string(seed),
+        "replicates" => _desktop_integer(request, "replicates"; default = 0, min = 0, max = 20),
+        "center_points" => _desktop_integer(request, "center_points"; default = 0, min = 0, max = 50),
+        "include_order" => _desktop_boolean(request, "include_order"; default = false),
+    )
+    return dt, notes
+end
+
+function _desktop_classical_doe_build_other(request::AbstractDict, kind::String, factors::Vector{DOEFactor},
+                                            responses::Vector{DOEResponse}, run_order::Symbol, seed)
+    if kind == "screening"
             choice = _desktop_integer(request, "choice"; default = 1, min = 1, max = 64)
             res = screening_design(factors; choice = choice, responses = responses,
                                    run_order = run_order, seed = seed)
@@ -227,14 +239,39 @@ function _desktop_classical_doe(request::AbstractDict, operation::String)
             st = _desktop_integer(request, "strength"; default = 2, min = 2, max = 3)
             lv = _desktop_integer(request, "levels"; default = 3, min = 2, max = 6)
             res = covering_array_design(factors; strength = st, levels = lv, seed = seed)
-            res.table, "Covering Array (strength t=$(res.strength), $(res.factors) factors, $(res.runs) runs, $(res.uncovered) uncovered)"
+            return res.table, "Covering Array (strength t=$(res.strength), $(res.factors) factors, $(res.runs) runs, $(res.uncovered) uncovered)"
         else
             throw(ArgumentError("Unknown classical DOE kind '$kind'."))
         end
+end
+
+function _desktop_classical_doe(request::AbstractDict, operation::String)
+    if operation == "classical_doe_choices"
+        k = _desktop_integer(request, "k"; min = 2, max = 30)
+        choices = screening_designs(k)
+        return Dict{String,Any}(
+            "choices" => [Dict{String,Any}(
+                "index" => i,
+                "runs" => c.runs,
+                "kind" => string(c.type),
+                "resolution" => c.resolution,
+                "label" => c.type === :plackett_burman ?
+                    "Plackett-Burman ($(c.runs) runs)" :
+                    "Fractional Factorial ($(c.runs) runs, Res $(c.resolution))",
+            ) for (i, c) in enumerate(choices)],
+        )
+    elseif operation == "classical_doe_preview"
+        dt, notes = _desktop_classical_doe_build(request)
         _CLASSICAL_DOE_PREVIEW[] = dt
         return _classical_doe_preview_payload(dt, notes)
     elseif operation == "classical_doe_table"
-        dt = _CLASSICAL_DOE_PREVIEW[]
+        dt = if haskey(request, "kind")
+            built, _ = _desktop_classical_doe_build(request)
+            _CLASSICAL_DOE_PREVIEW[] = built
+            built
+        else
+            _CLASSICAL_DOE_PREVIEW[]
+        end
         dt === nothing && throw(ArgumentError("Generate a design preview before making the table."))
         published = deepcopy(dt)
         log = copy(SESSION[].script)

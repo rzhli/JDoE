@@ -378,21 +378,46 @@ their explicit levels), `center_points` runs at the centre of the continuous
 factors (per combination of the nominal levels), `replicates` extra copies of
 the whole design, and the run order of the reference (`Set Run Order`).
 """
+function _cartesian_rows(sets::Vector{Vector{Float64}})
+    k = length(sets)
+    k == 0 && return [Float64[]]
+    n = 1
+    for s in sets
+        n *= length(s)
+    end
+    rows = Vector{Vector{Float64}}(undef, n)
+    idx = 0
+    cur = Vector{Float64}(undef, k)
+    function _fill(d::Int)
+        if d > k
+            idx += 1
+            rows[idx] = copy(cur)
+            return
+        end
+        for v in sets[d]
+            cur[d] = v
+            _fill(d + 1)
+        end
+    end
+    _fill(1)
+    return rows
+end
+
 function full_factorial_design(factors::AbstractVector{DOEFactor}; responses = DOEResponse[],
                                center_points::Integer = 0, replicates::Integer = 0,
                                run_order::Symbol = :randomize, seed = nothing, name::String = "Full Factorial")
     isempty(factors) && throw(ArgumentError("At least one factor is needed."))
     any(f -> f.kind === :blocking, factors) && throw(ArgumentError("Blocking factors belong to the custom design."))
-    sets = [_factor_settings(f) for f in factors]
-    base = vec(Vector{Float64}[collect(Float64, c) for c in Iterators.product(sets...)])
+    sets = Vector{Float64}[_factor_settings(f) for f in factors]
+    base = _cartesian_rows(sets)
     sort!(base)                                      # leftmost factor slowest (Sort Left to Right)
     rows = copy(base)
     if center_points > 0
         conts = [i for i in eachindex(factors) if _is_cont(factors[i])]
         isempty(conts) && throw(ArgumentError("Center points need a continuous factor."))
         noms = [i for i in eachindex(factors) if !_is_cont(factors[i])]
-        nomsets = [Float64.(1:_nlevels(factors[i])) for i in noms]
-        for combo in Iterators.product(nomsets...), _ in 1:center_points
+        nomsets = Vector{Float64}[Float64.(1:_nlevels(factors[i])) for i in noms]
+        for combo in _cartesian_rows(nomsets), _ in 1:center_points
             r = zeros(length(factors))
             for (k, i) in enumerate(noms)
                 r[i] = combo[k]

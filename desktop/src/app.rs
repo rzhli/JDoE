@@ -678,11 +678,15 @@ impl Workbench {
                 || event.op == "run_table_script"
                     && event.result.as_ref().ok().and_then(|reply| reply.data.as_ref())
                         .is_some_and(|data| data["dialog"] == "custom_design");
+            let restores_classical_dialog = event.op == "run_table_script"
+                && event.result.as_ref().ok().and_then(|reply| reply.data.as_ref())
+                    .is_some_and(|data| data["dialog"] == "classical_doe");
+            let restores_dialog = restores_custom_dialog || restores_classical_dialog;
             // Scripts may mutate the table before a later statement raises an error.
             if matches!(
                 event.op.as_str(),
                 "run_script" | "run_table_script" | "run_julia_script"
-            ) && self.snapshot.loaded && !restores_custom_dialog
+            ) && self.snapshot.loaded && !restores_dialog
             {
                 self.dirty = true;
             }
@@ -887,7 +891,7 @@ impl Workbench {
                                 | "rows_action"
                                 | "run_script"
                                 | "run_table_script"
-                        ) && !restores_custom_dialog {
+                        ) && !restores_dialog {
                             self.dirty = true;
                         }
                         if matches!(
@@ -911,7 +915,7 @@ impl Workbench {
                         if matches!(
                             event.op.as_str(),
                             "launch" | "run_script" | "run_table_script"
-                        ) && !restores_custom_dialog {
+                        ) && !restores_dialog {
                             self.output = reply.message.clone();
                         }
                         if let Some(data) = reply.data {
@@ -1105,6 +1109,15 @@ impl Workbench {
                                 if let (Some(dialog), Some(request)) = (&mut self.row_filter, completed.as_ref()) {
                                     dialog.receive(request, data);
                                 }
+                            } else if restores_classical_dialog {
+                                if let Some(dlg) = crate::classical_doe::ClassicalDoeDialog::from_spec(&data["spec"]) {
+                                    self.classical_doe = Some(dlg);
+                                } else {
+                                    self.error = t(
+                                        "The saved DOE Dialog settings could not be restored.",
+                                        "无法恢复保存的实验设计对话框设置。",
+                                    ).into();
+                                }
                             } else if restores_custom_dialog {
                                 if self.custom_design.restore(&data) {
                                     self.show_view(Tab::Design);
@@ -1280,7 +1293,7 @@ impl Workbench {
                     if matches!(
                         event.op.as_str(),
                         "run_script" | "run_table_script" | "run_julia_script"
-                    ) && !restores_custom_dialog {
+                    ) && !restores_dialog {
                         // A script can create/replace a table, even before returning an error.
                         self.screening_fit.invalidate();
                         self.dirty = self.snapshot.loaded;
@@ -1361,7 +1374,7 @@ impl Workbench {
                         if matches!(
                             event.op.as_str(),
                             "launch" | "oc_curve" | "compare_designs" | "run_script" | "run_table_script" | "evaluate_design_run" | "fit_model_run" | "fit_model_delete"
-                        ) && self.snapshot.report.ok && !restores_custom_dialog
+                        ) && self.snapshot.report.ok && !restores_dialog
                         {
                             self.show_view(Tab::Report);
                         }
@@ -2581,11 +2594,12 @@ impl Workbench {
                     .show_inside(ui, |ui| {
                         ui.weak(t("▹  Labels", "▹  标记"));
                     });
-                ui.add(
+                let cf_resp = ui.add(
                     egui::TextEdit::singleline(&mut self.column_filter)
                         .hint_text(t("Filter", "过滤器"))
                         .desired_width(f32::INFINITY),
                 );
+                crate::text_menu::attach(&cf_resp, &mut self.column_filter, true);
                 egui::ScrollArea::vertical()
                     .id_salt("table_column_list")
                     .min_scrolled_height(0.0)
@@ -2623,24 +2637,54 @@ impl Workbench {
                                 });
                                 let is_sel = self.selected_column == col.name
                                     || self.selected_columns.contains(&col.name);
+                                let (resp, text_w) = column_list_name(ui, is_sel, &col.name, line);
+                                let resp = resp.on_hover_text(&col.data_type);
+                                let mut badge_clicked = false;
                                 if !col_props.is_empty() {
-                                    ui.menu_button(
-                                        RichText::new("✳").strong().color(if is_sel { BLUE } else { Color32::from_gray(45) }),
-                                        |ui| {
-                                            ui.set_min_width(130.0);
-                                            for pid in &col_props {
-                                                let (lbl, act) = crate::column_menu::property_menu_entry(pid);
-                                                if ui.button(lbl).clicked() {
-                                                    pending_col_prop = Some((col.name.clone(), act));
-                                                    ui.close();
-                                                }
+                                    let badge_size = egui::vec2(13.0, (line * 0.68).clamp(11.0, 14.0));
+                                    let bx = (resp.rect.left() + 3.0 + text_w + 1.0)
+                                        .min(resp.rect.right() - badge_size.x - 2.0)
+                                        .max(resp.rect.left() + 2.0);
+                                    let by = resp.rect.top() + 0.5;
+                                    let badge_rect = egui::Rect::from_min_size(egui::pos2(bx, by), badge_size);
+                                    let badge_id = ui.id().with(("col_prop_star", &col.name));
+                                    let badge = ui
+                                        .interact(badge_rect, badge_id, egui::Sense::click())
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(col_props.join(", "));
+                                    badge_clicked = badge.clicked() || badge.secondary_clicked();
+                                    if ui.is_rect_visible(badge_rect) {
+                                        if badge.hovered() {
+                                            ui.painter().rect_filled(
+                                                badge_rect,
+                                                2.0,
+                                                Color32::from_rgba_unmultiplied(43, 108, 176, 36),
+                                            );
+                                        }
+                                        ui.painter().text(
+                                            badge_rect.center(),
+                                            egui::Align2::CENTER_CENTER,
+                                            "✳",
+                                            egui::FontId::proportional(9.5),
+                                            if is_sel || badge.hovered() {
+                                                BLUE
+                                            } else {
+                                                Color32::from_gray(65)
+                                            },
+                                        );
+                                    }
+                                    egui::Popup::menu(&badge).show(|ui| {
+                                        ui.set_min_width(130.0);
+                                        for pid in &col_props {
+                                            let (lbl, act) = crate::column_menu::property_menu_entry(pid);
+                                            if ui.button(lbl).clicked() {
+                                                pending_col_prop = Some((col.name.clone(), act));
+                                                ui.close();
                                             }
-                                        },
-                                    );
+                                        }
+                                    });
                                 }
-                                let resp = column_list_name(ui, is_sel, &col.name, line)
-                                    .on_hover_text(&col.data_type);
-                                if resp.clicked() {
+                                if resp.clicked() && !badge_clicked {
                                     self.selected_column = col.name.clone();
                                     if ui.input(|i|i.modifiers.ctrl || i.modifiers.command) {
                                         if !self.selected_columns.remove(&col.name) {self.selected_columns.insert(col.name.clone());}
@@ -3081,6 +3125,7 @@ impl Workbench {
                     .desired_width(rect.width())
                     .margin(egui::vec2(3.0, 1.0)),
             );
+            let menu_open = crate::text_menu::attach(&response, &mut edit.value, true);
             if edit.focus {
                 response.request_focus();
                 edit.focus = false;
@@ -3099,7 +3144,7 @@ impl Workbench {
                     } else if position+1<visible.len() {(row,visible[position+1])}
                     else {(self.grid_next_row(row,true),visible.first().copied().unwrap_or(ci))};
                     actions.push(CellAction::Commit(Some(next)));
-                } else if response.lost_focus() {
+                } else if response.lost_focus() && !menu_open {
                     actions.push(CellAction::Commit(None));
                 }
             }
@@ -3475,13 +3520,14 @@ impl Workbench {
                                         .id(egui::Id::new(("inline_col_rename", &*old_name)))
                                         .desired_width(edit_rect.width()),
                                 );
+                                let menu_open = crate::text_menu::attach(&resp, draft, true);
                                 if *req_focus {
                                     resp.request_focus();
                                     *req_focus = false;
                                 }
                                 if esc {
                                     self.inline_col_rename = None;
-                                } else if enter || resp.lost_focus() {
+                                } else if enter || (resp.lost_focus() && !menu_open) {
                                     let old_s = old_name.clone();
                                     let new_s = draft.trim().to_owned();
                                     self.inline_col_rename = None;
@@ -5875,7 +5921,7 @@ fn entry_column_at(rect: egui::Rect, pos: egui::Pos2, existing: usize) -> usize 
     existing + ((pos.x - rect.left()).max(0.0) / TABLE_COLUMN_WIDTH).floor() as usize + 1
 }
 
-fn column_list_name(ui: &mut Ui, selected: bool, name: &str, height: f32) -> egui::Response {
+fn column_list_name(ui: &mut Ui, selected: bool, name: &str, height: f32) -> (egui::Response, f32) {
     let (rect, response) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
         egui::Sense::click(),
@@ -5888,21 +5934,22 @@ fn column_list_name(ui: &mut Ui, selected: bool, name: &str, height: f32) -> egu
             name,
         )
     });
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let visuals = ui.style().interact_selectable(&response, selected);
+    let galley = ui.painter().layout_no_wrap(name.to_owned(), font, visuals.text_color());
+    let text_width = galley.size().x;
     if ui.is_rect_visible(rect) {
-        let visuals = ui.style().interact_selectable(&response, selected);
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
         if selected || response.hovered() || response.has_focus() {
             painter.rect_filled(rect, 1.0, visuals.weak_bg_fill);
         }
-        painter.text(
-            rect.left_center() + egui::vec2(3.0, 0.0),
-            egui::Align2::LEFT_CENTER,
-            name,
-            egui::TextStyle::Body.resolve(ui.style()),
+        painter.galley(
+            egui::pos2(rect.left() + 3.0, rect.center().y - galley.size().y * 0.5),
+            galley,
             visuals.text_color(),
         );
     }
-    response
+    (response, text_width)
 }
 
 fn table_panel_heading(ui: &mut Ui, title: &str) -> egui::Response {

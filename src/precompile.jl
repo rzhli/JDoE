@@ -24,6 +24,24 @@
                         Dict{String,Any}("op" => "open", "path" => sample_jdoe),
                         Dict{String,Any}("op" => "open", "path" => sample_csv),
                         Dict{String,Any}("op" => "page", "offset" => 0),
+                        Dict{String,Any}(
+                            "op" => "classical_doe_preview",
+                            "kind" => "full_factorial",
+                            "factors" => Any[
+                                Dict{String,Any}("name" => "X1", "kind" => "continuous", "levels" => Any["-1", "0", "1"], "units" => ""),
+                                Dict{String,Any}("name" => "X2", "kind" => "categorical", "levels" => Any["L1", "L2"], "units" => ""),
+                            ],
+                            "responses" => Any[
+                                Dict{String,Any}("name" => "Y", "goal" => "Maximize", "lower" => ".", "upper" => ".", "importance" => ".", "units" => ""),
+                            ],
+                            "run_order" => "randomize",
+                            "seed" => "1",
+                            "replicates" => 0,
+                            "center_points" => 0,
+                            "include_order" => false,
+                        ),
+                        Dict{String,Any}("op" => "classical_doe_table"),
+                        Dict{String,Any}("op" => "run_table_script", "name" => "DOE Dialog"),
                         Dict{String,Any}("op" => "sample"),
                     )
                         response = desktop_dispatch(_desktop_native(request))

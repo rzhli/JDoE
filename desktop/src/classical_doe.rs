@@ -43,6 +43,27 @@ impl ClassicalKind {
         }
     }
 
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "full_factorial" => Some(Self::FullFactorial),
+            "screening" => Some(Self::Screening),
+            "rsm" => Some(Self::ResponseSurface),
+            "mixture" => Some(Self::Mixture),
+            "space_filling" => Some(Self::SpaceFilling),
+            "taguchi" => Some(Self::Taguchi),
+            "bibd" => Some(Self::Bibd),
+            "choice" => Some(Self::Choice),
+            "maxdiff" => Some(Self::MaxDiff),
+            "constant_stress_alt" => Some(Self::ConstantStressAlt),
+            "nonlinear" => Some(Self::Nonlinear),
+            "msa" => Some(Self::Msa),
+            "go_ssd" => Some(Self::GoSsd),
+            "alt" => Some(Self::Alt),
+            "covering_array" => Some(Self::CoveringArray),
+            _ => None,
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Self::FullFactorial => t("Full Factorial Design", "完全析因设计"),
@@ -93,7 +114,6 @@ pub struct ClassicalDoeDialog {
     pub selected_response: Option<usize>,
     pub selected_factor: Option<usize>,
     pub add_n_factors: i32,
-    pub add_n_responses_open: bool,
     pub add_n_responses: i32,
     pub ff_continued: bool,
     pub ff_replicates: i32,
@@ -143,6 +163,109 @@ pub struct ClassicalDoeDialog {
 }
 
 impl ClassicalDoeDialog {
+    pub fn from_spec(spec: &Value) -> Option<Self> {
+        let kind = ClassicalKind::from_id(spec["kind"].as_str()?)?;
+        let mut dlg = Self::new(kind);
+        if let Some(ro) = spec["run_order"].as_str() {
+            if !ro.is_empty() {
+                dlg.run_order = ro.to_owned();
+            }
+        }
+        if let Some(seed) = spec["seed"].as_str() {
+            dlg.seed = seed.to_owned();
+        }
+        if let Some(reps) = spec["replicates"].as_i64() {
+            dlg.ff_replicates = reps.clamp(0, 20) as i32;
+        }
+        if let Some(cp) = spec["center_points"].as_i64() {
+            dlg.ff_center_points = cp.clamp(0, 50) as i32;
+            dlg.center_points = dlg.ff_center_points;
+        }
+        if let Some(inc) = spec["include_order"].as_bool() {
+            dlg.ff_include_order = inc;
+        }
+        if let Some(arr) = spec["responses"].as_array() {
+            let mut resps = Vec::new();
+            for item in arr {
+                let name = item["name"].as_str().unwrap_or("Y").to_owned();
+                let goal = item["goal"].as_str().unwrap_or("Maximize").to_owned();
+                let lower = item["lower"].as_str().unwrap_or(".").to_owned();
+                let upper = item["upper"].as_str().unwrap_or(".").to_owned();
+                let importance = item["importance"].as_str().unwrap_or(".").to_owned();
+                let units = item["units"].as_str().unwrap_or("").to_owned();
+                resps.push(ResponseRow {
+                    name,
+                    goal,
+                    lower,
+                    upper,
+                    importance,
+                    lower_detection: ".".into(),
+                    upper_detection: ".".into(),
+                    units,
+                });
+            }
+            if !resps.is_empty() {
+                dlg.response_name = resps[0].name.clone();
+                dlg.response_goal = resps[0].goal.clone();
+                dlg.responses = resps;
+            }
+        }
+        if let Some(arr) = spec["factors"].as_array() {
+            let mut facs = Vec::new();
+            for item in arr {
+                let name = item["name"].as_str().unwrap_or("X1").to_owned();
+                let categorical = item["kind"].as_str().unwrap_or("continuous") == "categorical";
+                let units = item["units"].as_str().unwrap_or("").to_owned();
+                let values: Vec<String> = item["levels"]
+                    .as_array()
+                    .map(|lv| {
+                        lv.iter()
+                            .map(|v| {
+                                v.as_str()
+                                    .map(str::to_owned)
+                                    .unwrap_or_else(|| v.to_string())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let low = item["low"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| values.first().cloned())
+                    .unwrap_or_else(|| "-1".into());
+                let high = item["high"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| values.last().cloned())
+                    .unwrap_or_else(|| "1".into());
+                let l1 = values.first().cloned().unwrap_or_else(|| "L1".into());
+                let l2 = values.get(1).cloned().unwrap_or_else(|| "L2".into());
+                let values = if values.len() >= 2 {
+                    values
+                } else if categorical {
+                    vec![l1.clone(), l2.clone()]
+                } else {
+                    vec![low.clone(), high.clone()]
+                };
+                facs.push(FactorRow {
+                    name,
+                    low,
+                    high,
+                    categorical,
+                    l1,
+                    l2,
+                    values,
+                    units,
+                });
+            }
+            dlg.factors = facs;
+        }
+        if kind == ClassicalKind::FullFactorial && !dlg.factors.is_empty() {
+            dlg.ff_continued = true;
+        }
+        Some(dlg)
+    }
+
     pub fn new(kind: ClassicalKind) -> Self {
         let count = match kind {
             ClassicalKind::FullFactorial => 0,
@@ -196,7 +319,6 @@ impl ClassicalDoeDialog {
             selected_response: None,
             selected_factor: None,
             add_n_factors: 1,
-            add_n_responses_open: false,
             add_n_responses: 1,
             ff_continued: false,
             ff_replicates: 0,
@@ -481,17 +603,19 @@ impl ClassicalDoeDialog {
                                     ("Functional", "函数型"),
                                 ] {
                                     if ui.button(t(g, zh)).clicked() {
-                                        let idx = self.responses.len() + 1;
-                                        self.responses.push(ResponseRow {
-                                            name: format!("Y{idx}"),
-                                            goal: g.into(),
-                                            lower: ".".into(),
-                                            upper: ".".into(),
-                                            importance: ".".into(),
-                                            lower_detection: ".".into(),
-                                            upper_detection: ".".into(),
-                                            units: String::new(),
-                                        });
+                                        for _ in 0..self.add_n_responses.clamp(1, 20) {
+                                            let idx = self.responses.len() + 1;
+                                            self.responses.push(ResponseRow {
+                                                name: format!("Y{idx}"),
+                                                goal: g.into(),
+                                                lower: ".".into(),
+                                                upper: ".".into(),
+                                                importance: ".".into(),
+                                                lower_detection: ".".into(),
+                                                upper_detection: ".".into(),
+                                                units: String::new(),
+                                            });
+                                        }
                                         ui.close();
                                     }
                                 }
@@ -504,28 +628,9 @@ impl ClassicalDoeDialog {
                                     }
                                 }
                             }
-                            if ui.button(t("Number of Responses...", "响应个数...")).clicked() {
-                                self.add_n_responses_open = !self.add_n_responses_open;
-                            }
-                            if self.add_n_responses_open {
-                                ui.add(egui::DragValue::new(&mut self.add_n_responses).range(1..=20));
-                                if ui.small_button(t("Add", "添加")).clicked() {
-                                    for _ in 0..self.add_n_responses.clamp(1, 20) {
-                                        let idx = self.responses.len() + 1;
-                                        self.responses.push(ResponseRow {
-                                            name: format!("Y{idx}"),
-                                            goal: "Maximize".into(),
-                                            lower: ".".into(),
-                                            upper: ".".into(),
-                                            importance: ".".into(),
-                                            lower_detection: ".".into(),
-                                            upper_detection: ".".into(),
-                                            units: String::new(),
-                                        });
-                                    }
-                                    self.add_n_responses_open = false;
-                                }
-                            }
+                            ui.label(t("Add N Responses", "添加 N 个响应"));
+                            let nr = ui.add(egui::DragValue::new(&mut self.add_n_responses).range(1..=20));
+                            crate::text_menu::attach_int(&nr, &mut self.add_n_responses, 1, 20);
                         });
                         egui::Frame::group(ui.style())
                             .fill(egui::Color32::WHITE)
@@ -566,7 +671,9 @@ impl ClassicalDoeDialog {
                                                         if ui.selectable_label(sel, "").clicked() {
                                                             self.selected_response = Some(i);
                                                         }
-                                                        if ui.add(egui::TextEdit::singleline(&mut r.name).desired_width(ui.available_width().max(60.0))).gained_focus() {
+                                                        let r_name = ui.add(egui::TextEdit::singleline(&mut r.name).desired_width(ui.available_width().max(60.0)));
+                                                        crate::text_menu::attach(&r_name, &mut r.name, true);
+                                                        if r_name.gained_focus() {
                                                             self.selected_response = Some(i);
                                                         }
                                                     });
@@ -580,12 +687,30 @@ impl ClassicalDoeDialog {
                                                                 }
                                                             });
                                                     });
-                                                    row.col(|ui| { ui.add(egui::TextEdit::singleline(&mut r.lower).desired_width(ui.available_width().max(40.0))); });
-                                                    row.col(|ui| { ui.add(egui::TextEdit::singleline(&mut r.upper).desired_width(ui.available_width().max(40.0))); });
-                                                    row.col(|ui| { ui.add(egui::TextEdit::singleline(&mut r.importance).desired_width(ui.available_width().max(40.0))); });
-                                                    row.col(|ui| { ui.add(egui::TextEdit::singleline(&mut r.lower_detection).desired_width(ui.available_width().max(45.0))); });
-                                                    row.col(|ui| { ui.add(egui::TextEdit::singleline(&mut r.upper_detection).desired_width(ui.available_width().max(45.0))); });
-                                                    row.col(|ui| { ui.add(egui::TextEdit::singleline(&mut r.units).desired_width(ui.available_width().max(40.0))); });
+                                                    row.col(|ui| {
+                                                        let re = ui.add(egui::TextEdit::singleline(&mut r.lower).desired_width(ui.available_width().max(40.0)));
+                                                        crate::text_menu::attach(&re, &mut r.lower, true);
+                                                    });
+                                                    row.col(|ui| {
+                                                        let re = ui.add(egui::TextEdit::singleline(&mut r.upper).desired_width(ui.available_width().max(40.0)));
+                                                        crate::text_menu::attach(&re, &mut r.upper, true);
+                                                    });
+                                                    row.col(|ui| {
+                                                        let re = ui.add(egui::TextEdit::singleline(&mut r.importance).desired_width(ui.available_width().max(40.0)));
+                                                        crate::text_menu::attach(&re, &mut r.importance, true);
+                                                    });
+                                                    row.col(|ui| {
+                                                        let re = ui.add(egui::TextEdit::singleline(&mut r.lower_detection).desired_width(ui.available_width().max(45.0)));
+                                                        crate::text_menu::attach(&re, &mut r.lower_detection, true);
+                                                    });
+                                                    row.col(|ui| {
+                                                        let re = ui.add(egui::TextEdit::singleline(&mut r.upper_detection).desired_width(ui.available_width().max(45.0)));
+                                                        crate::text_menu::attach(&re, &mut r.upper_detection, true);
+                                                    });
+                                                    row.col(|ui| {
+                                                        let re = ui.add(egui::TextEdit::singleline(&mut r.units).desired_width(ui.available_width().max(40.0)));
+                                                        crate::text_menu::attach(&re, &mut r.units, true);
+                                                    });
                                                 });
                                             }
                                         });
@@ -632,7 +757,8 @@ impl ClassicalDoeDialog {
                                 }
                             }
                             ui.label(t("Add N Factors", "添加 N 个因子"));
-                            ui.add(egui::DragValue::new(&mut self.add_n_factors).range(1..=20));
+                            let dn = ui.add(egui::DragValue::new(&mut self.add_n_factors).range(1..=20));
+                            crate::text_menu::attach_int(&dn, &mut self.add_n_factors, 1, 20);
                         });
 
                         egui::Frame::group(ui.style())
@@ -666,7 +792,9 @@ impl ClassicalDoeDialog {
                                                         if ui.selectable_label(sel, "").clicked() {
                                                             self.selected_factor = Some(i);
                                                         }
-                                                        if ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(ui.available_width().max(60.0))).gained_focus() {
+                                                        let fn_resp = ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(ui.available_width().max(60.0)));
+                                                        crate::text_menu::attach(&fn_resp, &mut f.name, true);
+                                                        if fn_resp.gained_focus() {
                                                             self.selected_factor = Some(i);
                                                         }
                                                     });
@@ -679,7 +807,8 @@ impl ClassicalDoeDialog {
                                                     });
                                                     row.col(|ui| {
                                                         for val in &mut f.values {
-                                                            ui.add(egui::TextEdit::singleline(val).desired_width(52.0));
+                                                            let vr = ui.add(egui::TextEdit::singleline(val).desired_width(52.0));
+                                                            crate::text_menu::attach(&vr, val, true);
                                                         }
                                                         if ui.small_button("+").on_hover_text(t("Add level", "添加水平")).clicked() {
                                                             let k = f.values.len() + 1;
@@ -694,7 +823,8 @@ impl ClassicalDoeDialog {
                                                         }
                                                     });
                                                     row.col(|ui| {
-                                                        ui.add(egui::TextEdit::singleline(&mut f.units).desired_width(ui.available_width().max(45.0)));
+                                                        let ur = ui.add(egui::TextEdit::singleline(&mut f.units).desired_width(ui.available_width().max(45.0)));
+                                                        crate::text_menu::attach(&ur, &mut f.units, true);
                                                     });
                                                 });
                                             }
@@ -711,8 +841,20 @@ impl ClassicalDoeDialog {
                 } else {
                     self.factors.iter().fold(1usize, |acc, f| acc.saturating_mul(f.values.len().max(2)))
                 };
-                let total_runs = base_runs.saturating_mul((self.ff_replicates.max(0) as usize) + 1)
-                    + (self.ff_center_points.max(0) as usize);
+                let has_cont = self.factors.iter().any(|f| !f.categorical);
+                let cat_combos: usize = self
+                    .factors
+                    .iter()
+                    .filter(|f| f.categorical)
+                    .fold(1usize, |acc, f| acc.saturating_mul(f.values.len().max(2)));
+                let center_runs = if has_cont {
+                    (self.ff_center_points.max(0) as usize).saturating_mul(cat_combos)
+                } else {
+                    0
+                };
+                let total_runs = base_runs
+                    .saturating_mul((self.ff_replicates.max(0) as usize) + 1)
+                    .saturating_add(center_runs);
 
                 if !self.ff_continued {
                     ui.strong(t("Specify Factors", "指定因子"));
@@ -737,10 +879,9 @@ impl ClassicalDoeDialog {
                                 .add_enabled(!self.factors.is_empty(), egui::Button::new(t("Continue", "继续")))
                                 .clicked()
                             {
+                                // Instant UI transition to Output Options (no backend stall)
                                 self.ff_continued = true;
-                                self.pending = true;
                                 self.error.clear();
-                                request = Some(self.preview_request());
                             }
                             if ui.button(t("Close", "关闭")).clicked() {
                                 close = true;
@@ -769,36 +910,47 @@ impl ClassicalDoeDialog {
                                         }
                                     });
                                 ui.label(t("Number of Replicates:", "重复次数:"));
-                                ui.add(egui::DragValue::new(&mut self.ff_replicates).range(0..=20));
+                                let rr = ui.add(egui::DragValue::new(&mut self.ff_replicates).range(0..=20));
+                                crate::text_menu::attach_int(&rr, &mut self.ff_replicates, 0, 20);
                                 ui.label(t("Center Points:", "中心点数:"));
-                                ui.add(egui::DragValue::new(&mut self.ff_center_points).range(0..=50));
+                                let cr = ui.add(egui::DragValue::new(&mut self.ff_center_points).range(0..=50));
+                                crate::text_menu::attach_int(&cr, &mut self.ff_center_points, 0, 50);
                             });
                             ui.horizontal(|ui| {
                                 ui.checkbox(&mut self.ff_include_order, t("Include Run Order Column", "包含运行顺序列"));
                                 ui.label(t("Random Seed:", "随机种子:"));
-                                ui.add(egui::TextEdit::singleline(&mut self.seed).hint_text(t("optional", "可选")).desired_width(80.0));
+                                let sr = ui.add(egui::TextEdit::singleline(&mut self.seed).hint_text(t("optional", "可选")).desired_width(80.0));
+                                crate::text_menu::attach(&sr, &mut self.seed, true);
                                 ui.weak(format!("{}: {total_runs}", t("Total Runs", "总试验数")));
                             });
                             ui.add_space(4.0);
                             ui.horizontal(|ui| {
-                                if ui.button(t("Update Preview", "刷新设计预览")).clicked() {
-                                    self.pending = true;
-                                    self.error.clear();
-                                    request = Some(self.preview_request());
-                                }
                                 if ui
-                                    .add_enabled(!self.preview_rows.is_empty(), egui::Button::new(t("Make Table", "制表")))
+                                    .add_enabled(!self.factors.is_empty(), egui::Button::new(t("Make Table", "制表")))
                                     .clicked()
                                 {
                                     self.pending = true;
                                     self.error.clear();
-                                    request = Some(native!({"op": "classical_doe_table"}));
+                                    let mut req = self.preview_request();
+                                    req["op"] = native!("classical_doe_table");
+                                    request = Some(req);
+                                }
+                                if ui
+                                    .add_enabled(!self.factors.is_empty(), egui::Button::new(t("Preview Design", "预览设计")))
+                                    .clicked()
+                                {
+                                    self.pending = true;
+                                    self.error.clear();
+                                    request = Some(self.preview_request());
                                 }
                                 if ui.button(t("Back", "返回")).clicked() {
                                     self.ff_continued = false;
                                 }
                                 if ui.button(t("Close", "关闭")).clicked() {
                                     close = true;
+                                }
+                                if self.pending {
+                                    ui.spinner();
                                 }
                             });
                         });

@@ -4,40 +4,13 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  julia-tests:
-    name: Julia (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-latest]
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install Julia 1.13
-        uses: julia-actions/setup-julia@v2
-        with:
-          version: "1.13"
-
-      - name: Cache Julia depot
-        uses: actions/cache@v4
-        with:
-          path: ~/.julia
-          key: julia-${{ runner.os }}-1.13-${{ hashFiles('Project.toml', 'packages/*/Project.toml') }}
-          restore-keys: julia-${{ runner.os }}-1.13-
-
-      - name: Instantiate & test Julia stack
-        shell: bash
-        run: |
-          julia --project=. -e 'using Pkg; Pkg.instantiate()'
-          julia --project=. -e 'using Test; include("test/startup.jl"); include("test/desktop_workspace.jl"); include("test/desktop_fit_profilers.jl")'
-
   rust-desktop-tests:
     name: Rust Desktop (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -72,14 +45,75 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
-      - name: Run Rust desktop unit tests
+      - name: Run Rust desktop unit tests (warnings as errors)
         shell: bash
         run: |
           JDIR="$(julia --startup-file=no -e 'print(dirname(Sys.BINDIR))')"
           export JLRS_JULIA_DIR="$JDIR"
+          export RUSTFLAGS="-D warnings"
           if [ "${{ runner.os }}" = "Linux" ]; then
             export LD_LIBRARY_PATH="$JDIR/lib:$JDIR/lib/julia:${LD_LIBRARY_PATH:-}"
           else
             export PATH="$JDIR/bin:$PATH"
           fi
           cargo test --manifest-path desktop/Cargo.toml --locked
+
+      - name: Run Python launcher & packaging script checks
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 -m py_compile scripts/package_release.py scripts/run_egui.py scripts/test_desktop.py scripts/desktop_build.py
+          python3 -m unittest test/test_desktop_launcher.py
+
+  julia-desktop-tests:
+    name: Julia Desktop Suite (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Julia 1.13
+        uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.13"
+
+      - name: Cache Julia depot
+        uses: actions/cache@v4
+        with:
+          path: ~/.julia
+          key: julia-${{ runner.os }}-1.13-${{ hashFiles('Project.toml', 'packages/*/Project.toml') }}
+          restore-keys: julia-${{ runner.os }}-1.13-
+
+      - name: Instantiate & test root desktop suite
+        shell: bash
+        run: |
+          julia --project=. -e 'using Pkg; Pkg.instantiate()'
+          julia --startup-file=no --project=. test/startup.jl
+          julia --startup-file=no --project=. test/runtests.jl
+
+  julia-all-packages:
+    name: Julia All 8 Sub-Packages (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Julia 1.13
+        uses: julia-actions/setup-julia@v2
+        with:
+          version: "1.13"
+
+      - name: Cache Julia depot
+        uses: actions/cache@v4
+        with:
+          path: ~/.julia
+          key: julia-Linux-1.13-${{ hashFiles('Project.toml', 'packages/*/Project.toml') }}
+          restore-keys: julia-Linux-1.13-
+
+      - name: Run full workspace test suite (scripts/test_all.jl)
+        shell: bash
+        run: |
+          julia --project=. -e 'using Pkg; Pkg.instantiate()'
+          julia --startup-file=no --project=. scripts/test_all.jl
