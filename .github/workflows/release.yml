@@ -40,7 +40,7 @@ jobs:
           BUNDLE_DEPOT="${RUNNER_TEMP}/jdoe-bundle-depot"
           rm -rf "$BUNDLE_DEPOT"
           mkdir -p "$BUNDLE_DEPOT"
-          JULIA_DEPOT_PATH="$BUNDLE_DEPOT:" JULIA_LOAD_PATH="@:@v#.#:@stdlib" \
+          JULIA_PKG_PRECOMPILE_AUTO=0 JULIA_DEPOT_PATH="$BUNDLE_DEPOT:" JULIA_LOAD_PATH="@:@v#.#:@stdlib" \
             julia --startup-file=no --project=. -e 'using Pkg; Pkg.Registry.add("General"); Pkg.instantiate()'
           du -sh "$BUNDLE_DEPOT/packages" "$BUNDLE_DEPOT/artifacts" || true
 
@@ -83,11 +83,9 @@ jobs:
           CLEAN_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           env -i HOME="$SMOKE" PATH="$CLEAN_PATH" \
             XDG_DATA_HOME="$SMOKE/data" XDG_CONFIG_HOME="$SMOKE/config" \
-            JDOE_PREPARE_OPTIONAL=1 \
             "$APP/bin/precompile.sh" "$SMOKE/data/jdoe/depot"
           env -i HOME="$SMOKE" PATH="$CLEAN_PATH" \
             XDG_DATA_HOME="$SMOKE/data" XDG_CONFIG_HOME="$SMOKE/config" \
-            JDOE_PREPARE_OPTIONAL=1 \
             "$APP/jdoe" --startup-check
           rm -rf "$SMOKE"
 
@@ -117,6 +115,7 @@ jobs:
           $BUNDLE_DEPOT = Join-Path $env:RUNNER_TEMP "jdoe-bundle-depot"
           if (Test-Path $BUNDLE_DEPOT) { Remove-Item -Recurse -Force $BUNDLE_DEPOT }
           New-Item -ItemType Directory -Force -Path $BUNDLE_DEPOT | Out-Null
+          $env:JULIA_PKG_PRECOMPILE_AUTO = "0"
           $env:JULIA_DEPOT_PATH = "$BUNDLE_DEPOT;"
           $env:JULIA_LOAD_PATH = "@;@v#.#;@stdlib"
           julia --startup-file=no --project=. -e 'using Pkg; Pkg.Registry.add("General"); Pkg.instantiate()'
@@ -152,7 +151,7 @@ jobs:
             --version "$VER" `
             --julia-dir "$JDIR" `
             --depot-dir "$BUNDLE_DEPOT"
-          Remove-Item -Recurse -Force $BUNDLE_DEPOT
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $BUNDLE_DEPOT
 
       - name: Offline end-to-end smoke test (no system Julia, no network)
         shell: pwsh
@@ -171,12 +170,11 @@ jobs:
           $env:JULIA_DEPOT_PATH = ""
           $env:JULIA_PROJECT = ""
           $env:JLRS_JULIA_DIR = ""
-          $env:JDOE_PREPARE_OPTIONAL = "1"
           & "$APP\bin\precompile.bat"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$APP\jdoe.bat" --startup-check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Remove-Item -Recurse -Force $SMOKE
+          Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $SMOKE
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4

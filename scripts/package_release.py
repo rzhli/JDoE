@@ -4,7 +4,7 @@ Linux (.tar.gz + .deb) and Windows (.zip + NSIS -setup.exe).
 
 Each self-contained bundle embeds:
   - bin/jdoe-desktop(.exe)
-  - julia/                 matched Julia 1.13 runtime (docs & C headers pruned)
+  - julia/                      matched Julia 1.13 runtime (docs & C headers pruned)
   - depot/{packages,artifacts}  exact offline Julia package & JLL artifact set
   - Project.toml + Manifest.toml
   - src/, ext/, packages/, examples/
@@ -29,12 +29,97 @@ ROOT = Path(__file__).resolve().parent.parent
 COPY_DIRS = ["src", "ext", "packages", "examples"]
 COPY_FILES = ["Project.toml", "LICENSE", "README.md", "README_CN.md"]
 DEPOT_SUBDIRS = ("packages", "artifacts", "prefs")
-JULIA_PRUNE_SUBDIRS = ("include", str(Path("share") / "doc"), str(Path("share") / "man"))
+JULIA_PRUNE_SUBDIRS = {"include", str(Path("share") / "doc"), str(Path("share") / "man")}
 
 
 def read_version() -> str:
     data = tomllib.loads((ROOT / "Project.toml").read_text(encoding="utf-8"))
     return str(data["version"])
+
+
+def _handle_remove_readonly(func, path, _exc):
+    try:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+    except OSError:
+        pass
+    func(path)
+
+
+def rmtree_force(path: Path) -> None:
+    if not path.exists() and not path.is_symlink():
+        return
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_handle_remove_readonly)
+    else:
+        shutil.rmtree(path, onerror=_handle_remove_readonly)
+
+
+def copy_tree_safe(
+    src: Path,
+    dst: Path,
+    *,
+    platform: str,
+    ignore_names: set[str] | None = None,
+    prune_rel: set[str] | None = None,
+) -> None:
+    """Copy a directory tree safely across POSIX and Windows.
+
+    On POSIX, preserves symlinks (required for versioned lib*.so.* in Julia).
+    On Windows, avoids creating symlinks (which fail without elevation or break
+    zipfile/NSIS on cyclic JLL links such as Ncurses_jll include/ncurses -> .):
+    copies regular-file symlink targets as plain files, skips cyclic/dangling
+    directory symlinks, and clears read-only bits on copied files.
+    """
+    src_root = src.resolve()
+    ignore_names = ignore_names or set()
+    prune_rel = prune_rel or set()
+    dst.mkdir(parents=True, exist_ok=True)
+
+    for dirpath, dirnames, filenames in os.walk(src_root, followlinks=False):
+        cur = Path(dirpath)
+        rel = cur.relative_to(src_root)
+        dst_dir = dst / rel
+        dst_dir.mkdir(parents=True, exist_ok=True)
+
+        kept_dirs: list[str] = []
+        for dname in dirnames:
+            if dname in ignore_names:
+                continue
+            rel_child = str(rel / dname) if str(rel) != "." else dname
+            if rel_child in prune_rel:
+                continue
+            src_child = cur / dname
+            dst_child = dst_dir / dname
+            if os.path.islink(src_child):
+                if platform != "windows":
+                    os.symlink(os.readlink(src_child), dst_child)
+                continue
+            kept_dirs.append(dname)
+        dirnames[:] = kept_dirs
+
+        for fname in filenames:
+            if fname in ignore_names:
+                continue
+            src_file = cur / fname
+            dst_file = dst_dir / fname
+            if os.path.islink(src_file):
+                if platform != "windows":
+                    os.symlink(os.readlink(src_file), dst_file)
+                else:
+                    try:
+                        target = src_file.resolve(strict=True)
+                        if target.is_file():
+                            shutil.copy2(target, dst_file)
+                            os.chmod(dst_file, os.stat(dst_file).st_mode | stat.S_IWRITE)
+                    except OSError:
+                        continue
+                continue
+            shutil.copy2(src_file, dst_file)
+            if platform == "windows":
+                try:
+                    os.chmod(dst_file, os.stat(dst_file).st_mode | stat.S_IWRITE)
+                except OSError:
+                    pass
 
 
 def detect_julia_dir() -> Path:
@@ -48,23 +133,13 @@ def detect_julia_dir() -> Path:
     return Path(out).resolve()
 
 
-def copy_julia_runtime(src_julia: Path, dst_julia: Path) -> None:
+def copy_julia_runtime(src_julia: Path, dst_julia: Path, platform: str) -> None:
     if not src_julia.is_dir():
         raise SystemExit(f"Julia runtime directory not found: {src_julia}")
-
-    def ignore_julia(directory: str, names: list[str]) -> set[str]:
-        rel = Path(directory).resolve().relative_to(src_julia.resolve())
-        ignored: set[str] = set()
-        for name in names:
-            candidate = str(rel / name) if str(rel) != "." else name
-            if candidate in JULIA_PRUNE_SUBDIRS:
-                ignored.add(name)
-        return ignored
-
-    shutil.copytree(src_julia, dst_julia, symlinks=True, ignore=ignore_julia)
+    copy_tree_safe(src_julia, dst_julia, platform=platform, prune_rel=JULIA_PRUNE_SUBDIRS)
 
 
-def copy_offline_depot(src_depot: Path, dst_depot: Path) -> None:
+def copy_offline_depot(src_depot: Path, dst_depot: Path, platform: str) -> None:
     if not src_depot.is_dir():
         raise SystemExit(f"Bundled Julia depot directory not found: {src_depot}")
     packages_dir = src_depot / "packages"
@@ -74,11 +149,11 @@ def copy_offline_depot(src_depot: Path, dst_depot: Path) -> None:
     for sub in DEPOT_SUBDIRS:
         src_sub = src_depot / sub
         if src_sub.is_dir():
-            shutil.copytree(
+            copy_tree_safe(
                 src_sub,
                 dst_depot / sub,
-                symlinks=True,
-                ignore=shutil.ignore_patterns("__pycache__", "*.cov", ".git"),
+                platform=platform,
+                ignore_names={"__pycache__", ".git"},
             )
 
 
@@ -92,8 +167,7 @@ def stage_payload(
     depot_dir: Path | None,
     manifest: Path | None,
 ) -> None:
-    if stage.exists():
-        shutil.rmtree(stage)
+    rmtree_force(stage)
     stage.mkdir(parents=True)
     bin_dir = stage / "bin"
     bin_dir.mkdir()
@@ -123,10 +197,10 @@ def stage_payload(
         if not manifest_path.is_file():
             raise SystemExit(f"Self-contained build requires Manifest.toml at {manifest_path}")
         shutil.copy2(manifest_path, stage / "Manifest.toml")
-        print(f"Staging Julia runtime from {julia_dir} ...")
-        copy_julia_runtime(julia_dir, stage / "julia")
-        print(f"Staging offline Julia depot from {depot_dir} ...")
-        copy_offline_depot(depot_dir, stage / "depot")
+        print(f"Staging Julia runtime from {julia_dir} ...", flush=True)
+        copy_julia_runtime(julia_dir, stage / "julia", platform)
+        print(f"Staging offline Julia depot from {depot_dir} ...", flush=True)
+        copy_offline_depot(depot_dir, stage / "depot", platform)
 
     if platform == "linux":
         launcher = stage / "jdoe"
@@ -167,7 +241,7 @@ def stage_payload(
                 "export JULIA_NUM_THREADS=\"${JULIA_NUM_THREADS:-2}\"\n"
                 "export JULIA_NUM_PRECOMPILE_TASKS=\"${JULIA_NUM_PRECOMPILE_TASKS:-4}\"\n"
                 "exec \"$JULIA_DIR/bin/julia\" --startup-file=no --project=\"$SELF_DIR\" "
-                "-e 'using Pkg; Pkg.offline(true); Pkg.precompile()'\n",
+                "-e 'using Pkg; Pkg.offline(true); Pkg.precompile([\"JDoE\", \"JlrsCore\"])'\n",
                 encoding="utf-8",
             )
             precompile_sh.chmod(0o755)
@@ -242,9 +316,9 @@ def stage_payload(
                 "set \"JULIA_LOAD_PATH=@;@v#.#;@stdlib\"\r\n"
                 "if not defined JULIA_NUM_THREADS set \"JULIA_NUM_THREADS=2\"\r\n"
                 "if not defined JULIA_NUM_PRECOMPILE_TASKS set \"JULIA_NUM_PRECOMPILE_TASKS=4\"\r\n"
-                "echo Precompiling JDoE Julia packages offline into %USER_DEPOT% ...\r\n"
+                "echo Precompiling JDoE core Julia engine offline into %USER_DEPOT% ...\r\n"
                 "\"%JULIA_DIR%\\bin\\julia.exe\" --startup-file=no --project=\"%SELF_DIR%\" "
-                "-e \"using Pkg; Pkg.offline(true); Pkg.precompile()\"\r\n"
+                "-e \"using Pkg; Pkg.offline(true); Pkg.precompile([\\\"JDoE\\\", \\\"JlrsCore\\\"])\"\r\n"
                 "exit /b %ERRORLEVEL%\r\n",
                 encoding="utf-8",
             )
@@ -299,8 +373,7 @@ def build_linux(
     # 2. Debian .deb package (when dpkg-deb is available)
     if shutil.which("dpkg-deb"):
         deb_root = dist / f"deb-build-{version}"
-        if deb_root.exists():
-            shutil.rmtree(deb_root)
+        rmtree_force(deb_root)
         (deb_root / "DEBIAN").mkdir(parents=True)
         (deb_root / "opt").mkdir(parents=True)
         (deb_root / "usr" / "bin").mkdir(parents=True)
@@ -365,10 +438,10 @@ def build_linux(
             ["dpkg-deb", "--build", "--root-owner-group", str(deb_root), str(deb_path)],
             check=True,
         )
-        shutil.rmtree(deb_root)
+        rmtree_force(deb_root)
         outputs.append(deb_path)
 
-    shutil.rmtree(stage)
+    rmtree_force(stage)
     return outputs
 
 
@@ -407,18 +480,25 @@ def build_windows(
         manifest=manifest,
     )
 
-    # 1. Portable .zip
+    # 1. Portable .zip (os.walk with followlinks=False avoids reparse-point errors)
+    print("Building portable Windows .zip ...", flush=True)
     zip_path = dist / f"jdoe-{version}-windows-x86_64.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for file in stage.rglob("*"):
-            if file.is_file():
-                zf.write(file, arcname=str(Path(stage.name) / file.relative_to(stage)))
+        for dirpath, _dirnames, filenames in os.walk(stage, followlinks=False):
+            cur = Path(dirpath)
+            for fname in filenames:
+                file = cur / fname
+                if os.path.islink(file):
+                    continue
+                arcname = (Path(stage.name) / file.relative_to(stage)).as_posix()
+                zf.write(file, arcname=arcname)
     outputs.append(zip_path)
 
     # 2. NSIS installer .exe
     makensis = find_makensis()
     nsi_script = ROOT / "scripts" / "windows" / "jdoe.nsi"
     if makensis and nsi_script.is_file():
+        print(f"Building Windows NSIS installer via {makensis} ...", flush=True)
         exe_out = dist / f"jdoe-{version}-windows-x86_64-setup.exe"
         subprocess.run(
             [
@@ -435,7 +515,7 @@ def build_windows(
     elif os.environ.get("JDOE_REQUIRE_NSIS") == "1":
         raise SystemExit("makensis not found while JDOE_REQUIRE_NSIS=1")
 
-    shutil.rmtree(stage)
+    rmtree_force(stage)
     return outputs
 
 
