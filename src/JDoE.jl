@@ -420,9 +420,9 @@ function jdoe_samples()
         for f in sort(readdir(dir; join = true))
             isfile(f) || continue
             ext = lowercase(splitext(f)[2])
-            ext in (".csv", ".txt", ".tsv", ".xlsx") || continue
-            push!(items, Dict{String,Any}("name" => basename(f), "path" => f,
-                "kind" => ext == ".xlsx" ? "Excel" : "Text"))
+            ext in (".jdoe", ".csv", ".txt", ".tsv", ".xlsx") || continue
+            kind = ext == ".jdoe" ? "JDoE" : ext == ".xlsx" ? "Excel" : "Text"
+            push!(items, Dict{String,Any}("name" => basename(f), "path" => f, "kind" => kind))
         end
     end
     return items

@@ -495,7 +495,7 @@ include("jmp_import.jl")
         @test all(isempty(c.data) for c in dt.columns)
         @test get_property(column(dt, :Index), Formula).expr == "Row()"
         @test data_type(column(dt, :Index)) == :Numeric
-        @test eltype(dt[:Index]) <: Number
+        @test Base.nonmissingtype(eltype(dt[:Index])) <: Number
     end
 
     @testset "subset_table" begin

@@ -135,7 +135,7 @@ _all_tables(node::ReportNode) =
         r = r.children[1]
         @test [c.text for c in r.children if c isa OutlineNode] ==
               ["Effect Summary", "Actual by Predicted Plot", "Summary of Fit", "Analysis of Variance", "Parameter Estimates", "Effect Tests", "Residual by Predicted Plot",
-               "Sequential (Type 1) Tests", "Expanded Estimates", "Press", "Effect Details"]
+               "Studentized Residuals", "Sequential (Type 1) Tests", "Expanded Estimates", "Press", "Effect Details"]
         fit = JDoEStats.fit_model(dt, :y, ["g", "x", "g*x"]; level = 0.95)
         pe = _all_tables([c for c in r.children if c isa OutlineNode && c.text == "Parameter Estimates"][1])[1]
         @test pe.columns[end] == "Upper 95%" && pe.rows[1][2] ≈ fit.estimate[1]
@@ -148,7 +148,7 @@ _all_tables(node::ReportNode) =
         @test lsm.rows[1][2] ≈ JDoEStats.lsmeans(fit, "g").lsmean[1]
         @test det.children[1].children[2].text == "LSMeans Differences Tukey HSD"
         two = run_platform(:FitModel, dt, RoleSpec(y = [:y, :x], x = [:g]))
-        @test [c.text for c in two.root.children] == ["Response y", "Response x"]
+        @test [c.text for c in two.root.children] == ["Effect Summary", "Response y", "Response x"]
         @test occursin("Y( :y, :x )", two.script[1])
         collision = DataTable("same effect label"; columns = [Column("x", dt[:x]), Column("y", dt[:y]),
             Column("x*y", Float64.(1:12)), Column("response", sin.(Float64.(1:12)))])

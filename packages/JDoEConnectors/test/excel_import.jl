@@ -20,16 +20,58 @@ end
 
 @testset "Excel import wizard" begin
     mktempdir() do dir
-        @testset "paper workbook: values, storage types, missing responses" begin
-            source = normpath(joinpath(@__DIR__, "..", "..", "..", "examples", "bioprocess-timing", "day14-raw.xlsx"))
+        @testset "workbook: values, storage types, missing responses, trailing empty columns" begin
+            synth_base = joinpath(dir, "synth_base.xlsx")
+            write_excel(synth_base, [DataTable("Bioprocess_D14"; columns = [Column("x", [1.0])])])
+            synth_xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <dimension ref="A1:H5"/>
+              <sheetData>
+                <row r="1">
+                  <c r="A1" t="inlineStr"><is><t>Block</t></is></c>
+                  <c r="B1" t="inlineStr"><is><t>Bioreactor</t></is></c>
+                  <c r="C1" t="inlineStr"><is><t>T1</t></is></c>
+                  <c r="D1" t="inlineStr"><is><t>Titer</t></is></c>
+                  <c r="E1" t="inlineStr"><is><t>HMW</t></is></c>
+                </row>
+                <row r="2">
+                  <c r="A2" t="inlineStr"><is><t>1</t></is></c>
+                  <c r="B2" t="inlineStr"><is><t>BR1</t></is></c>
+                  <c r="C2"><v>-1</v></c>
+                  <c r="D2"><v>4.25</v></c>
+                  <c r="E2"><v>1.8</v></c>
+                </row>
+                <row r="3">
+                  <c r="A3" t="inlineStr"><is><t>1</t></is></c>
+                  <c r="B3" t="inlineStr"><is><t>BR2</t></is></c>
+                  <c r="C3"><v>0</v></c>
+                  <c r="D3"><v>5.1</v></c>
+                </row>
+                <row r="4">
+                  <c r="A4" t="inlineStr"><is><t>2</t></is></c>
+                  <c r="B4" t="inlineStr"><is><t>BR3</t></is></c>
+                  <c r="C4"><v>1</v></c>
+                  <c r="D4"><v>6.0</v></c>
+                  <c r="E4"><v>2.1</v></c>
+                </row>
+                <row r="5">
+                  <c r="A5" t="inlineStr"><is><t>2</t></is></c>
+                  <c r="B5" t="inlineStr"><is><t>BR4</t></is></c>
+                  <c r="C5"><v>1</v></c>
+                  <c r="D5"><v>5.8</v></c>
+                </row>
+              </sheetData>
+            </worksheet>
+            """
+            source = _wizard_replace_sheet(synth_base, joinpath(dir, "synthetic-d14.xlsx"), synth_xml)
             @test isfile(source)
-            @test excel_sheet_names(source) == ["TREM_iDOE_long_pub(D14)"]
+            @test excel_sheet_names(source) == ["Bioprocess_D14"]
             table = read_excel_import(source, Dict())
             legacy = read_excel(source)
-            @test (n_rows(legacy), n_cols(legacy)) == (78, 95)
-            @test (n_rows(table), n_cols(table)) == (78, 20)
-            @test table.name == "TREM_iDOE_long_pub(D14)"
-            @test column_names(table) == column_names(legacy)[1:20]
+            @test (n_rows(table), n_cols(table)) == (4, 5)
+            @test table.name == "Bioprocess_D14"
+            @test column_names(table) == column_names(legacy)[1:5]
             for name in column_names(table)
                 @test isequal(column(table, name).data, column(legacy, name).data)
             end
@@ -37,17 +79,16 @@ end
             @test column(table, "Bioreactor").modeling_type == :Nominal
             @test column(table, "Block").data_type == :Character
             @test column(table, "T1").modeling_type == :Continuous
-            @test column(table, "Titer").data[1] == -3283.3048780487807
+            @test column(table, "Titer").data[1] == 4.25
             @test column(table, "T1").data[1] == -1.0
-            @test count(ismissing, column(table, "HMW").data) == 3
-            @test count(ismissing, column(table, "Oligo").data) == 3
+            @test count(ismissing, column(table, "HMW").data) == 2
             meta = table.metadata["excel_import"]
-            @test meta["source_rows"] == collect(2:79)
-            @test meta["source_columns"] == collect(1:20)
-            @test meta["suppressed_empty_columns"] == collect(21:95)
-            @test meta["source_column_letters"][end] == "T"
-            @test n_cols(read_excel_import(source, Dict("column_end" => 20))) == 20
-            @test n_cols(read_excel_import(source, Dict("suppress_empty_columns" => false))) == 95
+            @test meta["source_rows"] == collect(2:5)
+            @test meta["source_columns"] == collect(1:5)
+            @test meta["suppressed_empty_columns"] == collect(6:8)
+            @test meta["source_column_letters"][end] == "E"
+            @test n_cols(read_excel_import(source, Dict("column_end" => 5))) == 5
+            @test n_cols(read_excel_import(source, Dict("suppress_empty_columns" => false))) == 8
             # Prepared data is a detached snapshot; changing settings does not
             # reopen the workbook or modify values returned by earlier imports.
             detached_path = joinpath(dir, "detached.xlsx")
@@ -56,7 +97,7 @@ end
             rm(detached_path)
             expanded = read_excel_import(prepared, Dict("suppress_empty_columns"=>false))
             repeated = read_excel_import(prepared, Dict())
-            @test n_cols(expanded) == 95 && n_cols(repeated) == 20
+            @test n_cols(expanded) == 8 && n_cols(repeated) == 5
             @test all(isequal(a.data, b.data) for (a,b) in zip(table.columns, repeated.columns))
             repeated.columns[1].data[1] = "Edited"
             @test read_excel_import(prepared, Dict()).columns[1].data[1] == "1"

@@ -5293,6 +5293,10 @@ impl Workbench {
             }
         }
         if self.focus_view == Some(view) {
+            if view == Tab::Home {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            }
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             self.focus_view = None;
         }
@@ -5358,6 +5362,19 @@ impl Workbench {
                             self.status_tools[0] = home.rect;
                             if home.clicked() {
                                 self.show_view(Tab::Home);
+                                ctx.send_viewport_cmd_to(
+                                    egui::ViewportId::ROOT,
+                                    egui::ViewportCommand::Minimized(false),
+                                );
+                                ctx.send_viewport_cmd_to(
+                                    egui::ViewportId::ROOT,
+                                    egui::ViewportCommand::Visible(true),
+                                );
+                                ctx.send_viewport_cmd_to(
+                                    egui::ViewportId::ROOT,
+                                    egui::ViewportCommand::Focus,
+                                );
+                                ctx.request_repaint_of(egui::ViewportId::ROOT);
                             }
                             ui.separator();
                         }

@@ -107,8 +107,13 @@ function property_from_dict(d::AbstractDict)
     throw(ArgumentError("Unknown column property type \"$t\" in .jdoe file."))
 end
 
+_json_clean(x::AbstractFloat) = isfinite(x) ? x : nothing
+_json_clean(d::AbstractDict) = Dict{String,Any}(string(k) => _json_clean(v) for (k, v) in d)
+_json_clean(v::AbstractVector) = Any[_json_clean(x) for x in v]
+_json_clean(x) = x
+
 _encode_properties(props::AbstractVector{<:ColumnProperty}) =
-    JSON.json([property_to_dict(p) for p in props])
+    JSON.json([_json_clean(property_to_dict(p)) for p in props])
 
 function _decode_properties(s::AbstractString)
     raw = JSON.parse(s)
@@ -168,10 +173,10 @@ function save_table(dt::DataTable, path::AbstractString)
         _META_VERSION   => JDOE_FORMAT_VERSION,
         _META_WRITER    => "JDoEData " * string(pkgversion(@__MODULE__)),
         _META_NAME      => dt.name,
-        _META_VARIABLES => JSON.json(dt.table_variables),
+        _META_VARIABLES => JSON.json(_json_clean(dt.table_variables)),
         _META_SCRIPTS   => JSON.json([Dict("name" => s.name, "source" => s.source)
                                       for s in dt.table_scripts]),
-        _META_METADATA  => JSON.json(dt.metadata),
+        _META_METADATA  => JSON.json(_json_clean(dt.metadata)),
     ]
     is_default(dt.row_states) ||
         push!(schema_meta, _META_ROWSTATES => JSON.json(_encode_row_states(dt.row_states)))

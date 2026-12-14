@@ -129,7 +129,8 @@ _fig_ok(f) = f isa Figure && !isempty(f.content)
         @test _fig_ok(figure(PlotSpec(:time_series_plot; data = Dict("t" => collect(1.0:5.0), "y" => [1.0, 1.2, 1.5, 1.3, 1.6], "ft" => [6.0, 7.0], "fy" => [1.55, 1.52]))))
         @test _fig_ok(figure(PlotSpec(:acf_plot; data = Dict("lags" => [1, 2, 3], "acf" => [0.5, 0.2, -0.1], "band" => 0.4))))
         @test _fig_ok(figure(PlotSpec(:fit_curve_plot; data = Dict("x" => [1.0, 2.0, 3.0], "y" => [2.0, 4.0, 7.0], "gx" => [1.0, 2.0, 3.0], "curve_names" => ["Linear"], "curves" => [[2.0, 4.5, 7.0]]))))
-        @test length(plot_kinds()) == 59
+        @test _fig_ok(figure(PlotSpec(:studentized_residuals; data = Dict("rows" => [1, 2, 3, 4], "values" => [0.5, -1.2, 0.8, -0.3], "indiv_limit" => 2.5, "bonferroni_limit" => 3.2))))
+        @test length(plot_kinds()) == 60
         @test all(k -> hasmethod(JDoEGraph._draw!, Tuple{Any,Val{k},Any,Any}), plot_kinds())
     end
 

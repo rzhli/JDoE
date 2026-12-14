@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           python3 -m py_compile scripts/package_release.py scripts/run_egui.py scripts/test_desktop.py scripts/desktop_build.py
-          python3 -m unittest test/test_desktop_launcher.py
+          python3 -m unittest discover -s test -p 'test_*.py'
 
   julia-desktop-tests:
     name: Julia Desktop Suite (${{ matrix.os }})
@@ -99,6 +99,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install CJK fallback fonts for CairoMakie tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk fontconfig
+          fc-cache -f
 
       - name: Install Julia 1.13
         uses: julia-actions/setup-julia@v2

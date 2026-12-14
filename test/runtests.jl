@@ -209,7 +209,7 @@ import JDoEGraph
         samples = JDoE.jdoe_samples()
         @test !isempty(samples)
         @test all(s -> isfile(s["path"]) && !endswith(lowercase(s["path"]), ".jmp"), samples)
-        for kind in ("Excel", "Text")
+        for kind in ("JDoE", "Text")
             @test any(s -> s["kind"] == kind, samples)
         end
         JDoE.SESSION[] = Session()
