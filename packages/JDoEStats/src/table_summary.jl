@@ -9,28 +9,25 @@ function table_column_summary(c::Column, rows; bins::Int=10, levels::Int=5,
     result = Dict{String,Any}("name"=>c.name, "kind"=>continuous ? "continuous" : "categorical",
                               "has_selection"=>has_sel)
     if continuous
-        values = Float64[]
-        sel_values = Float64[]
+        vals = Float64[]
+        sel_count = 0
         for (i, x) in enumerate(raw)
             if x isa Real && isfinite(x)
-                fx = Float64(x)
-                push!(values, fx)
-                sel_flags[i] && push!(sel_values, fx)
+                push!(vals, Float64(x))
+                sel_flags[i] && (sel_count += 1)
             end
         end
-        n = length(values)
-        stat_vals = has_sel ? sel_values : values
-        sn = length(stat_vals)
-        merge!(result, Dict("n"=>sn, "total_n"=>n, "missing"=>length(raw)-n,
-            "mean"=>sn == 0 ? nothing : mean(stat_vals),
-            "std"=>sn < 2 ? nothing : std(stat_vals),
-            "median"=>sn == 0 ? nothing : median(stat_vals)))
+        n = length(vals)
+        merge!(result, Dict("n"=>n, "total_n"=>n, "selected_n"=>sel_count, "missing"=>length(raw)-n,
+            "mean"=>n == 0 ? nothing : mean(vals),
+            "std"=>n < 2 ? nothing : std(vals),
+            "median"=>n == 0 ? nothing : median(vals)))
         bars = Any[]
         if n > 0
-            lo, hi = extrema(values)
+            lo, hi = extrema(vals)
             result["min"], result["max"] = lo, hi
             if lo == hi
-                push!(bars, Dict("low"=>lo, "high"=>hi, "count"=>n, "selected"=>length(sel_values), "is_top"=>true))
+                push!(bars, Dict("low"=>lo, "high"=>hi, "count"=>n, "selected"=>sel_count, "is_top"=>true))
             else
                 scale = max(abs(lo), abs(hi))
                 a, b = lo/scale, hi/scale
@@ -70,15 +67,9 @@ function table_column_summary(c::Column, rows; bins::Int=10, levels::Int=5,
             push!(bars, Dict("label"=>"", "count"=>sum(counts[k] for k in rest),
                              "selected"=>sum(get(scounts, k, 0) for k in rest), "others"=>length(rest)))
         end
-        if has_sel
-            sel_keys = [k for k in order if get(scounts, k, 0) > 0]
-            sort!(sel_keys; by=k -> -scounts[k], alg=MergeSort)
-            merge!(result, Dict("n"=>sum(values(scounts); init=0), "missing"=>count(ismissing, raw),
-                "ncat"=>length(sel_keys), "mode"=>isempty(sel_keys) ? nothing : first(sel_keys), "bars"=>bars))
-        else
-            merge!(result, Dict("n"=>count(!ismissing, raw), "missing"=>count(ismissing, raw),
-                "ncat"=>length(order), "mode"=>isempty(order) ? nothing : first(order), "bars"=>bars))
-        end
+        merge!(result, Dict("n"=>count(!ismissing, raw), "selected_n"=>sum(Base.values(scounts); init=0),
+            "missing"=>count(ismissing, raw),
+            "ncat"=>length(order), "mode"=>isempty(order) ? nothing : first(order), "bars"=>bars))
     end
     result
 end

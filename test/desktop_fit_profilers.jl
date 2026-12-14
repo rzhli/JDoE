@@ -140,9 +140,12 @@ using JDoEStats
     @test ts["data"]["selected_rows"] == 6
     flux_sum = first(c for c in ts["data"]["columns"] if c["name"] == "Feed Flux")
     @test flux_sum["has_selection"] == true
-    @test flux_sum["n"] == 6
-    @test isapprox(flux_sum["mean"], 200.0; atol = 1e-6)
+    @test flux_sum["selected_n"] == 6
     @test any(b -> b["selected"] == 6, flux_sum["bars"])
+    ts_sel = JDoE.desktop_dispatch(Dict("op" => "table_summary", "table_generation" => gen, "track_selection" => true))
+    flux_sel = first(c for c in ts_sel["data"]["columns"] if c["name"] == "Feed Flux")
+    @test flux_sel["n"] == 6
+    @test isapprox(flux_sel["mean"], 200.0; atol = 1e-6)
 
     cc = JDoE.desktop_dispatch(Dict(
         "op" => "color_cells",

@@ -208,7 +208,9 @@ function load_table(path::AbstractString)
     isempty(p) && throw(ArgumentError("The file path is empty."))
     isfile(p) || throw(ArgumentError("File not found: $p"))
 
-    t = Arrow.Table(p)
+    # Read bytes eagerly so Arrow.Table does not keep an OS mmap lock on the file
+    # (which prevents saving back to the same .jdoe path on Windows).
+    t = Arrow.Table(read(p))
     meta = Arrow.getmetadata(t)
     (meta === nothing || !haskey(meta, _META_VERSION)) &&
         throw(ArgumentError("Not a .jdoe table (no $(_META_VERSION) metadata): $p"))
