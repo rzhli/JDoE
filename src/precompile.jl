@@ -58,6 +58,7 @@
                             Column("Y",  [10.2, 14.8, 19.5, 25.1, 12.1, 22.4]),
                         ])
                         SESSION[] = Session(dt, dt.name, String[])
+                        _DESKTOP_TABLE_IDENTITY[] = dt
                         _DESKTOP_TABLE_GENERATION[] += 1
                         res = JDoEScript.run_script(
                             "Fit Model(Y(:Y), Effects(:X1, :X2), Personality(\"Standard Least Squares\"), Run);";
