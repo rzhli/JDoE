@@ -149,12 +149,15 @@ fn render(ui: &mut Ui, nodes: &[ReportNode], paths: &[String],
                 }).body(|ui| {
                     if layout == "fit_response" {
                         ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 12.0;
                             let mut child = i + 1;
                             while child < next {
                                 let tail = subtree_end(nodes, child, next);
                                 let whole = nodes[child].meta["layout"] == "whole_model";
+                                let col_w = if whole { 460.0 } else { 325.0 };
                                 ui.vertical(|ui| {
-                                    ui.set_width(if whole {540.0} else {330.0});
+                                    ui.set_width(col_w);
+                                    ui.set_max_width(col_w);
                                     render(ui, nodes, paths, textures, child, tail, response, busy, action);
                                 });
                                 child = tail;
@@ -187,36 +190,41 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, response: &str, busy: bool, ac
     let mut order: Vec<_> = (0..node.rows.len()).collect();
     order.sort_by(|a,b|number(&node.rows[*b],log_col).total_cmp(&number(&node.rows[*a],log_col)));
     let max = node.rows.iter().map(|r|number(r,log_col)).filter(|v|v.is_finite()).fold(2.0_f64, f64::max) * 1.08;
-    egui::Grid::new(id).spacing([8.0, 1.0]).show(ui, |ui| {
-        ui.strong(t("Source", "源")); ui.strong(if fdr {"FDR LogWorth"} else {"LogWorth"});
-        ui.label(""); ui.strong(t("p-Value", "p 值")); ui.end_row();
-        for index in order {
-            let row = &node.rows[index]; let Some(source) = row.first() else {continue};
-            let effect_index = node.meta["effect_indices"].as_array().and_then(|v|v.get(index)).and_then(|v|v.as_u64()).unwrap_or((index+1) as u64) as usize;
-            let hit = ui.selectable_label(selected.contains(&effect_index), source);
-            if hit.clicked() {
-                if !ui.input(|i|i.modifiers.ctrl || i.modifiers.command) {selected.clear();}
-                if !selected.insert(effect_index) {selected.remove(&effect_index);}
-            }
-            ui.label(format!("{:.3}", number(row,log_col)));
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(190.0,17.0), egui::Sense::hover());
-            let painter = ui.painter();
-            painter.rect_filled(rect,0.0,ui.visuals().extreme_bg_color);
-            for step in 0..=10 {
-                let x = rect.left()+rect.width()*step as f32/10.;
-                painter.line_segment([egui::pos2(x,rect.top()),egui::pos2(x,rect.bottom())],egui::Stroke::new(0.5_f32,Color32::LIGHT_GRAY));
-            }
-            let value = number(row,log_col);
-            if value.is_finite() {
-                let bar = egui::Rect::from_min_size(rect.min+egui::vec2(0.,2.),egui::vec2((value/max).clamp(0.,1.) as f32*rect.width(),rect.height()-4.));
-                painter.rect_filled(bar,0.0,Color32::from_rgb(187,187,179));
-                painter.rect_stroke(bar,0.0,egui::Stroke::new(0.6_f32,Color32::GRAY),egui::StrokeKind::Inside);
-            }
-            let threshold = rect.left()+(-0.05_f64.log10()/max) as f32*rect.width();
-            painter.line_segment([egui::pos2(threshold,rect.top()),egui::pos2(threshold,rect.bottom())],egui::Stroke::new(1.0_f32,Color32::from_rgb(70,120,240)));
-            ui.label(format!("{:.5}",number(row,p_col))); ui.end_row();
-        }
-    });
+    egui::ScrollArea::horizontal()
+        .id_salt(("effect_summary_scroll", node.id))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            egui::Grid::new(id).spacing([6.0, 1.0]).show(ui, |ui| {
+                ui.strong(t("Source", "源")); ui.strong(if fdr {"FDR LogWorth"} else {"LogWorth"});
+                ui.label(""); ui.strong(t("p-Value", "p 值")); ui.end_row();
+                for index in order {
+                    let row = &node.rows[index]; let Some(source) = row.first() else {continue};
+                    let effect_index = node.meta["effect_indices"].as_array().and_then(|v|v.get(index)).and_then(|v|v.as_u64()).unwrap_or((index+1) as u64) as usize;
+                    let hit = ui.selectable_label(selected.contains(&effect_index), source);
+                    if hit.clicked() {
+                        if !ui.input(|i|i.modifiers.ctrl || i.modifiers.command) {selected.clear();}
+                        if !selected.insert(effect_index) {selected.remove(&effect_index);}
+                    }
+                    ui.label(format!("{:.3}", number(row,log_col)));
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(126.0,17.0), egui::Sense::hover());
+                    let painter = ui.painter();
+                    painter.rect_filled(rect,0.0,ui.visuals().extreme_bg_color);
+                    for step in 0..=10 {
+                        let x = rect.left()+rect.width()*step as f32/10.;
+                        painter.line_segment([egui::pos2(x,rect.top()),egui::pos2(x,rect.bottom())],egui::Stroke::new(0.5_f32,Color32::LIGHT_GRAY));
+                    }
+                    let value = number(row,log_col);
+                    if value.is_finite() {
+                        let bar = egui::Rect::from_min_size(rect.min+egui::vec2(0.,2.),egui::vec2((value/max).clamp(0.,1.) as f32*rect.width(),rect.height()-4.));
+                        painter.rect_filled(bar,0.0,Color32::from_rgb(187,187,179));
+                        painter.rect_stroke(bar,0.0,egui::Stroke::new(0.6_f32,Color32::GRAY),egui::StrokeKind::Inside);
+                    }
+                    let threshold = rect.left()+(-0.05_f64.log10()/max) as f32*rect.width();
+                    painter.line_segment([egui::pos2(threshold,rect.top()),egui::pos2(threshold,rect.bottom())],egui::Stroke::new(1.0_f32,Color32::from_rgb(70,120,240)));
+                    ui.label(format!("{:.5}",number(row,p_col))); ui.end_row();
+                }
+            });
+        });
     ui.horizontal(|ui| {
         if ui.add_enabled(!busy && !selected.is_empty() && selected.len()<node.rows.len(),egui::Button::new(RichText::new(t("Delete","删除")).underline()).frame(false)).clicked() {
             *action = Some(Action {response:response.into(),delete:true,effects:selected.iter().cloned().collect(),..Default::default()});
@@ -320,17 +328,22 @@ fn table(ui: &mut Ui, node: &ReportNode) {
             }
         });
     } else {
-        egui::Grid::new(("fit_table",node.id)).striped(true).spacing([10.0,2.0]).show(ui, |ui| {
-            for col in &node.columns {ui.strong(label(col));} ui.end_row();
-            for row in &node.rows {
-                for (i,cell) in row.iter().enumerate() {
-                    let p = node.columns.get(i).is_some_and(|s|s.starts_with("Prob"));
-                    if p && cell.parse::<f64>().is_ok_and(|p|p<0.0001) {ui.colored_label(Color32::from_rgb(210,45,65),"<.0001*");}
-                    else {ui.label(if i==0 && node.columns.get(1).is_some_and(|c|c=="DF") {label(cell)} else {cell.clone()});}
-                }
-                ui.end_row();
-            }
-        });
+        egui::ScrollArea::horizontal()
+            .id_salt(("fit_table_scroll", node.id))
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                egui::Grid::new(("fit_table",node.id)).striped(true).spacing([10.0,2.0]).show(ui, |ui| {
+                    for col in &node.columns {ui.strong(label(col));} ui.end_row();
+                    for row in &node.rows {
+                        for (i,cell) in row.iter().enumerate() {
+                            let p = node.columns.get(i).is_some_and(|s|s.starts_with("Prob"));
+                            if p && cell.parse::<f64>().is_ok_and(|p|p<0.0001) {ui.colored_label(Color32::from_rgb(210,45,65),"<.0001*");}
+                            else {ui.label(if i==0 && node.columns.get(1).is_some_and(|c|c=="DF") {label(cell)} else {cell.clone()});}
+                        }
+                        ui.end_row();
+                    }
+                });
+            });
         // Lack Of Fit carries its Max RSq beside the table, as in the reference report.
         if let Some(v) = node.meta["max_rsq"].as_f64() {
             ui.horizontal(|ui| {ui.strong(label("Max RSq"));ui.label(format!("{v:.4}"));});

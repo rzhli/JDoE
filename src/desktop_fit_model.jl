@@ -202,7 +202,10 @@ end
 function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.FitModelResult},
                                     cur::Dict{Symbol,Any}, limits,
                                     x_factor_name::AbstractString, y_factor_name::AbstractString;
-                                    feasible::Bool = true)
+                                    feasible::Bool = true,
+                                    factor_ranges::Dict{Symbol,Tuple{Float64,Float64}} = Dict{Symbol,Tuple{Float64,Float64}}(),
+                                    x_range::Union{Nothing,Tuple{Float64,Float64}} = nothing,
+                                    y_range::Union{Nothing,Tuple{Float64,Float64}} = nothing)
     factors = JDoEStats.profile_factors(fits; dt = table)
     for f in factors
         if !haskey(cur, f.name)
@@ -235,8 +238,12 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
         lim = limits[i]
         dval = JDoEStats.desirability(pred, lim.goal; lower = lim.lower, middle = lim.middle, upper = lim.upper)
         push!(ds, dval)
-        uprop = get_property(column(table, fit.response), Units)
+        col = column(table, fit.response)
+        uprop = get_property(col, Units)
         units = uprop !== nothing ? uprop.text : ""
+        rlprop = get_property(col, ResponseLimits)
+        spec_lo = (rlprop !== nothing && rlprop.lower !== nothing && isfinite(Float64(rlprop.lower))) ? Float64(rlprop.lower) : nothing
+        spec_hi = (rlprop !== nothing && rlprop.upper !== nothing && isfinite(Float64(rlprop.upper))) ? Float64(rlprop.upper) : nothing
         push!(r_out, Dict{String,Any}(
             "name" => String(fit.response),
             "units" => units,
@@ -248,6 +255,8 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
             "lower" => lim.lower,
             "middle" => lim.middle,
             "upper" => lim.upper,
+            "spec_lower" => spec_lo,
+            "spec_upper" => spec_hi,
             "importance" => lim.importance,
             "desirability" => isfinite(dval) ? dval : 0.0,
         ))
@@ -256,35 +265,40 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
 
     # Prediction Profiler curves: responses × factors (21 pts per continuous factor)
     curves = Vector{Any}()
+    trial = copy(cur)
     for fit in fits
         q = fit.df_error > 0 ? JDoEStats.Distributions.quantile(JDoEStats.Distributions.TDist(fit.df_error), 1 - (1 - fit.level) / 2) : NaN
         rcurves = Dict{String,Any}[]
         for f in factors
+            orig_val = trial[f.name]
             if f.continuous
-                xs = collect(range(f.low, f.high; length = 21))
-                ys = Float64[]; lo = Float64[]; hi = Float64[]
-                for xv in xs
-                    trial = copy(cur); trial[f.name] = xv
+                rlo, rhi = get(factor_ranges, f.name, (f.low, f.high))
+                (isfinite(rlo) && isfinite(rhi) && rhi > rlo) || ((rlo, rhi) = (f.low, f.high))
+                xs = collect(range(rlo, rhi; length = 21))
+                ys = Vector{Float64}(undef, 21)
+                lo = Vector{Float64}(undef, 21)
+                hi = Vector{Float64}(undef, 21)
+                for (k, xv) in enumerate(xs)
+                    trial[f.name] = xv
                     pr, se = JDoEStats.predict_at(fit, trial; dt = table)
                     h = (isfinite(q) && isfinite(se)) ? q * se : 0.0
-                    push!(ys, isfinite(pr) ? pr : 0.0)
-                    push!(lo, isfinite(pr) ? pr - h : 0.0)
-                    push!(hi, isfinite(pr) ? pr + h : 0.0)
+                    p = isfinite(pr) ? pr : 0.0
+                    ys[k] = p; lo[k] = p - h; hi[k] = p + h
                 end
                 push!(rcurves, Dict{String,Any}("xs" => xs, "ys" => ys, "ci_low" => lo, "ci_high" => hi))
             else
                 xs = collect(1.0:length(f.levels))
                 ys = Float64[]; lo = Float64[]; hi = Float64[]
                 for lv in f.levels
-                    trial = copy(cur); trial[f.name] = lv
+                    trial[f.name] = lv
                     pr, se = JDoEStats.predict_at(fit, trial; dt = table)
                     h = (isfinite(q) && isfinite(se)) ? q * se : 0.0
-                    push!(ys, isfinite(pr) ? pr : 0.0)
-                    push!(lo, isfinite(pr) ? pr - h : 0.0)
-                    push!(hi, isfinite(pr) ? pr + h : 0.0)
+                    p = isfinite(pr) ? pr : 0.0
+                    push!(ys, p); push!(lo, p - h); push!(hi, p + h)
                 end
                 push!(rcurves, Dict{String,Any}("xs" => xs, "ys" => ys, "ci_low" => lo, "ci_high" => hi))
             end
+            trial[f.name] = orig_val
         end
         push!(curves, rcurves)
     end
@@ -299,21 +313,30 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
         yf = let idx = findfirst(f -> String(f.name) == y_factor_name && f.name != xf.name, cont_factors)
             idx === nothing ? first(f for f in cont_factors if f.name != xf.name) : cont_factors[idx]
         end
+        xlo, xhi = x_range === nothing ? (xf.low, xf.high) : x_range
+        (isfinite(xlo) && isfinite(xhi) && xhi > xlo) || ((xlo, xhi) = (xf.low, xf.high))
+        ylo, yhi = y_range === nothing ? (yf.low, yf.high) : y_range
+        (isfinite(ylo) && isfinite(yhi) && yhi > ylo) || ((ylo, yhi) = (yf.low, yf.high))
         n_grid = 29
-        gxs = collect(range(xf.low, xf.high; length = n_grid))
-        gys = collect(range(yf.low, yf.high; length = n_grid))
+        gxs = collect(range(xlo, xhi; length = n_grid))
+        gys = collect(range(ylo, yhi; length = n_grid))
         grids = Vector{Vector{Float64}}()
+        ox, oy = trial[xf.name], trial[yf.name]
         for fit in fits
             vals = Vector{Float64}(undef, n_grid * n_grid)
             k = 1
-            for yv in gys, xv in gxs
-                trial = copy(cur); trial[xf.name] = xv; trial[yf.name] = yv
-                pr, _ = JDoEStats.predict_at(fit, trial; dt = table)
-                vals[k] = isfinite(pr) ? pr : 0.0
-                k += 1
+            for yv in gys
+                trial[yf.name] = yv
+                for xv in gxs
+                    trial[xf.name] = xv
+                    pr, _ = JDoEStats.predict_at(fit, trial; dt = table)
+                    vals[k] = isfinite(pr) ? pr : 0.0
+                    k += 1
+                end
             end
             push!(grids, vals)
         end
+        trial[xf.name] = ox; trial[yf.name] = oy
         contour_payload = Dict{String,Any}(
             "available" => true,
             "x_factor" => String(xf.name),
@@ -351,6 +374,26 @@ function _desktop_fit_model(request, operation)
         end
         xf = strip(_desktop_string(request, "x_factor"; default = "", empty = true))
         yf = strip(_desktop_string(request, "y_factor"; default = "", empty = true))
+        factor_ranges = Dict{Symbol,Tuple{Float64,Float64}}()
+        raw_fr = get(request, "factor_ranges", nothing)
+        if raw_fr isa AbstractDict
+            for (k, v) in raw_fr
+                if v isa AbstractVector && length(v) == 2
+                    lo, hi = Float64(v[1]), Float64(v[2])
+                    (isfinite(lo) && isfinite(hi) && hi > lo) && (factor_ranges[Symbol(k)] = (lo, hi))
+                end
+            end
+        end
+        function _opt_range(key::String)
+            v = get(request, key, nothing)
+            if v isa AbstractVector && length(v) == 2
+                lo, hi = Float64(v[1]), Float64(v[2])
+                (isfinite(lo) && isfinite(hi) && hi > lo) && return (lo, hi)
+            end
+            return nothing
+        end
+        x_range = _opt_range("x_range")
+        y_range = _opt_range("y_range")
         if operation == "fit_model_optimize"
             bounds = Dict{Symbol,Tuple{Float64,Float64}}()
             raw_b = get(request, "bounds", nothing)
@@ -391,9 +434,11 @@ function _desktop_fit_model(request, operation)
                 bounds = isempty(bounds) ? nothing : bounds,
                 locked = locked, linear_constraints = lcons,
                 trips = trips, max_iter = max_iter, tol = tol)
-            return _build_sls_profile_payload(table, fits, copy(opt.settings), limits, xf, yf; feasible = opt.feasible)
+            return _build_sls_profile_payload(table, fits, copy(opt.settings), limits, xf, yf;
+                feasible = opt.feasible, factor_ranges = factor_ranges, x_range = x_range, y_range = y_range)
         else
-            return _build_sls_profile_payload(table, fits, cur, limits, xf, yf)
+            return _build_sls_profile_payload(table, fits, cur, limits, xf, yf;
+                factor_ranges = factor_ranges, x_range = x_range, y_range = y_range)
         end
     end
 
