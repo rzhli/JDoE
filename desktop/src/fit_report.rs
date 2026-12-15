@@ -154,7 +154,7 @@ fn render(ui: &mut Ui, nodes: &[ReportNode], paths: &[String],
                             while child < next {
                                 let tail = subtree_end(nodes, child, next);
                                 let whole = nodes[child].meta["layout"] == "whole_model";
-                                let col_w = if whole { 460.0 } else { 325.0 };
+                                let col_w = if whole { 520.0 } else { 325.0 };
                                 ui.vertical(|ui| {
                                     ui.set_width(col_w);
                                     ui.set_max_width(col_w);
@@ -196,7 +196,7 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, response: &str, busy: bool, ac
         .show(ui, |ui| {
             egui::Grid::new(id).spacing([6.0, 1.0]).show(ui, |ui| {
                 ui.strong(t("Source", "源")); ui.strong(if fdr {"FDR LogWorth"} else {"LogWorth"});
-                ui.label(""); ui.strong(t("p-Value", "p 值")); ui.end_row();
+                ui.label(""); ui.strong(if fdr { t("FDR PValue", "FDR p 值") } else { t("PValue", "p 值") }); ui.end_row();
                 for index in order {
                     let row = &node.rows[index]; let Some(source) = row.first() else {continue};
                     let effect_index = node.meta["effect_indices"].as_array().and_then(|v|v.get(index)).and_then(|v|v.as_u64()).unwrap_or((index+1) as u64) as usize;
@@ -206,7 +206,7 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, response: &str, busy: bool, ac
                         if !selected.insert(effect_index) {selected.remove(&effect_index);}
                     }
                     ui.label(format!("{:.3}", number(row,log_col)));
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(126.0,17.0), egui::Sense::hover());
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0,17.0), egui::Sense::hover());
                     let painter = ui.painter();
                     painter.rect_filled(rect,0.0,ui.visuals().extreme_bg_color);
                     for step in 0..=10 {

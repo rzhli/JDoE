@@ -54,6 +54,9 @@ pub struct ProfilerResponse {
     pub lo_limit: String,
     pub hi_limit: String,
     pub show_contour: bool,
+    // Per-response independent 3D surface camera angles
+    pub surface_yaw: f32,
+    pub surface_pitch: f32,
 }
 
 #[derive(Clone)]
@@ -119,9 +122,6 @@ pub struct FitProfilersState {
     pub trips: String,
     pub max_iter: String,
     pub tol: String,
-    /// Shared 3D camera angles for interactive rotatable Response Surface Plots.
-    pub surface_yaw: f32,
-    pub surface_pitch: f32,
     opt_tab: OptTab,
 }
 
@@ -147,8 +147,6 @@ impl Default for FitProfilersState {
             trips: "20".into(),
             max_iter: "250".into(),
             tol: "0.00001".into(),
-            surface_yaw: -0.68,
-            surface_pitch: 0.46,
             opt_tab: OptTab::Responses,
         }
     }
@@ -519,6 +517,8 @@ impl FitProfilersState {
                     lo_limit: prev.map(|p| p.lo_limit.clone()).unwrap_or(default_lo),
                     hi_limit: prev.map(|p| p.hi_limit.clone()).unwrap_or(default_hi),
                     show_contour: prev.map_or(true, |p| p.show_contour),
+                    surface_yaw: prev.map_or(-0.62, |p| p.surface_yaw),
+                    surface_pitch: prev.map_or(0.42, |p| p.surface_pitch),
                 }
             })
             .collect();
@@ -1193,9 +1193,11 @@ impl FitProfilersState {
                         self.contour.y_view = None;
                         axis_or_x_changed = true;
                     }
-                    if self.show_surfaces && ui.button(t("Reset 3D View", "重置 3D 视角")).clicked() {
-                        self.surface_yaw = -0.68;
-                        self.surface_pitch = 0.46;
+                    if self.show_surfaces && ui.button(t("Reset 3D Views", "重置全部 3D 视角")).clicked() {
+                        for r in &mut self.responses {
+                            r.surface_yaw = -0.62;
+                            r.surface_pitch = 0.42;
+                        }
                     }
                     if ui.button(t("Clear Limits", "清除上下限")).clicked() {
                         for r in &mut self.responses {
@@ -1472,9 +1474,9 @@ impl FitProfilersState {
                     }
                     p.rect_stroke(plot_rect, 0.0, Stroke::new(1.0_f32, Color32::DARK_GRAY), egui::StrokeKind::Inside);
 
-                    // Interactive mouse-rotatable 3D Response Surface Plots
+                    // Interactive independently rotatable 3D Response Surface Plots (4-column horizontal grid)
                     if self.show_surfaces && nx >= 2 && ny >= 2 && self.contour.xs.len() == nx && self.contour.ys.len() == ny {
-                        ui.add_space(12.0);
+                        ui.add_space(10.0);
                         let x0 = self.contour.xs[0];
                         let x1 = self.contour.xs[nx - 1];
                         let y0 = self.contour.ys[0];
@@ -1483,58 +1485,72 @@ impl FitProfilersState {
                         let cur_y = self.factors.iter().find(|f| f.name == self.contour.y_factor).map_or((y0 + y1) * 0.5, |f| f.current);
                         let x_lbl = self.contour.x_factor.clone();
                         let y_lbl = self.contour.y_factor.clone();
+                        let grids = &self.contour.grids;
                         ui.vertical(|ui| {
-                            ui.strong(t("Response Surface Plots (Drag to Rotate 3D)", "3D 响应曲面图（鼠标左键拖动旋转）"));
-                            let mut yaw = self.surface_yaw;
-                            let mut pitch = self.surface_pitch;
-                            egui::Grid::new("cp_surface_grid").spacing([8.0, 8.0]).show(ui, |ui| {
-                                for (ri, r) in self.responses.iter().enumerate() {
-                                    if let Some(grid) = self.contour.grids.get(ri) {
-                                        let accent = PALETTE[ri % PALETTE.len()];
-                                        ui.vertical(|ui| {
-                                            ui.colored_label(accent, format!("■ {}", r.name));
-                                            let (srect, sresp) = ui.allocate_exact_size(vec2(235.0, 198.0), egui::Sense::click_and_drag());
-                                            if sresp.hovered() {
-                                                ui.ctx().set_cursor_icon(if sresp.dragged() {
-                                                    egui::CursorIcon::Grabbing
-                                                } else {
-                                                    egui::CursorIcon::Grab
-                                                });
+                            egui::ScrollArea::horizontal()
+                                .id_salt("cp_surfaces_hscroll")
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| {
+                                    egui::Grid::new("cp_surface_grid").spacing([6.0, 6.0]).show(ui, |ui| {
+                                        for (ri, r) in self.responses.iter_mut().enumerate() {
+                                            if let Some(grid) = grids.get(ri) {
+                                                let accent = PALETTE[ri % PALETTE.len()];
+                                                egui::Frame::new()
+                                                    .fill(Color32::WHITE)
+                                                    .stroke(Stroke::new(0.7_f32, Color32::from_gray(205)))
+                                                    .inner_margin(egui::Margin::symmetric(5, 4))
+                                                    .show(ui, |ui| {
+                                                        ui.set_width(166.0);
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                egui::RichText::new(&r.name).small().color(Color32::from_gray(35)),
+                                                            )
+                                                            .truncate(),
+                                                        )
+                                                        .on_hover_text(&r.name);
+                                                        let (srect, sresp) = ui.allocate_exact_size(
+                                                            vec2(162.0, 138.0),
+                                                            egui::Sense::click_and_drag(),
+                                                        );
+                                                        if sresp.hovered() || sresp.dragged() {
+                                                            ui.ctx().set_cursor_icon(if sresp.dragged() {
+                                                                egui::CursorIcon::Grabbing
+                                                            } else {
+                                                                egui::CursorIcon::Grab
+                                                            });
+                                                        }
+                                                        if sresp.dragged() {
+                                                            let d = sresp.drag_delta();
+                                                            r.surface_yaw -= d.x * 0.015;
+                                                            r.surface_pitch = (r.surface_pitch + d.y * 0.012).clamp(-1.45, 1.45);
+                                                        }
+                                                        if sresp.double_clicked() {
+                                                            r.surface_yaw = -0.62;
+                                                            r.surface_pitch = 0.42;
+                                                        }
+                                                        draw_3d_surface(
+                                                            ui.painter(),
+                                                            srect,
+                                                            grid,
+                                                            nx,
+                                                            ny,
+                                                            (x0, x1),
+                                                            (y0, y1),
+                                                            (cur_x, cur_y, r.current_y),
+                                                            &x_lbl,
+                                                            &y_lbl,
+                                                            accent,
+                                                            r.surface_yaw,
+                                                            r.surface_pitch,
+                                                        );
+                                                    });
+                                                if (ri + 1) % 4 == 0 {
+                                                    ui.end_row();
+                                                }
                                             }
-                                            if sresp.dragged() {
-                                                let d = sresp.drag_delta();
-                                                yaw += d.x * 0.012;
-                                                pitch = (pitch + d.y * 0.010).clamp(-1.35, 1.35);
-                                            }
-                                            if sresp.double_clicked() {
-                                                yaw = -0.68;
-                                                pitch = 0.46;
-                                            }
-                                            draw_3d_surface(
-                                                ui.painter(),
-                                                srect,
-                                                grid,
-                                                nx,
-                                                ny,
-                                                (x0, x1),
-                                                (y0, y1),
-                                                (cur_x, cur_y, r.current_y),
-                                                &x_lbl,
-                                                &y_lbl,
-                                                &r.name,
-                                                accent,
-                                                yaw,
-                                                pitch,
-                                            );
-                                        });
-                                        if (ri + 1) % 2 == 0 {
-                                            ui.end_row();
                                         }
-                                    }
-                                }
-                            });
-                            self.surface_yaw = yaw;
-                            self.surface_pitch = pitch;
+                                    });
+                                });
                         });
                     }
                 });
@@ -1588,8 +1604,8 @@ fn draw_iso_contour(p: &egui::Painter, rect: Rect, grid: &[f64], nx: usize, ny: 
     }
 }
 
-/// True 3D mouse-rotatable perspective surface plot with bounding cube, X/Y/Z axes,
-/// tick labels, depth-sorted shaded quads, wireframe mesh, and current-point marker.
+/// True right-handed 3D mouse-rotatable perspective surface plot with proper
+/// back-edge / surface / front-edge occlusion, X/Y/Z axes, ticks, and current-point marker.
 #[allow(clippy::too_many_arguments)]
 fn draw_3d_surface(
     p: &egui::Painter,
@@ -1602,14 +1618,12 @@ fn draw_3d_surface(
     current: (f64, f64, f64),
     x_name: &str,
     y_name: &str,
-    z_name: &str,
     accent: Color32,
     yaw: f32,
     pitch: f32,
 ) {
     let painter = p.with_clip_rect(rect);
-    painter.rect_filled(rect, 2.0, Color32::from_gray(252));
-    painter.rect_stroke(rect, 2.0, Stroke::new(0.8_f32, Color32::from_gray(195)), egui::StrokeKind::Inside);
+    painter.rect_filled(rect, 0.0, Color32::WHITE);
 
     let mut zlo = grid.iter().copied().filter(|v| v.is_finite()).fold(f64::INFINITY, f64::min);
     let mut zhi = grid.iter().copied().filter(|v| v.is_finite()).fold(f64::NEG_INFINITY, f64::max);
@@ -1625,23 +1639,24 @@ fn draw_3d_surface(
 
     let (sy, cy) = yaw.sin_cos();
     let (sp, cp) = pitch.sin_cos();
-    let scale = rect.width().min(rect.height()) * 0.34;
-    let center = rect.center() + vec2(4.0, 2.0);
-    let cam_dist = 4.6_f32;
+    let scale = rect.width().min(rect.height()) * 0.285;
+    let center = rect.center() + vec2(4.0, -3.0);
+    let cam_dist = 6.2_f32;
 
-    // Project normalized 3D point (x, y, z) in [-1, 1]^3 -> (screen_pos, depth)
+    // Right-handed 3D projection:
+    //   1) yaw around vertical Z axis
+    //   2) pitch around horizontal X axis (pitch > 0 looks down from above)
+    //   depth = y2 (> 0 is FURTHER away from camera, < 0 is CLOSER to camera)
     let proj = |x: f32, y: f32, z: f32| -> (Pos2, f32) {
-        // Rotate around Z (yaw), then tilt around X (pitch)
-        let rx = x * cy - y * sy;
-        let ry = x * sy + y * cy;
-        let rz = z;
-        let py3 = ry * cp - rz * sp;
-        let pz3 = ry * sp + rz * cp;
-        let persp = cam_dist / (cam_dist - py3).max(0.6);
-        (pos2(center.x + rx * scale * persp, center.y - pz3 * scale * persp), py3)
+        let x1 = x * cy - y * sy;
+        let y1 = x * sy + y * cy;
+        let z1 = z;
+        let y2 = y1 * cp - z1 * sp;
+        let z2 = y1 * sp + z1 * cp;
+        let persp = cam_dist / (cam_dist + y2).max(1.0);
+        (pos2(center.x + x1 * scale * persp, center.y - z2 * scale * persp), y2)
     };
 
-    // Draw the 3D bounding cube edges & subtle floor grid
     let corners: [(f32, f32, f32); 8] = [
         (-1.0, -1.0, -1.0), // 0
         ( 1.0, -1.0, -1.0), // 1
@@ -1654,39 +1669,45 @@ fn draw_3d_surface(
     ];
     let pc: Vec<(Pos2, f32)> = corners.iter().map(|&(x, y, z)| proj(x, y, z)).collect();
 
-    // Faint floor grid (z = -1)
-    let grid_stroke = Stroke::new(0.5_f32, Color32::from_gray(224));
-    for k in 1..4 {
-        let t = -1.0 + 2.0 * (k as f32 / 4.0);
-        painter.line_segment([proj(t, -1.0, -1.0).0, proj(t, 1.0, -1.0).0], grid_stroke);
-        painter.line_segment([proj(-1.0, t, -1.0).0, proj(1.0, t, -1.0).0], grid_stroke);
-    }
+    // Furthest vertex (max depth) owns the 3 interior back edges;
+    // closest vertex (min depth) owns the 3 interior front edges drawn OVER the surface.
+    let back_corner = (0..8).max_by(|&a, &b| pc[a].1.total_cmp(&pc[b].1)).unwrap_or(2);
+    let front_corner = (0..8).min_by(|&a, &b| pc[a].1.total_cmp(&pc[b].1)).unwrap_or(0);
 
-    // Cube wireframe edges (back edges lighter, front edges darker)
     let edges: [(usize, usize); 12] = [
         (0, 1), (1, 2), (2, 3), (3, 0),
         (4, 5), (5, 6), (6, 7), (7, 4),
         (0, 4), (1, 5), (2, 6), (3, 7),
     ];
+
+    // 1. Back 3 edges + 6 silhouette edges (drawn BEHIND the 3D surface)
     for &(a, b) in &edges {
-        let depth = 0.5 * (pc[a].1 + pc[b].1);
-        let col = if depth < 0.0 { Color32::from_gray(190) } else { Color32::from_gray(115) };
-        painter.line_segment([pc[a].0, pc[b].0], Stroke::new(0.8_f32, col));
+        if a == front_corner || b == front_corner {
+            continue;
+        }
+        let is_back = a == back_corner || b == back_corner;
+        let col = if is_back { Color32::from_gray(200) } else { Color32::from_gray(90) };
+        let w = if is_back { 0.65_f32 } else { 0.9_f32 };
+        painter.line_segment([pc[a].0, pc[b].0], Stroke::new(w, col));
     }
 
-    // Depth-sorted shaded 3D surface quads (Painter's Algorithm)
-    let step = ((nx.min(ny) - 1) / 10).max(1);
-    let ixs: Vec<usize> = (0..nx).step_by(step).chain(std::iter::once(nx - 1)).collect();
-    let iys: Vec<usize> = (0..ny).step_by(step).chain(std::iter::once(ny - 1)).collect();
+    // 2. Depth-sorted shaded 3D surface quads (Painter's Algorithm: FURTHEST depth FIRST!)
+    let step = ((nx.min(ny) - 1) / 9).max(1);
+    let mut ixs: Vec<usize> = (0..nx).step_by(step).collect();
+    if *ixs.last().unwrap_or(&0) != nx - 1 {
+        ixs.push(nx - 1);
+    }
+    let mut iys: Vec<usize> = (0..ny).step_by(step).collect();
+    if *iys.last().unwrap_or(&0) != ny - 1 {
+        iys.push(ny - 1);
+    }
     let mut quads: Vec<(f32, [Pos2; 4], f32)> = Vec::new();
     for wy in iys.windows(2) {
         let (iy0, iy1) = (wy[0], wy[1]);
-        if iy0 == iy1 { continue; }
         let v0 = -1.0 + 2.0 * (iy0 as f32 / (ny - 1) as f32);
         let v1 = -1.0 + 2.0 * (iy1 as f32 / (ny - 1) as f32);
         for wx in ixs.windows(2) {
             let (ix0, ix1) = (wx[0], wx[1]);
-            if ix0 == ix1 { continue; }
             let u0 = -1.0 + 2.0 * (ix0 as f32 / (nx - 1) as f32);
             let u1 = -1.0 + 2.0 * (ix1 as f32 / (nx - 1) as f32);
             let zn = |ix: usize, iy: usize| -> f32 {
@@ -1705,69 +1726,89 @@ fn draw_3d_surface(
             quads.push((avg_d, [p00.0, p10.0, p11.0, p01.0], avg_z));
         }
     }
-    quads.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Descending depth: largest y2 (furthest from camera) painted first!
+    quads.sort_by(|a, b| b.0.total_cmp(&a.0));
 
-    let mesh_stroke = Stroke::new(0.65_f32, Color32::from_rgba_unmultiplied(
-        (accent.r() as u16 * 3 / 5) as u8,
-        (accent.g() as u16 * 3 / 5) as u8,
-        (accent.b() as u16 * 3 / 5) as u8,
-        195,
-    ));
+    let mesh_stroke = Stroke::new(
+        0.55_f32,
+        Color32::from_rgba_unmultiplied(
+            (accent.r() as u16 * 55 / 100) as u8,
+            (accent.g() as u16 * 55 / 100) as u8,
+            (accent.b() as u16 * 55 / 100) as u8,
+            210,
+        ),
+    );
     for (_, pts, avg_z) in quads {
-        // Shade brightness gently by height (avg_z in [-1, 1]) so 3D slope reads clearly
         let t = ((avg_z + 1.0) * 0.5).clamp(0.0, 1.0);
-        let mix = |c: u8| -> u8 {
-            let light = c as f32 + (255.0 - c as f32) * (0.45 * (1.0 - t));
-            let dark = c as f32 * (0.78 + 0.22 * t);
-            (0.5 * (light + dark)).clamp(0.0, 255.0) as u8
+        let shade = |c: u8| -> u8 {
+            let v = (c as f32) * (0.72 + 0.36 * t) + 28.0 * t;
+            v.clamp(0.0, 255.0) as u8
         };
-        let fill = Color32::from_rgba_unmultiplied(mix(accent.r()), mix(accent.g()), mix(accent.b()), 210);
+        let fill = Color32::from_rgba_unmultiplied(shade(accent.r()), shade(accent.g()), shade(accent.b()), 225);
         painter.add(egui::Shape::convex_polygon(pts.to_vec(), fill, mesh_stroke));
     }
 
-    // Current (X, Y, Z) marker dot on the 3D surface
-    let ux = if x_range.1 > x_range.0 { (-1.0 + 2.0 * ((current.0 - x_range.0) / (x_range.1 - x_range.0)) as f32).clamp(-1.0, 1.0) } else { 0.0 };
-    let uy = if y_range.1 > y_range.0 { (-1.0 + 2.0 * ((current.1 - y_range.0) / (y_range.1 - y_range.0)) as f32).clamp(-1.0, 1.0) } else { 0.0 };
+    // Current (X, Y, Z) point marker on the surface
+    let ux = if x_range.1 > x_range.0 {
+        (-1.0 + 2.0 * ((current.0 - x_range.0) / (x_range.1 - x_range.0)) as f32).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let uy = if y_range.1 > y_range.0 {
+        (-1.0 + 2.0 * ((current.1 - y_range.0) / (y_range.1 - y_range.0)) as f32).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
     let uz = (-1.0 + 2.0 * ((current.2 - zlo) / zspan) as f32).clamp(-1.0, 1.0);
     let (dot, _) = proj(ux, uy, uz);
-    painter.circle_filled(dot, 3.2, Color32::from_rgb(220, 35, 45));
-    painter.circle_stroke(dot, 3.2, Stroke::new(0.8_f32, Color32::WHITE));
+    painter.circle_filled(dot, 2.6, Color32::from_rgb(220, 35, 45));
+    painter.circle_stroke(dot, 2.6, Stroke::new(0.7_f32, Color32::WHITE));
 
-    // Axis ticks & labels along the front-most bottom X-edge, Y-edge, and left-most Z-edge
-    let font = egui::FontId::proportional(9.0);
-    let label_font = egui::FontId::proportional(9.5);
-    let x_edge = if (pc[0].1 + pc[1].1) >= (pc[3].1 + pc[2].1) { (0, 1, -1.0_f32) } else { (3, 2, 1.0_f32) };
-    let y_edge = if (pc[0].1 + pc[3].1) >= (pc[1].1 + pc[2].1) { (0, 3, -1.0_f32) } else { (1, 2, 1.0_f32) };
+    // 3. Front 3 cube edges drawn OVER the surface for unmistakable 3D cube depth!
+    let front_stroke = Stroke::new(0.95_f32, Color32::from_gray(55));
+    for &(a, b) in &edges {
+        if a == front_corner || b == front_corner {
+            painter.line_segment([pc[a].0, pc[b].0], front_stroke);
+        }
+    }
+
+    // 4. Clean non-overlapping axis titles on the closest bottom X & Y edges + Z range on left
+    let font = egui::FontId::proportional(8.5);
+    let label_font = egui::FontId::proportional(9.0);
+    // Smaller depth = closer to viewer!
+    let x_edge = if (pc[0].1 + pc[1].1) <= (pc[3].1 + pc[2].1) { (0, 1, -1.0_f32) } else { (3, 2, 1.0_f32) };
+    let y_edge = if (pc[0].1 + pc[3].1) <= (pc[1].1 + pc[2].1) { (0, 3, -1.0_f32) } else { (1, 2, 1.0_f32) };
+
+    let xm = proj(0.0, x_edge.2, -1.0).0;
+    let x_dir = (xm - center).normalized();
+    let x_short: String = x_name.chars().take(12).collect();
+    painter.text(
+        xm + x_dir * 10.0,
+        egui::Align2::CENTER_CENTER,
+        x_short,
+        label_font.clone(),
+        Color32::from_gray(30),
+    );
+
+    let ym = proj(y_edge.2, 0.0, -1.0).0;
+    let y_dir = (ym - center).normalized();
+    let y_short: String = y_name.chars().take(12).collect();
+    painter.text(
+        ym + y_dir * 11.0,
+        egui::Align2::CENTER_CENTER,
+        y_short,
+        label_font,
+        Color32::from_gray(30),
+    );
+
     let z_corner = [0usize, 1, 2, 3]
         .into_iter()
         .min_by(|&a, &b| pc[a].0.x.total_cmp(&pc[b].0.x))
         .unwrap_or(0);
-
-    // X-axis endpoints & label
-    let (xa, xb, y_fixed) = x_edge;
-    painter.text(pc[xa].0 + vec2(0.0, 7.0), egui::Align2::CENTER_TOP, fmt_tick(x_range.0), font.clone(), Color32::DARK_GRAY);
-    painter.text(pc[xb].0 + vec2(0.0, 7.0), egui::Align2::CENTER_TOP, fmt_tick(x_range.1), font.clone(), Color32::DARK_GRAY);
-    let xm = proj(0.0, y_fixed, -1.0).0;
-    let x_short: String = x_name.chars().take(16).collect();
-    painter.text(xm + vec2(0.0, 15.0), egui::Align2::CENTER_TOP, x_short, label_font.clone(), Color32::BLACK);
-
-    // Y-axis endpoints & label
-    let (ya, yb, x_fixed) = y_edge;
-    painter.text(pc[ya].0 + vec2(4.0, 6.0), egui::Align2::LEFT_TOP, fmt_tick(y_range.0), font.clone(), Color32::DARK_GRAY);
-    painter.text(pc[yb].0 + vec2(4.0, 6.0), egui::Align2::LEFT_TOP, fmt_tick(y_range.1), font.clone(), Color32::DARK_GRAY);
-    let ym = proj(x_fixed, 0.0, -1.0).0;
-    let y_short: String = y_name.chars().take(16).collect();
-    painter.text(ym + vec2(6.0, 13.0), egui::Align2::LEFT_TOP, y_short, label_font.clone(), Color32::BLACK);
-
-    // Z-axis min/mid/max & label along left-most vertical edge
     let zb = pc[z_corner].0;
     let zt = pc[z_corner + 4].0;
-    let zm = pos2(0.5 * (zb.x + zt.x), 0.5 * (zb.y + zt.y));
-    painter.text(zb + vec2(-3.0, 0.0), egui::Align2::RIGHT_CENTER, fmt_tick(zlo), font.clone(), Color32::DARK_GRAY);
-    painter.text(zm + vec2(-3.0, 0.0), egui::Align2::RIGHT_CENTER, fmt_tick(0.5 * (zlo + zhi)), font.clone(), Color32::DARK_GRAY);
-    painter.text(zt + vec2(-3.0, 0.0), egui::Align2::RIGHT_CENTER, fmt_tick(zhi), font, Color32::DARK_GRAY);
-    let z_short: String = z_name.chars().take(14).collect();
-    painter.text(zt + vec2(-2.0, -10.0), egui::Align2::LEFT_CENTER, z_short, label_font, Color32::BLACK);
+    painter.text(zb + vec2(-2.0, 0.0), egui::Align2::RIGHT_CENTER, fmt_tick(zlo), font.clone(), Color32::from_gray(85));
+    painter.text(zt + vec2(-2.0, 0.0), egui::Align2::RIGHT_CENTER, fmt_tick(zhi), font, Color32::from_gray(85));
 }
 
 #[cfg(test)]
@@ -1812,6 +1853,8 @@ mod tests {
             lo_limit: "85".into(),
             hi_limit: String::new(),
             show_contour: true,
+            surface_yaw: -0.62,
+            surface_pitch: 0.42,
         });
         let req = st.build_optimize_request();
         assert_eq!(req["op"].as_str(), Some("fit_model_optimize"));

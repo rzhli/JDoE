@@ -2559,17 +2559,75 @@ impl Workbench {
                     .min_scrolled_height(0.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        for script in self.snapshot.table_scripts.clone() {
-                            if ui
-                                .add_enabled(
-                                    !self.busy,
-                                    egui::Button::new(&script.name).frame(false),
-                                )
-                                .on_hover_text(script.source)
-                                .clicked()
-                            {
-                                self.submit(native!({"op":"run_table_script","name":script.name}));
+                        let scripts = self.snapshot.table_scripts.clone();
+                        let classify = |s: &crate::model::TableScript| -> Option<&'static str> {
+                            let n = s.name.trim();
+                            let src = s.source.trim();
+                            if n.starts_with("Data Filter") || src.starts_with("Data Filter") || src.starts_with("Select Where") {
+                                Some("Data Filter")
+                            } else if n.starts_with("Profiler") || n.starts_with("Contour") || src.starts_with("Profiler") {
+                                Some("Profiler")
+                            } else if n.starts_with("Model") || n.starts_with("Fit ") || src.starts_with("Fit Model") || src.starts_with("Fit Group") {
+                                Some("Models")
+                            } else {
+                                None
                             }
+                        };
+                        let mut group_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+                        for s in &scripts {
+                            if let Some(g) = classify(s) {
+                                *group_counts.entry(g).or_insert(0) += 1;
+                            }
+                        }
+                        let mut emitted_groups: HashSet<&'static str> = HashSet::new();
+                        let mut run_script_name: Option<String> = None;
+                        let draw_script_row = |ui: &mut Ui, s: &crate::model::TableScript, busy: bool, out: &mut Option<String>| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                let (tri, _) = ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
+                                let c = tri.center();
+                                ui.painter().add(egui::Shape::convex_polygon(
+                                    vec![
+                                        c + egui::vec2(-3.0, -4.5),
+                                        c + egui::vec2(-3.0, 4.5),
+                                        c + egui::vec2(4.0, 0.0),
+                                    ],
+                                    Color32::from_rgb(56, 152, 64),
+                                    egui::Stroke::NONE,
+                                ));
+                                if ui
+                                    .add_enabled(!busy, egui::Button::new(&s.name).frame(false))
+                                    .on_hover_text(&s.source)
+                                    .clicked()
+                                {
+                                    *out = Some(s.name.clone());
+                                }
+                            });
+                        };
+                        for script in &scripts {
+                            if let Some(g) = classify(script) {
+                                if group_counts.get(g).copied().unwrap_or(0) >= 2 {
+                                    if emitted_groups.insert(g) {
+                                        let cnt = group_counts[g];
+                                        let hdr = format!("{g} ({cnt}/0)");
+                                        egui::CollapsingHeader::new(hdr)
+                                            .id_salt(("script_grp", g))
+                                            .default_open(true)
+                                            .show(ui, |ui| {
+                                                for s in &scripts {
+                                                    if classify(s) == Some(g) {
+                                                        draw_script_row(ui, s, self.busy, &mut run_script_name);
+                                                    }
+                                                }
+                                            });
+                                    }
+                                    continue;
+                                }
+                            }
+                            draw_script_row(ui, script, self.busy, &mut run_script_name);
+                        }
+                        if let Some(name) = run_script_name {
+                            self.submit(native!({"op":"run_table_script","name":name}));
                         }
                     });
             });
