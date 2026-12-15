@@ -107,6 +107,8 @@ pub struct FitProfilersState {
     pub show_profiler: bool,
     pub show_contour: bool,
     pub show_surfaces: bool,
+    pub show_contour_lines: bool,
+    pub highlight_design_space: bool,
     pub show_optimization: bool,
     pub loaded: bool,
     pub pending: bool,
@@ -132,6 +134,8 @@ impl Default for FitProfilersState {
             show_profiler: false,
             show_contour: false,
             show_surfaces: true,
+            show_contour_lines: false,
+            highlight_design_space: true,
             show_optimization: false,
             loaded: false,
             pending: false,
@@ -1188,6 +1192,8 @@ impl FitProfilersState {
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut self.show_surfaces, t("Surface Plots (3D)", "3D 响应曲面图"));
+                    ui.checkbox(&mut self.highlight_design_space, t("Highlight Design Space", "高亮设计空间"));
+                    ui.checkbox(&mut self.show_contour_lines, t("Current Contours", "显示当前等高线"));
                     if ui.button(t("Reset Axes", "重置坐标轴")).clicked() {
                         self.contour.x_view = None;
                         self.contour.y_view = None;
@@ -1206,8 +1212,8 @@ impl FitProfilersState {
                         }
                     }
                     ui.weak(t(
-                        "Drag axes to pan/zoom · Drag 3D surfaces to rotate",
-                        "拖动坐标轴平移/缩放 · 鼠标左键拖动 3D 曲面自由旋转",
+                        "Drag axes to pan/zoom · Drag each 3D surface independently",
+                        "拖动坐标轴平移/缩放 · 鼠标左键单独旋转每张 3D 曲面",
                     ));
                 });
 
@@ -1292,10 +1298,10 @@ impl FitProfilersState {
 
                 // Interactive 2D Design Space Canvas + rotatable 3D Response Surface Plots
                 ui.horizontal_top(|ui| {
-                    let canvas_size = vec2(390.0, 345.0);
+                    let canvas_size = vec2(404.0, 345.0);
                     let (outer, _) = ui.allocate_exact_size(canvas_size, egui::Sense::hover());
                     let plot_rect = Rect::from_min_max(
-                        outer.min + vec2(74.0, 14.0),
+                        outer.min + vec2(86.0, 14.0),
                         outer.max - vec2(14.0, 44.0),
                     );
                     let x_axis_rect = Rect::from_min_max(
@@ -1357,12 +1363,21 @@ impl FitProfilersState {
 
                     let p = ui.painter();
                     p.rect_filled(plot_rect, 0.0, Color32::WHITE);
+                    let mut design_space_summary: Option<String> = None;
 
                     if nx >= 2 && ny >= 2 && self.contour.xs.len() == nx && self.contour.ys.len() == ny {
                         let cw = plot_rect.width() / (nx - 1) as f32;
                         let ch = plot_rect.height() / (ny - 1) as f32;
                         let cp = p.with_clip_rect(ui.clip_rect().intersect(plot_rect));
-                        // 1) Shade infeasible regions (Lo Limit / Hi Limit) so white = feasible Design Space!
+
+                        let any_limits = self.responses.iter().any(|r| {
+                            r.show_contour
+                                && (r.lo_limit.trim().parse::<f64>().is_ok()
+                                    || r.hi_limit.trim().parse::<f64>().is_ok())
+                        });
+                        let mut feasible_cells = vec![true; (nx - 1) * (ny - 1)];
+
+                        // 1) Shade infeasible regions (Lo Limit / Hi Limit) and track feasible Design Space cells
                         for (ri, r) in self.responses.iter().enumerate() {
                             if !r.show_contour { continue; }
                             let lo = r.lo_limit.trim().parse::<f64>().ok();
@@ -1370,7 +1385,7 @@ impl FitProfilersState {
                             if lo.is_none() && hi.is_none() { continue; }
                             let Some(grid) = self.contour.grids.get(ri) else { continue; };
                             let col = PALETTE[ri % PALETTE.len()];
-                            let wash = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 44);
+                            let wash = Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 46);
                             for iy in 0..(ny - 1) {
                                 for ix in 0..(nx - 1) {
                                     let v = 0.25 * (grid[iy * nx + ix]
@@ -1379,6 +1394,7 @@ impl FitProfilersState {
                                         + grid[(iy + 1) * nx + ix + 1]);
                                     let bad = lo.is_some_and(|l| v < l) || hi.is_some_and(|h| v > h);
                                     if bad {
+                                        feasible_cells[iy * (nx - 1) + ix] = false;
                                         let cell = Rect::from_min_size(
                                             pos2(plot_rect.left() + ix as f32 * cw, plot_rect.bottom() - (iy + 1) as f32 * ch),
                                             vec2(cw + 0.5, ch + 0.5),
@@ -1389,19 +1405,114 @@ impl FitProfilersState {
                             }
                         }
 
-                        // 2) Marching-squares iso-contour lines for each active response
+                        // Highlight & summarize the feasible Design Space intersection (Paper Fig. 4 style)
+                        if any_limits {
+                            let mut f_count = 0usize;
+                            let mut sum_x = 0.0_f32;
+                            let mut sum_y = 0.0_f32;
+                            let mut fx_min = f64::INFINITY;
+                            let mut fx_max = f64::NEG_INFINITY;
+                            let mut fy_min = f64::INFINITY;
+                            let mut fy_max = f64::NEG_INFINITY;
+                            let ds_fill = Color32::from_rgba_unmultiplied(46, 178, 224, 62);
+                            for iy in 0..(ny - 1) {
+                                for ix in 0..(nx - 1) {
+                                    if feasible_cells[iy * (nx - 1) + ix] {
+                                        let cell = Rect::from_min_size(
+                                            pos2(plot_rect.left() + ix as f32 * cw, plot_rect.bottom() - (iy + 1) as f32 * ch),
+                                            vec2(cw + 0.5, ch + 0.5),
+                                        );
+                                        if self.highlight_design_space {
+                                            cp.rect_filled(cell, 0.0, ds_fill);
+                                        }
+                                        f_count += 1;
+                                        sum_x += cell.center().x;
+                                        sum_y += cell.center().y;
+                                        fx_min = fx_min.min(self.contour.xs[ix]);
+                                        fx_max = fx_max.max(self.contour.xs[ix + 1]);
+                                        fy_min = fy_min.min(self.contour.ys[iy]);
+                                        fy_max = fy_max.max(self.contour.ys[iy + 1]);
+                                    }
+                                }
+                            }
+                            if f_count > 0 {
+                                if self.highlight_design_space {
+                                    let cx = sum_x / f_count as f32;
+                                    let cy = sum_y / f_count as f32;
+                                    let g = cp.layout_no_wrap(
+                                        t("Design Space", "设计空间").to_owned(),
+                                        egui::FontId::proportional(11.0),
+                                        Color32::from_rgb(12, 74, 110),
+                                    );
+                                    let pill = Rect::from_center_size(pos2(cx, cy), g.size() + vec2(8.0, 4.0));
+                                    cp.rect_filled(pill, 3.0, Color32::from_rgba_unmultiplied(255, 255, 255, 210));
+                                    cp.galley(pill.min + vec2(4.0, 2.0), g, Color32::from_rgb(12, 74, 110));
+                                }
+                                design_space_summary = Some(format!(
+                                    "{}: {} [{}, {}],  {} [{}, {}]",
+                                    t("Feasible Design Space", "可行设计空间"),
+                                    self.contour.x_factor,
+                                    fmt_tick(fx_min),
+                                    fmt_tick(fx_max),
+                                    self.contour.y_factor,
+                                    fmt_tick(fy_min),
+                                    fmt_tick(fy_max),
+                                ));
+                            } else {
+                                design_space_summary = Some(
+                                    t(
+                                        "No feasible Design Space at current non-plotted factor settings (adjust Current X or Limits).",
+                                        "当前固定因子取值下无同时满足全部上下限的可行设计空间（可调节其他因子的 Current X 或放宽上下限）。",
+                                    )
+                                    .to_owned(),
+                                );
+                            }
+                        }
+
+                        // 2) Marching-squares iso-contour lines with inline colored response-name labels
+                        let lbl_font = egui::FontId::proportional(9.5);
+                        let paint_curve_label = |pos: Pos2, text: &str, col: Color32| {
+                            let g = cp.layout_no_wrap(text.to_owned(), lbl_font.clone(), col);
+                            let sz = g.size();
+                            let half = sz * 0.5;
+                            let clamped = pos2(
+                                pos.x.clamp(plot_rect.left() + half.x + 3.0, plot_rect.right() - half.x - 3.0),
+                                pos.y.clamp(plot_rect.top() + half.y + 3.0, plot_rect.bottom() - half.y - 3.0),
+                            );
+                            let bg = Rect::from_center_size(clamped, sz + vec2(4.0, 2.0));
+                            cp.rect_filled(bg, 2.0, Color32::from_rgba_unmultiplied(255, 255, 255, 200));
+                            cp.galley(bg.min + vec2(2.0, 1.0), g, col);
+                        };
+                        let draw_current = self.show_contour_lines || !any_limits;
                         for (ri, r) in self.responses.iter().enumerate() {
                             if !r.show_contour { continue; }
                             let Some(grid) = self.contour.grids.get(ri) else { continue; };
                             let col = PALETTE[ri % PALETTE.len()];
-                            if let Ok(lv) = r.contour_level.trim().parse::<f64>() {
-                                draw_iso_contour(&cp, plot_rect, grid, nx, ny, lv, Stroke::new(1.7_f32, col));
-                            }
+                            let mut labeled = false;
                             if let Ok(lo) = r.lo_limit.trim().parse::<f64>() {
-                                draw_iso_contour(&cp, plot_rect, grid, nx, ny, lo, Stroke::new(1.1_f32, col));
+                                if let Some(mid) = draw_iso_contour(&cp, plot_rect, grid, nx, ny, lo, Stroke::new(1.6_f32, col)) {
+                                    paint_curve_label(mid, &format!("{} ≥ {}", r.name, fmt_tick(lo)), col);
+                                    labeled = true;
+                                }
                             }
                             if let Ok(hi) = r.hi_limit.trim().parse::<f64>() {
-                                draw_iso_contour(&cp, plot_rect, grid, nx, ny, hi, Stroke::new(1.1_f32, col));
+                                if let Some(mid) = draw_iso_contour(&cp, plot_rect, grid, nx, ny, hi, Stroke::new(1.6_f32, col)) {
+                                    paint_curve_label(mid, &format!("{} ≤ {}", r.name, fmt_tick(hi)), col);
+                                    labeled = true;
+                                }
+                            }
+                            if draw_current {
+                                if let Ok(lv) = r.contour_level.trim().parse::<f64>() {
+                                    let stroke = Stroke::new(
+                                        if any_limits { 1.0_f32 } else { 1.6_f32 },
+                                        Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), if any_limits { 160 } else { 255 }),
+                                    );
+                                    if let Some(mid) = draw_iso_contour(&cp, plot_rect, grid, nx, ny, lv, stroke) {
+                                        if !labeled {
+                                            paint_curve_label(mid, &r.name, col);
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -1446,14 +1557,20 @@ impl FitProfilersState {
                             title_font.clone(),
                             Color32::BLACK,
                         );
-                        // Place Y-axis title cleanly above the left tick column so it never overlaps the plot frame
-                        p.text(
-                            pos2(outer.left() + 4.0, outer.top() + 5.0),
-                            egui::Align2::LEFT_CENTER,
-                            &self.contour.y_factor,
+                        // Vertical rotated (-90 deg) Y-axis title centered along the left margin
+                        let y_galley = p.layout_no_wrap(
+                            self.contour.y_factor.clone(),
                             title_font,
                             Color32::BLACK,
                         );
+                        let y_pos = pos2(
+                            outer.left() + 10.0 - y_galley.size().y * 0.5,
+                            plot_rect.center().y + y_galley.size().x * 0.5,
+                        );
+                        p.add(egui::Shape::Text(
+                            egui::epaint::TextShape::new(y_pos, y_galley, Color32::BLACK)
+                                .with_angle(-std::f32::consts::FRAC_PI_2),
+                        ));
 
                         // Live crosshair drag inside plot area
                         let live_drag = interact.dragged() && !self.pending && !busy;
@@ -1500,49 +1617,52 @@ impl FitProfilersState {
                                                     .stroke(Stroke::new(0.7_f32, Color32::from_gray(205)))
                                                     .inner_margin(egui::Margin::symmetric(5, 4))
                                                     .show(ui, |ui| {
-                                                        ui.set_width(166.0);
-                                                        ui.add(
-                                                            egui::Label::new(
-                                                                egui::RichText::new(&r.name).small().color(Color32::from_gray(35)),
+                                                        ui.vertical(|ui| {
+                                                            ui.set_width(162.0);
+                                                            ui.set_max_width(162.0);
+                                                            ui.add(
+                                                                egui::Label::new(
+                                                                    egui::RichText::new(&r.name).small().color(Color32::from_gray(35)),
+                                                                )
+                                                                .truncate(),
                                                             )
-                                                            .truncate(),
-                                                        )
-                                                        .on_hover_text(&r.name);
-                                                        let (srect, sresp) = ui.allocate_exact_size(
-                                                            vec2(162.0, 138.0),
-                                                            egui::Sense::click_and_drag(),
-                                                        );
-                                                        if sresp.hovered() || sresp.dragged() {
-                                                            ui.ctx().set_cursor_icon(if sresp.dragged() {
-                                                                egui::CursorIcon::Grabbing
-                                                            } else {
-                                                                egui::CursorIcon::Grab
-                                                            });
-                                                        }
-                                                        if sresp.dragged() {
-                                                            let d = sresp.drag_delta();
-                                                            r.surface_yaw -= d.x * 0.015;
-                                                            r.surface_pitch = (r.surface_pitch + d.y * 0.012).clamp(-1.45, 1.45);
-                                                        }
-                                                        if sresp.double_clicked() {
-                                                            r.surface_yaw = -0.62;
-                                                            r.surface_pitch = 0.42;
-                                                        }
-                                                        draw_3d_surface(
-                                                            ui.painter(),
-                                                            srect,
-                                                            grid,
-                                                            nx,
-                                                            ny,
-                                                            (x0, x1),
-                                                            (y0, y1),
-                                                            (cur_x, cur_y, r.current_y),
-                                                            &x_lbl,
-                                                            &y_lbl,
-                                                            accent,
-                                                            r.surface_yaw,
-                                                            r.surface_pitch,
-                                                        );
+                                                            .on_hover_text(&r.name);
+                                                            let (srect, sresp) = ui.allocate_exact_size(
+                                                                vec2(162.0, 138.0),
+                                                                egui::Sense::click_and_drag(),
+                                                            );
+                                                            if sresp.hovered() || sresp.dragged() {
+                                                                ui.ctx().set_cursor_icon(if sresp.dragged() {
+                                                                    egui::CursorIcon::Grabbing
+                                                                } else {
+                                                                    egui::CursorIcon::Grab
+                                                                });
+                                                            }
+                                                            if sresp.dragged() {
+                                                                let d = sresp.drag_delta();
+                                                                r.surface_yaw -= d.x * 0.015;
+                                                                r.surface_pitch = (r.surface_pitch + d.y * 0.012).clamp(-1.45, 1.45);
+                                                            }
+                                                            if sresp.double_clicked() {
+                                                                r.surface_yaw = -0.62;
+                                                                r.surface_pitch = 0.42;
+                                                            }
+                                                            draw_3d_surface(
+                                                                ui.painter(),
+                                                                srect,
+                                                                grid,
+                                                                nx,
+                                                                ny,
+                                                                (x0, x1),
+                                                                (y0, y1),
+                                                                (cur_x, cur_y, r.current_y),
+                                                                &x_lbl,
+                                                                &y_lbl,
+                                                                accent,
+                                                                r.surface_yaw,
+                                                                r.surface_pitch,
+                                                            );
+                                                        });
                                                     });
                                                 if (ri + 1) % 4 == 0 {
                                                     ui.end_row();
@@ -1554,6 +1674,10 @@ impl FitProfilersState {
                         });
                     }
                 });
+                if let Some(summary) = design_space_summary {
+                    ui.add_space(4.0);
+                    ui.colored_label(Color32::from_rgb(16, 92, 134), summary);
+                }
             });
 
         if axis_or_x_changed && !busy && !self.pending {
@@ -1565,7 +1689,16 @@ impl FitProfilersState {
 }
 
 /// Marching-squares contour segment extractor for one iso-level on an `nx × ny` grid.
-fn draw_iso_contour(p: &egui::Painter, rect: Rect, grid: &[f64], nx: usize, ny: usize, level: f64, stroke: Stroke) {
+/// Returns a representative midpoint along the contour for inline curve labeling.
+fn draw_iso_contour(
+    p: &egui::Painter,
+    rect: Rect,
+    grid: &[f64],
+    nx: usize,
+    ny: usize,
+    level: f64,
+    stroke: Stroke,
+) -> Option<Pos2> {
     let to_screen = |fx: f64, fy: f64| -> Pos2 {
         let px = rect.left() + (fx / (nx - 1) as f64) as f32 * rect.width();
         let py = rect.bottom() - (fy / (ny - 1) as f64) as f32 * rect.height();
@@ -1575,6 +1708,7 @@ fn draw_iso_contour(p: &egui::Painter, rect: Rect, grid: &[f64], nx: usize, ny: 
         let d = b - a;
         if d.abs() < 1e-12 { 0.5 } else { ((level - a) / d).clamp(0.0, 1.0) }
     };
+    let mut mids: Vec<Pos2> = Vec::new();
     for iy in 0..(ny - 1) {
         for ix in 0..(nx - 1) {
             let v00 = grid[iy * nx + ix];
@@ -1596,11 +1730,18 @@ fn draw_iso_contour(p: &egui::Painter, rect: Rect, grid: &[f64], nx: usize, ny: 
             }
             if pts.len() >= 2 {
                 p.line_segment([pts[0], pts[1]], stroke);
+                mids.push(pos2(0.5 * (pts[0].x + pts[1].x), 0.5 * (pts[0].y + pts[1].y)));
             }
             if pts.len() == 4 {
                 p.line_segment([pts[2], pts[3]], stroke);
+                mids.push(pos2(0.5 * (pts[2].x + pts[3].x), 0.5 * (pts[2].y + pts[3].y)));
             }
         }
+    }
+    if mids.is_empty() {
+        None
+    } else {
+        Some(mids[mids.len() / 2])
     }
 }
 
