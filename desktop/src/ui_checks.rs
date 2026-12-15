@@ -93,8 +93,10 @@ fn fit_report_horizontal_panels_fdr_delete_and_edit() {
     let req=requests.try_recv().unwrap();assert_eq!(req["op"],"fit_model_delete");assert_eq!(req["effect_indices"],native!([1]));
     app.busy=false;app.pending.clear();for _ in 0..3 {probe.draw(&mut app,Tab::Report,vec![]);}
     let edit=probe.modal_text("Edit").center();probe.click(&mut app,Tab::Report,edit);
-    let req=requests.try_recv().unwrap();assert_eq!(req["op"],"fit_model_source");assert_eq!(req["from_report"],true);assert_eq!(req["response"],"y");
-    assert!(app.fit_model.is_some());
+    for _ in 0..3 {probe.draw(&mut app,Tab::Report,vec![]);}
+    probe.modal_text("Select Columns");
+    let commit=probe.modal_text("Commit").center();probe.click(&mut app,Tab::Report,commit);
+    let req=requests.try_recv().unwrap();assert_eq!(req["op"],"fit_model_edit_effects");assert_eq!(req["response"],"y");
 }
 
 #[test]
@@ -120,9 +122,10 @@ fn real_julia_fit_model_author78_report_and_relaunch() {
     probe.capture("author78-report-zh.png");
     let fdr=probe.modal_text("FDR").center();probe.click(&mut app,Tab::Report,fdr);probe.modal_text("FDR LogWorth");
     probe.capture("author78-report-fdr-zh.png");
-    let edit=probe.modal_text("编辑").center();probe.click(&mut app,Tab::Report,edit);probe.settle(&mut app);
-    assert_eq!(app.fit_model.as_ref().unwrap().effects.len(),14);assert_eq!(app.fit_model.as_ref().unwrap().y,vec!["Log[Lactate]"]);
-    app.fit_model=None;drop(app);worker.join().unwrap();
+    let edit=probe.modal_text("编辑").center();probe.click(&mut app,Tab::Report,edit);
+    for _ in 0..3 {probe.draw(&mut app,Tab::Report,vec![]);}
+    probe.modal_text("编辑模型");probe.modal_text("选择列");
+    drop(app);worker.join().unwrap();
 }
 
 #[test]

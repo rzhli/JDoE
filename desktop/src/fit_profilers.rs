@@ -180,9 +180,82 @@ fn fmt_limit(v: f64) -> String {
     }
 }
 
-/// Interactive horizontal axis drag/zoom/double-click controller (JMP-style axis manipulation).
-/// Dragging the middle pans; dragging near the left/right 25% stretches/zooms that end;
-/// mouse wheel zooms; double-click resets to `[default_lo, default_hi]`.
+/// Generate clean human-readable round tick values (steps of 1, 2, 2.5, 5 × 10^k)
+/// strictly within `[lo, hi]`, matching publication-quality profiler axes.
+fn nice_ticks(lo: f64, hi: f64, target: usize) -> Vec<f64> {
+    if !lo.is_finite() || !hi.is_finite() || hi <= lo {
+        return vec![lo];
+    }
+    let span = hi - lo;
+    let rough = span / (target.max(2) as f64);
+    let mag = 10.0_f64.powf(rough.log10().floor());
+    let norm = rough / mag;
+    let step = if norm <= 1.25 {
+        1.0 * mag
+    } else if norm <= 2.2 {
+        2.0 * mag
+    } else if norm <= 3.5 {
+        2.5 * mag
+    } else if norm <= 7.0 {
+        5.0 * mag
+    } else {
+        10.0 * mag
+    };
+    let eps = step * 1e-6;
+    let first = ((lo - eps) / step).ceil() * step;
+    let mut ticks = Vec::new();
+    let mut v = first;
+    let mut guard = 0;
+    while v <= hi + eps && guard < 24 {
+        let clean = if v.abs() < step * 1e-9 { 0.0 } else { v };
+        ticks.push(clean);
+        v += step;
+        guard += 1;
+    }
+    if ticks.len() < 2 {
+        return vec![lo, 0.5 * (lo + hi), hi];
+    }
+    ticks
+}
+
+/// Draw a dashed straight line segment (used for Profiler red crosshairs).
+fn draw_dashed_line(p: &egui::Painter, a: Pos2, b: Pos2, stroke: Stroke, dash: f32, gap: f32) {
+    let delta = b - a;
+    let len = delta.length();
+    if len <= 1e-3 {
+        return;
+    }
+    let dir = delta / len;
+    let mut t = 0.0_f32;
+    while t < len {
+        let end = (t + dash).min(len);
+        p.line_segment([a + dir * t, a + dir * end], stroke);
+        t += dash + gap;
+    }
+}
+
+/// Draw a crisp vector 5-pointed star (`★`) marker at `center`.
+fn draw_star(p: &egui::Painter, center: Pos2, outer_r: f32, fill: Color32, border: Color32) {
+    let inner_r = outer_r * 0.42;
+    let mut pts = Vec::with_capacity(10);
+    for i in 0..10 {
+        let angle = -std::f32::consts::FRAC_PI_2 + (i as f32) * std::f32::consts::PI / 5.0;
+        let r = if i % 2 == 0 { outer_r } else { inner_r };
+        pts.push(pos2(center.x + r * angle.cos(), center.y + r * angle.sin()));
+    }
+    // Render 5 triangles from center so concave star fills cleanly in egui
+    for i in 0..10 {
+        let a = pts[i];
+        let b = pts[(i + 1) % 10];
+        p.add(egui::Shape::convex_polygon(vec![center, a, b], fill, Stroke::NONE));
+    }
+    let mut closed = pts;
+    closed.push(closed[0]);
+    p.add(egui::Shape::line(closed, Stroke::new(1.0_f32, border)));
+}
+
+/// Interactive horizontal axis drag/Ctrl+scroll/double-click controller.
+/// Plain mouse wheel scrolls the page normally; hold Ctrl + wheel or drag the axis to pan/zoom.
 fn interact_x_axis(
     ui: &mut Ui,
     rect: Rect,
@@ -211,6 +284,12 @@ fn interact_x_axis(
         *range = default;
         return true;
     }
+    if resp.drag_started() {
+        if let Some(p) = resp.interact_pointer_pos() {
+            let t = ((p.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
+            ui.ctx().data_mut(|d| d.insert_temp(id.with("mode_t"), t));
+        }
+    }
     if resp.dragged() {
         let dx = resp.drag_delta().x;
         if dx.abs() > 0.0 {
@@ -230,13 +309,7 @@ fn interact_x_axis(
             changed = true;
         }
     }
-    if resp.drag_started() {
-        if let Some(p) = resp.interact_pointer_pos() {
-            let t = ((p.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0);
-            ui.ctx().data_mut(|d| d.insert_temp(id.with("mode_t"), t));
-        }
-    }
-    if resp.hovered() {
+    if resp.hovered() && ui.input(|i| i.modifiers.ctrl || i.modifiers.command) {
         let scroll = ui.input(|i| i.raw_scroll_delta.y);
         if scroll.abs() > 0.1 {
             let (lo, hi) = *range;
@@ -251,7 +324,7 @@ fn interact_x_axis(
     changed
 }
 
-/// Interactive vertical axis drag/zoom/double-click controller (JMP-style axis manipulation).
+/// Interactive vertical axis drag/Ctrl+scroll/double-click controller.
 fn interact_y_axis(
     ui: &mut Ui,
     rect: Rect,
@@ -291,7 +364,6 @@ fn interact_y_axis(
         if dy.abs() > 0.0 {
             let (lo, hi) = *range;
             let span = (hi - lo).max(1e-9);
-            // Screen Y goes down, data Y goes up
             let delta = (dy as f64 / rect.height().max(1.0) as f64) * span;
             let start_t = ui.ctx().data(|d| d.get_temp::<f32>(id.with("mode_t"))).unwrap_or(0.5);
             if start_t < 0.25 {
@@ -306,7 +378,7 @@ fn interact_y_axis(
             changed = true;
         }
     }
-    if resp.hovered() {
+    if resp.hovered() && ui.input(|i| i.modifiers.ctrl || i.modifiers.command) {
         let scroll = ui.input(|i| i.raw_scroll_delta.y);
         if scroll.abs() > 0.1 {
             let (lo, hi) = *range;
@@ -737,8 +809,8 @@ impl FitProfilersState {
                         changed = true;
                     }
                     ui.weak(t(
-                        "Drag red lines to predict · Drag or scroll axes to pan/zoom · Double-click axis to reset",
-                        "拖动红线实时预测 · 拖动或滚轮缩放坐标轴 · 双击坐标轴还原",
+                        "Drag red lines to predict · Drag axis (or Ctrl+scroll) to pan/zoom · Double-click axis to reset",
+                        "拖动红线实时预测 · 拖动坐标轴（或 Ctrl+滚轮）平移/缩放 · 双击坐标轴还原",
                     ));
                 });
 
@@ -758,72 +830,80 @@ impl FitProfilersState {
                     .collect();
 
                 let auto_ys: Vec<(f64, f64)> = vis_r.iter().map(|&ri| self.auto_y_bounds(ri, &vis_f)).collect();
-                let cell_w = 156.0_f32;
-                let cell_h = 86.0_f32;
-                let tick_font = egui::FontId::proportional(10.0);
+                let cell_w = 152.0_f32;
+                let cell_h = 94.0_f32;
+                let tick_font = egui::FontId::proportional(9.5);
 
                 egui::ScrollArea::horizontal().id_salt("prof_grid_scroll").show(ui, |ui| {
-                    egui::Grid::new("sls_prof_grid").spacing([6.0, 4.0]).show(ui, |ui| {
+                    egui::Grid::new("sls_prof_grid").spacing([0.0, 0.0]).show(ui, |ui| {
                         for (row_idx, &ri) in vis_r.iter().enumerate() {
                             let auto_y = auto_ys[row_idx];
                             let (ylo, yhi) = self.responses[ri].y_view.unwrap_or(auto_y);
 
-                            // Left column: response readout + interactive draggable/zoomable Y-axis strip
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.set_width(126.0);
-                                    let resp = &self.responses[ri];
-                                    let lbl = if resp.units.is_empty() {
-                                        resp.name.clone()
-                                    } else {
-                                        format!("{} ({})", resp.name, resp.units)
-                                    };
-                                    ui.strong(lbl);
-                                    ui.colored_label(
-                                        Color32::from_rgb(190, 40, 60),
-                                        format!("{:.4} (d={:.2})", resp.current_y, resp.desirability),
-                                    );
-                                    ui.small(format!("[{:.3}, {:.3}]", resp.ci_low, resp.ci_high))
-                                        .on_hover_text(format!("SE = {:.4}", resp.se));
+                            // Column 0: Centered response title + red current value + [CI] (exact cell_h)
+                            let (lbl_rect, _) = ui.allocate_exact_size(vec2(128.0, cell_h), egui::Sense::hover());
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(lbl_rect), |ui| {
+                                ui.with_layout(egui::Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
+                                    ui.vertical_centered(|ui| {
+                                        let resp = &self.responses[ri];
+                                        let lbl = if resp.units.is_empty() {
+                                            resp.name.clone()
+                                        } else {
+                                            format!("{} ({})", resp.name, resp.units)
+                                        };
+                                        ui.add(egui::Label::new(egui::RichText::new(lbl).strong().size(11.5)).wrap());
+                                        ui.add_space(2.0);
+                                        ui.colored_label(
+                                            Color32::from_rgb(196, 38, 52),
+                                            egui::RichText::new(format!("{:.4}", resp.current_y)).size(11.5),
+                                        )
+                                        .on_hover_text(format!("Desirability d = {:.3}", resp.desirability));
+                                        ui.small(format!("[{:.3}, {:.3}]", resp.ci_low, resp.ci_high))
+                                            .on_hover_text(format!("SE = {:.4}", resp.se));
+                                    });
                                 });
-                                // Interactive Y-axis strip (48 px wide)
-                                let (y_rect, _) = ui.allocate_exact_size(vec2(48.0, cell_h), egui::Sense::hover());
-                                let mut yr = (ylo, yhi);
-                                if interact_y_axis(ui, y_rect, ui.id().with(("prof_yaxis", ri)), &mut yr, auto_y) {
-                                    self.responses[ri].y_view = if (yr.0 - auto_y.0).abs() < 1e-9 && (yr.1 - auto_y.1).abs() < 1e-9 {
-                                        None
-                                    } else {
-                                        Some(yr)
-                                    };
-                                }
-                                let p = ui.painter();
-                                p.line_segment(
-                                    [pos2(y_rect.right() - 1.0, y_rect.top()), pos2(y_rect.right() - 1.0, y_rect.bottom())],
-                                    Stroke::new(0.8_f32, Color32::from_gray(140)),
-                                );
-                                for (k, frac) in [0.0_f32, 0.5, 1.0].into_iter().enumerate() {
-                                    let val = ylo + (yhi - ylo) * (frac as f64);
-                                    let py = y_rect.bottom() - 4.0 - frac * (y_rect.height() - 8.0);
-                                    p.line_segment(
-                                        [pos2(y_rect.right() - 4.0, py), pos2(y_rect.right() - 1.0, py)],
-                                        Stroke::new(0.8_f32, Color32::from_gray(120)),
-                                    );
-                                    let align = match k {
-                                        0 => egui::Align2::RIGHT_BOTTOM,
-                                        2 => egui::Align2::RIGHT_TOP,
-                                        _ => egui::Align2::RIGHT_CENTER,
-                                    };
-                                    p.text(
-                                        pos2(y_rect.right() - 5.0, py),
-                                        align,
-                                        fmt_tick(val),
-                                        tick_font.clone(),
-                                        Color32::from_gray(75),
-                                    );
-                                }
                             });
+                            if row_idx > 0 {
+                                draw_dashed_line(
+                                    ui.painter(),
+                                    pos2(lbl_rect.left() + 4.0, lbl_rect.top()),
+                                    pos2(lbl_rect.right() - 2.0, lbl_rect.top()),
+                                    Stroke::new(0.6_f32, Color32::from_gray(200)),
+                                    3.0,
+                                    3.0,
+                                );
+                            }
 
+                            // Column 1: Dedicated Y-axis strip (exact cell_h, flush against plot column 2!)
+                            let (y_rect, _) = ui.allocate_exact_size(vec2(46.0, cell_h), egui::Sense::hover());
+                            let mut yr = (ylo, yhi);
+                            if interact_y_axis(ui, y_rect, ui.id().with(("prof_yaxis", ri)), &mut yr, auto_y) {
+                                self.responses[ri].y_view = if (yr.0 - auto_y.0).abs() < 1e-9 && (yr.1 - auto_y.1).abs() < 1e-9 {
+                                    None
+                                } else {
+                                    Some(yr)
+                                };
+                            }
                             let (ylo, yhi) = self.responses[ri].y_view.unwrap_or(auto_y);
+                            let y_ticks = nice_ticks(ylo, yhi, 5);
+                            let yp = ui.painter();
+                            for &tv in &y_ticks {
+                                let frac = ((tv - ylo) / (yhi - ylo).max(1e-9)) as f32;
+                                if !(-0.01..=1.01).contains(&frac) { continue; }
+                                let py = y_rect.bottom() - 4.0 - frac * (y_rect.height() - 8.0);
+                                yp.line_segment(
+                                    [pos2(y_rect.right() - 4.0, py), pos2(y_rect.right(), py)],
+                                    Stroke::new(0.8_f32, Color32::from_gray(90)),
+                                );
+                                yp.text(
+                                    pos2(y_rect.right() - 6.0, py),
+                                    egui::Align2::RIGHT_CENTER,
+                                    fmt_tick(tv),
+                                    tick_font.clone(),
+                                    Color32::from_gray(45),
+                                );
+                            }
+
                             let cur_y = self.responses[ri].current_y;
 
                             for &fi in &vis_f {
@@ -833,11 +913,6 @@ impl FitProfilersState {
                                     ui.allocate_exact_size(vec2(cell_w, cell_h), egui::Sense::click_and_drag());
                                 let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
                                 p.rect_filled(rect, 0.0, Color32::WHITE);
-                                // Subtle gridlines
-                                for g in [0.25_f32, 0.5, 0.75] {
-                                    let gy = rect.top() + g * rect.height();
-                                    p.line_segment([pos2(rect.left(), gy), pos2(rect.right(), gy)], Stroke::new(0.5_f32, Color32::from_gray(238)));
-                                }
                                 let xlo = factor.view_low;
                                 let xhi = factor.view_high.max(xlo + 1e-9);
                                 if let Some(cv) = curve {
@@ -857,7 +932,7 @@ impl FitProfilersState {
                                         };
                                         // Shaded 95% confidence band ribbon + blue CI curves
                                         if cv.ci_low.len() == n && cv.ci_high.len() == n && n >= 2 {
-                                            let band_fill = Color32::from_rgba_unmultiplied(90, 140, 220, 32);
+                                            let band_fill = Color32::from_rgba_unmultiplied(150, 165, 190, 62);
                                             for k in 0..(n - 1) {
                                                 let quad = vec![
                                                     to_pt(ts[k], cv.ci_low[k]),
@@ -869,15 +944,15 @@ impl FitProfilersState {
                                             }
                                             let lo_pts: Vec<Pos2> = (0..n).map(|k| to_pt(ts[k], cv.ci_low[k])).collect();
                                             let hi_pts: Vec<Pos2> = (0..n).map(|k| to_pt(ts[k], cv.ci_high[k])).collect();
-                                            p.add(egui::Shape::line(lo_pts, Stroke::new(0.8_f32, Color32::from_rgb(90, 140, 220))));
-                                            p.add(egui::Shape::line(hi_pts, Stroke::new(0.8_f32, Color32::from_rgb(90, 140, 220))));
+                                            p.add(egui::Shape::line(lo_pts, Stroke::new(0.8_f32, Color32::from_rgb(75, 118, 200))));
+                                            p.add(egui::Shape::line(hi_pts, Stroke::new(0.8_f32, Color32::from_rgb(75, 118, 200))));
                                         }
                                         // Main predicted curve
                                         if n >= 2 {
                                             let pts: Vec<Pos2> = (0..n).map(|k| to_pt(ts[k], cv.ys[k])).collect();
-                                            p.add(egui::Shape::line(pts, Stroke::new(1.7_f32, Color32::from_rgb(28, 32, 42))));
+                                            p.add(egui::Shape::line(pts, Stroke::new(1.5_f32, Color32::from_rgb(20, 22, 28))));
                                         }
-                                        // Current X vertical red line
+                                        // Dashed red vertical & horizontal crosshairs (matching Paper Fig. 3)
                                         let cur_t = if factor.continuous {
                                             (factor.current - xlo) / (xhi - xlo)
                                         } else if !factor.levels.is_empty() {
@@ -886,20 +961,20 @@ impl FitProfilersState {
                                         } else {
                                             0.5
                                         };
-                                        if (-0.05..=1.05).contains(&cur_t) {
+                                        let dash_stroke = Stroke::new(1.0_f32, Color32::from_rgb(205, 42, 52));
+                                        if (-0.02..=1.02).contains(&cur_t) {
                                             let vx = rect.left() + 4.0 + (cur_t as f32) * (rect.width() - 8.0);
-                                            p.line_segment([pos2(vx, rect.top()), pos2(vx, rect.bottom())], Stroke::new(1.2_f32, Color32::from_rgb(205, 42, 52)));
+                                            draw_dashed_line(&p, pos2(vx, rect.top()), pos2(vx, rect.bottom()), dash_stroke, 3.0, 2.5);
                                         }
-                                        // Current Y horizontal red line
                                         let hy = to_pt(cur_t, cur_y).y;
                                         if hy >= rect.top() && hy <= rect.bottom() {
-                                            p.line_segment([pos2(rect.left(), hy), pos2(rect.right(), hy)], Stroke::new(0.8_f32, Color32::from_rgba_unmultiplied(205, 42, 52, 130)));
+                                            draw_dashed_line(&p, pos2(rect.left(), hy), pos2(rect.right(), hy), dash_stroke, 3.0, 2.5);
                                         }
                                     }
                                 }
-                                p.rect_stroke(rect, 0.0, Stroke::new(0.8_f32, Color32::GRAY), egui::StrokeKind::Inside);
+                                p.rect_stroke(rect, 0.0, Stroke::new(0.8_f32, Color32::from_gray(70)), egui::StrokeKind::Inside);
 
-                                // Live drag + click updates factor.current dynamically!
+                                // Live drag + click updates factor.current dynamically
                                 let live_drag = resp_cell.dragged() && !self.pending && !busy;
                                 if (resp_cell.clicked() || live_drag || resp_cell.drag_stopped()) && !busy {
                                     if let Some(pointer) = resp_cell.interact_pointer_pos() {
@@ -924,63 +999,65 @@ impl FitProfilersState {
                             ui.end_row();
                         }
 
-                        // Interactive X-axis strip + Factor footer controls
-                        ui.vertical(|ui| {
-                            ui.set_width(174.0);
-                            ui.strong(t("Factor", "因子"));
-                        });
+                        // Footer row: empty Col 0 + empty Col 1 + centered X-axis ticks / red value / bold factor name
+                        ui.label("");
+                        ui.label("");
                         for &fi in &vis_f {
                             let f = &mut self.factors[fi];
-                            ui.vertical(|ui| {
+                            ui.vertical_centered(|ui| {
                                 ui.set_width(cell_w);
                                 if f.continuous {
-                                    // Draggable / zoomable X-axis strip
-                                    let (x_rect, _) = ui.allocate_exact_size(vec2(cell_w, 22.0), egui::Sense::hover());
+                                    let (x_rect, _) = ui.allocate_exact_size(vec2(cell_w, 24.0), egui::Sense::hover());
                                     let mut xr = (f.view_low, f.view_high);
                                     if interact_x_axis(ui, x_rect, ui.id().with(("prof_xaxis", fi)), &mut xr, (f.low, f.high)) {
                                         f.view_low = xr.0;
                                         f.view_high = xr.1;
                                         changed = true;
                                     }
-                                    let p = ui.painter();
-                                    p.line_segment(
-                                        [pos2(x_rect.left(), x_rect.top() + 1.0), pos2(x_rect.right(), x_rect.top() + 1.0)],
-                                        Stroke::new(0.8_f32, Color32::from_gray(140)),
-                                    );
-                                    for (k, frac) in [0.0_f32, 0.5, 1.0].into_iter().enumerate() {
-                                        let val = f.view_low + (f.view_high - f.view_low) * (frac as f64);
+                                    let x_ticks = nice_ticks(f.view_low, f.view_high, 5);
+                                    let xp = ui.painter();
+                                    let xspan = (f.view_high - f.view_low).max(1e-9);
+                                    for &tv in &x_ticks {
+                                        let frac = ((tv - f.view_low) / xspan) as f32;
+                                        if !(-0.01..=1.01).contains(&frac) { continue; }
                                         let px = x_rect.left() + 4.0 + frac * (x_rect.width() - 8.0);
-                                        p.line_segment(
-                                            [pos2(px, x_rect.top() + 1.0), pos2(px, x_rect.top() + 5.0)],
-                                            Stroke::new(0.8_f32, Color32::from_gray(120)),
+                                        xp.line_segment(
+                                            [pos2(px, x_rect.top()), pos2(px, x_rect.top() + 4.0)],
+                                            Stroke::new(0.8_f32, Color32::from_gray(90)),
                                         );
-                                        let align = match k {
-                                            0 => egui::Align2::LEFT_TOP,
-                                            2 => egui::Align2::RIGHT_TOP,
-                                            _ => egui::Align2::CENTER_TOP,
+                                        let align = if frac < 0.08 {
+                                            egui::Align2::LEFT_TOP
+                                        } else if frac > 0.92 {
+                                            egui::Align2::RIGHT_TOP
+                                        } else {
+                                            egui::Align2::CENTER_TOP
                                         };
-                                        p.text(
-                                            pos2(px, x_rect.top() + 6.0),
+                                        xp.text(
+                                            pos2(px, x_rect.top() + 5.0),
                                             align,
-                                            fmt_tick(val),
+                                            fmt_tick(tv),
                                             tick_font.clone(),
-                                            Color32::from_gray(75),
+                                            Color32::from_gray(45),
                                         );
                                     }
-                                    ui.small(&f.name);
-                                    let r = ui.add(
-                                        egui::DragValue::new(&mut f.current)
-                                            .range(f.view_low.min(f.low)..=f.view_high.max(f.high))
-                                            .speed((f.view_high - f.view_low).abs().max(1e-3) / 200.0)
-                                            .max_decimals(4),
-                                    );
-                                    if r.changed() {
-                                        changed = true;
-                                    }
+                                    ui.scope(|ui| {
+                                        ui.visuals_mut().override_text_color = Some(Color32::from_rgb(196, 38, 52));
+                                        let r = ui.add(
+                                            egui::DragValue::new(&mut f.current)
+                                                .range(f.view_low.min(f.low)..=f.view_high.max(f.high))
+                                                .speed((f.view_high - f.view_low).abs().max(1e-3) / 200.0)
+                                                .max_decimals(4),
+                                        );
+                                        if r.changed() {
+                                            changed = true;
+                                        }
+                                    });
+                                    ui.add_space(1.0);
+                                    ui.add(egui::Label::new(egui::RichText::new(&f.name).strong().size(11.5)).wrap());
                                 } else {
-                                    ui.small(&f.name);
+                                    ui.add_space(4.0);
                                     egui::ComboBox::from_id_salt(("prof_lvl", fi))
-                                        .width(142.0)
+                                        .width(136.0)
                                         .selected_text(&f.current_level)
                                         .show_ui(ui, |ui| {
                                             for lv in &f.levels {
@@ -990,6 +1067,8 @@ impl FitProfilersState {
                                                 }
                                             }
                                         });
+                                    ui.add_space(1.0);
+                                    ui.add(egui::Label::new(egui::RichText::new(&f.name).strong().size(11.5)).wrap());
                                 }
                             });
                         }
@@ -1192,7 +1271,7 @@ impl FitProfilersState {
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut self.show_surfaces, t("Surface Plots (3D)", "3D 响应曲面图"));
-                    ui.checkbox(&mut self.highlight_design_space, t("Highlight Design Space", "高亮设计空间"));
+                    ui.checkbox(&mut self.highlight_design_space, t("Label Design Space", "标注设计空间"));
                     ui.checkbox(&mut self.show_contour_lines, t("Current Contours", "显示当前等高线"));
                     if ui.button(t("Reset Axes", "重置坐标轴")).clicked() {
                         self.contour.x_view = None;
@@ -1405,7 +1484,8 @@ impl FitProfilersState {
                             }
                         }
 
-                        // Highlight & summarize the feasible Design Space intersection (Paper Fig. 4 style)
+                        // Keep feasible Design Space pure white (maximum contrast against colored infeasible shadows)
+                        // and place a crisp "Design Space" label at its centroid + numeric bounds below.
                         if any_limits {
                             let mut f_count = 0usize;
                             let mut sum_x = 0.0_f32;
@@ -1414,7 +1494,6 @@ impl FitProfilersState {
                             let mut fx_max = f64::NEG_INFINITY;
                             let mut fy_min = f64::INFINITY;
                             let mut fy_max = f64::NEG_INFINITY;
-                            let ds_fill = Color32::from_rgba_unmultiplied(46, 178, 224, 62);
                             for iy in 0..(ny - 1) {
                                 for ix in 0..(nx - 1) {
                                     if feasible_cells[iy * (nx - 1) + ix] {
@@ -1422,9 +1501,6 @@ impl FitProfilersState {
                                             pos2(plot_rect.left() + ix as f32 * cw, plot_rect.bottom() - (iy + 1) as f32 * ch),
                                             vec2(cw + 0.5, ch + 0.5),
                                         );
-                                        if self.highlight_design_space {
-                                            cp.rect_filled(cell, 0.0, ds_fill);
-                                        }
                                         f_count += 1;
                                         sum_x += cell.center().x;
                                         sum_y += cell.center().y;
@@ -1441,12 +1517,13 @@ impl FitProfilersState {
                                     let cy = sum_y / f_count as f32;
                                     let g = cp.layout_no_wrap(
                                         t("Design Space", "设计空间").to_owned(),
-                                        egui::FontId::proportional(11.0),
-                                        Color32::from_rgb(12, 74, 110),
+                                        egui::FontId::proportional(11.5),
+                                        Color32::from_rgb(20, 48, 80),
                                     );
                                     let pill = Rect::from_center_size(pos2(cx, cy), g.size() + vec2(8.0, 4.0));
-                                    cp.rect_filled(pill, 3.0, Color32::from_rgba_unmultiplied(255, 255, 255, 210));
-                                    cp.galley(pill.min + vec2(4.0, 2.0), g, Color32::from_rgb(12, 74, 110));
+                                    cp.rect_filled(pill, 3.0, Color32::from_rgba_unmultiplied(255, 255, 255, 225));
+                                    cp.rect_stroke(pill, 3.0, Stroke::new(0.8_f32, Color32::from_gray(170)), egui::StrokeKind::Inside);
+                                    cp.galley(pill.min + vec2(4.0, 2.0), g, Color32::from_rgb(20, 48, 80));
                                 }
                                 design_space_summary = Some(format!(
                                     "{}: {} [{}, {}],  {} [{}, {}]",
@@ -1516,7 +1593,7 @@ impl FitProfilersState {
                             }
                         }
 
-                        // 3) Current X/Y crosshair
+                        // 3) Current X/Y crosshair + vector 5-pointed star (★) marker
                         let x0 = self.contour.xs[0];
                         let x1 = self.contour.xs[nx - 1];
                         let y0 = self.contour.ys[0];
@@ -1528,24 +1605,35 @@ impl FitProfilersState {
                         let cx = plot_rect.left() + tx * plot_rect.width();
                         let cy = plot_rect.bottom() - ty * plot_rect.height();
                         if (0.0..=1.0).contains(&tx) {
-                            cp.line_segment([pos2(cx, plot_rect.top()), pos2(cx, plot_rect.bottom())], Stroke::new(1.0_f32, Color32::from_gray(90)));
+                            cp.line_segment([pos2(cx, plot_rect.top()), pos2(cx, plot_rect.bottom())], Stroke::new(1.0_f32, Color32::from_gray(95)));
                         }
                         if (0.0..=1.0).contains(&ty) {
-                            cp.line_segment([pos2(plot_rect.left(), cy), pos2(plot_rect.right(), cy)], Stroke::new(1.0_f32, Color32::from_gray(90)));
+                            cp.line_segment([pos2(plot_rect.left(), cy), pos2(plot_rect.right(), cy)], Stroke::new(1.0_f32, Color32::from_gray(95)));
+                        }
+                        if (0.0..=1.0).contains(&tx) && (0.0..=1.0).contains(&ty) {
+                            draw_star(
+                                &cp,
+                                pos2(cx, cy),
+                                7.5,
+                                Color32::from_rgb(245, 190, 30),
+                                Color32::from_rgb(160, 45, 20),
+                            );
                         }
 
-                        // Multi-tick axis labels & clean non-overlapping titles
-                        let font = egui::FontId::proportional(10.5);
+                        // Nice round multi-tick axis labels & clean non-overlapping titles
+                        let font = egui::FontId::proportional(10.0);
                         let title_font = egui::FontId::proportional(11.0);
-                        for k in 0..=4 {
-                            let frac = k as f32 / 4.0;
-                            let xv = x0 + (x1 - x0) * (frac as f64);
+                        for &xv in &nice_ticks(x0, x1, 5) {
+                            let frac = ((xv - x0) / (x1 - x0).max(1e-9)) as f32;
+                            if !(-0.01..=1.01).contains(&frac) { continue; }
                             let px = plot_rect.left() + frac * plot_rect.width();
                             p.line_segment([pos2(px, plot_rect.bottom()), pos2(px, plot_rect.bottom() + 4.0)], Stroke::new(0.8_f32, Color32::DARK_GRAY));
-                            let align = if k == 0 { egui::Align2::LEFT_TOP } else if k == 4 { egui::Align2::RIGHT_TOP } else { egui::Align2::CENTER_TOP };
+                            let align = if frac < 0.06 { egui::Align2::LEFT_TOP } else if frac > 0.94 { egui::Align2::RIGHT_TOP } else { egui::Align2::CENTER_TOP };
                             p.text(pos2(px, plot_rect.bottom() + 5.0), align, fmt_tick(xv), font.clone(), Color32::DARK_GRAY);
-
-                            let yv = y0 + (y1 - y0) * (frac as f64);
+                        }
+                        for &yv in &nice_ticks(y0, y1, 5) {
+                            let frac = ((yv - y0) / (y1 - y0).max(1e-9)) as f32;
+                            if !(-0.01..=1.01).contains(&frac) { continue; }
                             let py = plot_rect.bottom() - frac * plot_rect.height();
                             p.line_segment([pos2(plot_rect.left() - 4.0, py), pos2(plot_rect.left(), py)], Stroke::new(0.8_f32, Color32::DARK_GRAY));
                             p.text(pos2(plot_rect.left() - 6.0, py), egui::Align2::RIGHT_CENTER, fmt_tick(yv), font.clone(), Color32::DARK_GRAY);
@@ -1603,6 +1691,13 @@ impl FitProfilersState {
                         let x_lbl = self.contour.x_factor.clone();
                         let y_lbl = self.contour.y_factor.clone();
                         let grids = &self.contour.grids;
+                        let n_resp = self.responses.len();
+                        let surf_cols = match n_resp {
+                            0..=3 => n_resp.max(1),
+                            4 => 2,
+                            5..=6 => 3,
+                            _ => 4,
+                        };
                         ui.vertical(|ui| {
                             egui::ScrollArea::horizontal()
                                 .id_salt("cp_surfaces_hscroll")
@@ -1617,9 +1712,9 @@ impl FitProfilersState {
                                                     .stroke(Stroke::new(0.7_f32, Color32::from_gray(205)))
                                                     .inner_margin(egui::Margin::symmetric(5, 4))
                                                     .show(ui, |ui| {
-                                                        ui.vertical(|ui| {
-                                                            ui.set_width(162.0);
-                                                            ui.set_max_width(162.0);
+                                                        ui.vertical_centered(|ui| {
+                                                            ui.set_width(164.0);
+                                                            ui.set_max_width(164.0);
                                                             ui.add(
                                                                 egui::Label::new(
                                                                     egui::RichText::new(&r.name).small().color(Color32::from_gray(35)),
@@ -1664,7 +1759,7 @@ impl FitProfilersState {
                                                             );
                                                         });
                                                     });
-                                                if (ri + 1) % 4 == 0 {
+                                                if (ri + 1) % surf_cols == 0 {
                                                     ui.end_row();
                                                 }
                                             }

@@ -3984,7 +3984,7 @@ impl Workbench {
                     profiler_req = self.fit_profilers.show(ui, self.busy);
                     ui.separator();
                     fit_action = crate::fit_report::show(ui, &self.snapshot.report.nodes,
-                        &self.snapshot.plot_paths, &mut self.textures, self.busy);
+                        &self.snapshot.columns, &self.snapshot.plot_paths, &mut self.textures, self.busy);
                 } else {render_nodes(
                     ui,
                     &self.snapshot.report.nodes,

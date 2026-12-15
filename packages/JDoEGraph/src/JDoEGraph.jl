@@ -72,6 +72,28 @@ actual by predicted, degradation, Fit Life by X scatter) take the `DataTable`
 in `data`; without it, or for an unknown kind, the figure carries a text
 placeholder instead of throwing.
 """
+const _CJK_FONT_CACHE = Ref{Union{Nothing,String,Missing}}(missing)
+
+function _cjk_font()
+    cached = _CJK_FONT_CACHE[]
+    cached !== missing && return cached
+    candidates = (
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        joinpath(get(ENV, "WINDIR", "C:/Windows"), "Fonts", "msyh.ttc"),
+        "/System/Library/Fonts/PingFang.ttc",
+    )
+    found = nothing
+    for c in candidates
+        if isfile(c)
+            found = c
+            break
+        end
+    end
+    _CJK_FONT_CACHE[] = found
+    return found
+end
+
 function figure(spec::PlotSpec; data = nothing, size = (640, 420), title = nothing)
     if spec.kind == :color_map_correlations
         side = 16length(_dat(spec, "names")) + 180
@@ -79,17 +101,10 @@ function figure(spec::PlotSpec; data = nothing, size = (640, 420), title = nothi
     end
     # Makie's bundled fonts do not cover CJK. Use the same system font family
     # as the desktop where available, including axis labels and bold titles.
-    candidates = [
-        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        joinpath(get(ENV, "WINDIR", "C:/Windows"), "Fonts", "msyh.ttc"),
-        "/System/Library/Fonts/PingFang.ttc",
-    ]
-    index = findfirst(isfile, candidates)
-    fig = if index === nothing
+    font = _cjk_font()
+    fig = if font === nothing
         Figure(size = size)
     else
-        font = candidates[index]
         Figure(size = size, fonts = (; regular=font, bold=font, italic=font, bold_italic=font))
     end
     if _implemented(spec.kind)
@@ -137,7 +152,7 @@ Render every plot of a report, titled by its outline path.
 """
 function figures(report::AnalysisReport; data = nothing, size = (640, 420))
     return [(path = p.path, kind = p.spec.kind, figure = figure(p.spec; data = data,
-                size = _opt(p.spec, "jmp_report", false) ? (420, 350) : size,
+                size = _opt(p.spec, "jmp_report", false) ? (360, 290) : size,
                 title = _opt(p.spec, "jmp_report", false) ? nothing : p.path))
             for p in plot_specs(report)]
 end
@@ -160,16 +175,20 @@ end
     render_report(report, dir; format = :png, data = nothing, size = (640, 420)) -> Vector{String}
 
 Render every plot of a report into `dir` as `plot_01_<kind>.<format>` … and
-return the paths.
+return the paths. Streams one figure at a time to reduce peak memory and GC pause.
 """
 function render_report(report::AnalysisReport, dir::AbstractString; format::Symbol = :png, data = nothing,
                        size = (640, 420))
     format in (:png, :svg, :pdf) || throw(ArgumentError("format must be :png, :svg or :pdf."))
     mkpath(dir)
     paths = String[]
-    for (i, f) in enumerate(figures(report; data = data, size = size))
-        path = joinpath(dir, "plot_" * lpad(i, 2, '0') * "_" * String(f.kind) * "." * String(format))
-        push!(paths, save_figure(path, f.figure))
+    for (i, p) in enumerate(plot_specs(report))
+        is_jmp = _opt(p.spec, "jmp_report", false)
+        fig = figure(p.spec; data = data,
+                     size = is_jmp ? (360, 290) : size,
+                     title = is_jmp ? nothing : p.path)
+        path = joinpath(dir, "plot_" * lpad(i, 2, '0') * "_" * String(p.spec.kind) * "." * String(format))
+        push!(paths, save_figure(path, fig; px_per_unit = is_jmp ? 1.25 : 2))
     end
     return paths
 end
