@@ -411,7 +411,7 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                                                     .clicked()
                                                 {
                                                     let mut keep = Vec::new();
-                                                    for (i, eff) in draft.into_iter().enumerate() {
+                                                    for (i, eff) in std::mem::take(&mut draft).into_iter().enumerate() {
                                                         if !sel_effs.contains(&i) {
                                                             keep.push(eff);
                                                         }
