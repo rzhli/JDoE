@@ -51,7 +51,7 @@
                         "op" => "table_summary", "table_generation" => _DESKTOP_TABLE_GENERATION[])))
                         rsum["ok"] || error(rsum["error"])
                     end
-                    # Precompile Fit Model script replay + SLS interactive profiler (without loading CairoMakie)
+                    # Precompile Fit Model script replay + SLS interactive profiler (pure stats, zero CairoMakie)
                     let dt = DataTable("PrecompileFit"; columns = [
                             Column("X1", [1.0, 2.0, 3.0, 4.0, 1.0, 4.0]),
                             Column("X2", [1.0, 2.0, 1.0, 2.0, 2.0, 1.0]),
@@ -63,11 +63,14 @@
                             "Fit Model(Y(:Y), Effects(:X1, :X2), Personality(\"Standard Least Squares\"), Run);";
                             table = dt,
                         )
-                        LAST_REPORT[] = res[end]
-                        desktop_dispatch(_desktop_native(Dict{String,Any}(
-                            "op" => "fit_model_profile",
-                            "table_generation" => _DESKTOP_TABLE_GENERATION[],
-                        )))
+                        rep = res[end]
+                        if rep isa AnalysisReport
+                            LAST_REPORT[] = rep
+                            _desktop_fit_model(Dict{String,Any}(
+                                "table_generation" => _DESKTOP_TABLE_GENERATION[],
+                            ), "fit_model_profile")
+                            _desktop_clear_report!()
+                        end
                     end
                     desktop_dispatch(_desktop_native(Dict{String,Any}("op" => "close")))
                     desktop_dispatch(Dict{String,Any}("op" => "set_cell", "row" => 0))

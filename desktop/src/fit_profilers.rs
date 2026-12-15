@@ -779,7 +779,8 @@ impl FitProfilersState {
                                         Color32::from_rgb(190, 40, 60),
                                         format!("{:.4} (d={:.2})", resp.current_y, resp.desirability),
                                     );
-                                    ui.small(format!("[{:.3}, {:.3}]", resp.ci_low, resp.ci_high));
+                                    ui.small(format!("[{:.3}, {:.3}]", resp.ci_low, resp.ci_high))
+                                        .on_hover_text(format!("SE = {:.4}", resp.se));
                                 });
                                 // Interactive Y-axis strip (48 px wide)
                                 let (y_rect, _) = ui.allocate_exact_size(vec2(48.0, cell_h), egui::Sense::hover());
