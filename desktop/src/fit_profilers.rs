@@ -1297,6 +1297,7 @@ impl FitProfilersState {
                 ui.add_space(8.0);
 
                 // Interactive 2D Design Space Canvas + rotatable 3D Response Surface Plots
+                let mut design_space_summary: Option<String> = None;
                 ui.horizontal_top(|ui| {
                     let canvas_size = vec2(404.0, 345.0);
                     let (outer, _) = ui.allocate_exact_size(canvas_size, egui::Sense::hover());
@@ -1363,7 +1364,6 @@ impl FitProfilersState {
 
                     let p = ui.painter();
                     p.rect_filled(plot_rect, 0.0, Color32::WHITE);
-                    let mut design_space_summary: Option<String> = None;
 
                     if nx >= 2 && ny >= 2 && self.contour.xs.len() == nx && self.contour.ys.len() == ny {
                         let cw = plot_rect.width() / (nx - 1) as f32;
