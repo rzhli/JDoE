@@ -2609,28 +2609,21 @@ impl Workbench {
                     .min_scrolled_height(0.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        // JMP-style Table Variables (Design, Source, Notes) shown above table scripts
+                        // JMP-style Table Variables (Design, Source, Notes) shown compactly above table scripts
                         if !self.snapshot.table_variables.is_empty() {
+                            let panel_w = ui.available_width();
                             for tv in &self.snapshot.table_variables {
-                                let is_multiline = tv.value.contains('\n') || tv.value.len() > 64;
-                                if is_multiline {
-                                    let hdr = format!("{}  {}", tv.name, tv.value.lines().next().unwrap_or(""));
-                                    egui::CollapsingHeader::new(RichText::new(hdr).small().color(Color32::from_gray(55)))
-                                        .id_salt(("table_var", &tv.name))
-                                        .default_open(false)
-                                        .show(ui, |ui| {
-                                            ui.add(egui::Label::new(RichText::new(&tv.value).small()).wrap());
-                                        })
-                                        .header_response
-                                        .on_hover_text(&tv.value);
-                                } else {
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 5.0;
-                                        ui.colored_label(Color32::from_gray(95), RichText::new(&tv.name).small().strong());
-                                        ui.add(egui::Label::new(RichText::new(&tv.value).small()).truncate())
-                                            .on_hover_text(&tv.value);
-                                    });
-                                }
+                                egui::CollapsingHeader::new(
+                                    RichText::new(&tv.name).small().strong().color(Color32::from_gray(75)),
+                                )
+                                .id_salt(("table_var", &tv.name))
+                                .default_open(false)
+                                .show(ui, |ui| {
+                                    ui.set_max_width((panel_w - 20.0).max(80.0));
+                                    ui.add(egui::Label::new(RichText::new(&tv.value).small()).wrap());
+                                })
+                                .header_response
+                                .on_hover_text(&tv.value);
                             }
                             ui.add_space(3.0);
                         }
