@@ -137,6 +137,7 @@ function _desktop_snapshot()
         "page" => page,
         "rows_panel" => jdoe_rows_panel(),
         "table_scripts" => jdoe_table_scripts(),
+        "table_variables" => jdoe_table_variables(),
         "filter_views" => SESSION[].table === nothing ? Any[] : get(SESSION[].table.metadata, "desktop_filter_views", Any[]),
         "data_filter" => _desktop_data_filter_snapshot(),
         "data_filter_open" => _desktop_data_filter_take_open(),

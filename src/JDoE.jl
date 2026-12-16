@@ -469,6 +469,15 @@ function jdoe_table_scripts()
     return [Dict{String,Any}("name" => ts.name, "source" => ts.source) for ts in dt.table_scripts]
 end
 
+"The table's own variables (Notes, Design, Source, ...) ordered with JMP conventions first."
+function jdoe_table_variables()
+    dt = SESSION[].table
+    dt === nothing && return Dict{String,Any}[]
+    priority = Dict("Design" => 1, "Source" => 2, "Notes" => 3)
+    ks = sort!(collect(keys(dt.table_variables)); by = k -> (get(priority, k, 99), k))
+    return [Dict{String,Any}("name" => String(k), "value" => string(dt.table_variables[k])) for k in ks]
+end
+
 # ---------------------------------------------------------------------------
 # Grid interaction: the row-state strip, the column header statistics, column
 # renames, sorts and column deletion. These answer short status strings (the

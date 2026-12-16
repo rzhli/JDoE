@@ -9,6 +9,7 @@ pub struct Snapshot {
     pub page: Page,
     pub rows_panel: RowCounts,
     pub table_scripts: Vec<TableScript>,
+    pub table_variables: Vec<TableVariable>,
     pub filter_views: Vec<Value>,
     pub data_filter: Value,
     pub data_filter_open: bool,
@@ -61,6 +62,12 @@ pub struct RowCounts {
 pub struct TableScript {
     pub name: String,
     pub source: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct TableVariable {
+    pub name: String,
+    pub value: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -166,6 +173,7 @@ record!(Snapshot {
     page: "page",
     rows_panel: "rows_panel",
     table_scripts: "table_scripts",
+    table_variables: "table_variables",
     filter_views: "filter_views",
     data_filter: "data_filter",
     data_filter_open: "data_filter_open",
@@ -208,6 +216,10 @@ record!(RowCounts {
 record!(TableScript {
     name: "name",
     source: "source"
+});
+record!(TableVariable {
+    name: "name",
+    value: "value"
 });
 record!(Sample {
     name: "name",
