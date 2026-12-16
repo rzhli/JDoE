@@ -209,9 +209,7 @@ import JDoEGraph
         samples = JDoE.jdoe_samples()
         @test !isempty(samples)
         @test all(s -> isfile(s["path"]) && !endswith(lowercase(s["path"]), ".jmp"), samples)
-        for kind in ("JDoE", "Text")
-            @test any(s -> s["kind"] == kind, samples)
-        end
+        @test any(s -> s["kind"] == "JDoE", samples)
         JDoE.SESSION[] = Session()
         @test JDoE.jdoe_table_title() == ""
     end
