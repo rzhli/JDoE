@@ -133,15 +133,31 @@ pub fn paint(ui: &mut Ui, rect: Rect, col: &Value, graphs: bool, stats: bool) ->
     }
     if stats {
         if graphs { divider(ui, rect, top); }
-        let fields: &[&str] = if continuous { &["n","mean","std","median"] } else { &["ncat","mode"] };
+        let use_sel = has_selection && !col[if continuous { "sel_n" } else { "sel_ncat" }].is_null();
+        let fields: &[&str] = if continuous {
+            if use_sel { &["sel_n","sel_mean","sel_std","sel_median"] } else { &["n","mean","std","median"] }
+        } else if use_sel {
+            &["sel_ncat","sel_mode"]
+        } else {
+            &["ncat","mode"]
+        };
         let stat_color = if has_selection { Color32::from_rgb(24, 96, 152) } else { Color32::DARK_GRAY };
         for (i,key) in fields.iter().enumerate() {
             let text = number(&col[*key],continuous && i>0);
             ui.painter().text(egui::pos2(if continuous {rect.right()-4.0} else {rect.left()+4.0},top+(i as f32+0.5)*line_height(ui)),
                 if continuous {Align2::RIGHT_CENTER} else {Align2::LEFT_CENTER},text,font.clone(),stat_color);
         }
+        let valid_v = if use_sel { &col["sel_n"] } else { &col["n"] };
+        let miss_v = if use_sel { &col["sel_missing"] } else { &col["missing"] };
+        let tip = if use_sel {
+            format!("{} ({}): {} / {}\n{}: {}",
+                t("Valid","有效"), t("Selected","已选定"), number(valid_v,false), number(&col["n"],false),
+                t("Missing / non-finite","缺失／非有限值"), number(miss_v,false))
+        } else {
+            format!("{}: {}\n{}: {}",t("Valid","有效"),number(valid_v,false),t("Missing / non-finite","缺失／非有限值"),number(miss_v,false))
+        };
         ui.interact(Rect::from_min_max(egui::pos2(rect.left(),top),rect.max),ui.id().with("summary_stats"),egui::Sense::hover())
-            .on_hover_text(format!("{}: {}\n{}: {}",t("Valid","有效"),number(&col["n"],false),t("Missing / non-finite","缺失／非有限值"),number(&col["missing"],false)));
+            .on_hover_text(tip);
     }
     clicked_bar
 }

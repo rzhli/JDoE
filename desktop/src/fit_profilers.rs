@@ -105,6 +105,7 @@ enum OptTab {
 pub struct FitProfilersState {
     pub generation: u64,
     pub show_profiler: bool,
+    pub show_desirability: bool,
     pub show_contour: bool,
     pub show_surfaces: bool,
     pub show_contour_lines: bool,
@@ -131,6 +132,7 @@ impl Default for FitProfilersState {
         Self {
             generation: 0,
             show_profiler: false,
+            show_desirability: true,
             show_contour: false,
             show_surfaces: true,
             show_contour_lines: false,
@@ -152,6 +154,70 @@ impl Default for FitProfilersState {
             opt_tab: OptTab::Responses,
         }
     }
+}
+
+fn bold_font(ui: &Ui, size: f32) -> egui::FontId {
+    let family = egui::FontFamily::Name("bold".into());
+    if ui.fonts(|f| f.families().contains(&family)) {
+        egui::FontId::new(size, family)
+    } else {
+        egui::FontId::proportional(size)
+    }
+}
+
+/// Evaluate one response's 3-point desirability function `d(v)` matching `JDoEStats.desirability`.
+fn eval_desirability(resp: &ProfilerResponse, v: f64) -> f64 {
+    if !v.is_finite() || resp.goal == "none" {
+        return 1.0;
+    }
+    let lo = resp.lower;
+    let hi = resp.upper;
+    if !(lo.is_finite() && hi.is_finite() && hi > lo) {
+        return 1.0;
+    }
+    let mid = if resp.middle.is_finite() && resp.middle >= lo && resp.middle <= hi {
+        resp.middle
+    } else {
+        0.5 * (lo + hi)
+    };
+    const LOW_D: f64 = 0.0183;
+    const MID_D: f64 = 0.5;
+    const HIGH_D: f64 = 0.9819;
+    let ds = match resp.goal.as_str() {
+        "maximize" => (LOW_D, MID_D, HIGH_D),
+        "minimize" => (HIGH_D, MID_D, LOW_D),
+        _ => (LOW_D, HIGH_D, LOW_D), // match_target
+    };
+    if v <= lo {
+        return ds.0;
+    }
+    if v >= hi {
+        return ds.2;
+    }
+    if v <= mid {
+        if mid > lo { ds.0 + (ds.1 - ds.0) * (v - lo) / (mid - lo) } else { ds.1 }
+    } else if hi > mid {
+        ds.1 + (ds.2 - ds.1) * (v - mid) / (hi - mid)
+    } else {
+        ds.2
+    }
+}
+
+/// Return the 3 `(d, y)` control points of one response's desirability curve for drawing square handles.
+fn desirability_control_points(resp: &ProfilerResponse) -> Option<[(f64, f64); 3]> {
+    if resp.goal == "none" || !(resp.lower.is_finite() && resp.upper.is_finite() && resp.upper > resp.lower) {
+        return None;
+    }
+    let mid = if resp.middle.is_finite() && resp.middle >= resp.lower && resp.middle <= resp.upper {
+        resp.middle
+    } else {
+        0.5 * (resp.lower + resp.upper)
+    };
+    Some([
+        (eval_desirability(resp, resp.lower), resp.lower),
+        (eval_desirability(resp, mid), mid),
+        (eval_desirability(resp, resp.upper), resp.upper),
+    ])
 }
 
 fn fmt_tick(v: f64) -> String {
@@ -831,6 +897,7 @@ impl FitProfilersState {
                         self.overall_desirability,
                         if self.feasible { "" } else { " (constraint violated)" }
                     ));
+                    ui.checkbox(&mut self.show_desirability, t("Desirability Functions", "意愿函数"));
                     if ui.add_enabled(!busy, egui::Button::new(t("Remember Settings", "记住设置"))).clicked() {
                         let n = self.remembered.len() + 1;
                         self.remember_current(format!("Setting {n}"));
@@ -877,14 +944,19 @@ impl FitProfilersState {
                     .collect();
 
                 let auto_ys: Vec<(f64, f64)> = vis_r.iter().map(|&ri| self.auto_y_bounds(ri, &vis_f)).collect();
-                let lbl_w = 132.0_f32;
-                let yaxis_w = 46.0_f32;
+                let lbl_w = 116.0_f32;
+                let yaxis_w = 40.0_f32;
                 let cell_w = 152.0_f32;
                 let cell_h = 94.0_f32;
-                let tick_font = egui::FontId::proportional(9.5);
+                let desir_w = 88.0_f32;
+                let desir_row_h = 74.0_f32;
+                let tick_font = bold_font(ui, 9.5);
+                let title_font = bold_font(ui, 11.5);
+                let sep_stroke = Stroke::new(0.7_f32, Color32::from_gray(160));
+                let show_d = self.show_desirability && !vis_r.is_empty();
 
-                // Explicit zero-gap rows instead of egui::Grid so helper scopes/interacts
-                // never create phantom columns or shift the X-axis footer out of alignment.
+                // Explicit zero-gap rows with extended dashed cell dividers (Paper Fig. 3 / JMP style)
+                // and optional Desirability curve column + bottom Desirability row.
                 egui::ScrollArea::horizontal().id_salt("prof_grid_scroll").show(ui, |ui| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
@@ -895,7 +967,7 @@ impl FitProfilersState {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
-                                // Column 0: Centered response title + red current value + [CI] (single exact allocation)
+                                // Column 0: Centered response title + red current value + [CI] close to Y-axis
                                 let lbl_rect = ui
                                     .allocate_ui_with_layout(
                                         vec2(lbl_w, cell_h),
@@ -908,11 +980,16 @@ impl FitProfilersState {
                                                 } else {
                                                     format!("{} ({})", resp.name, resp.units)
                                                 };
-                                                ui.add(egui::Label::new(egui::RichText::new(lbl).strong().size(11.5)).wrap());
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(lbl).font(title_font.clone()).color(Color32::from_gray(20)),
+                                                    )
+                                                    .wrap(),
+                                                );
                                                 ui.add_space(2.0);
                                                 ui.colored_label(
                                                     Color32::from_rgb(196, 38, 52),
-                                                    egui::RichText::new(format!("{:.4}", resp.current_y)).size(11.5),
+                                                    egui::RichText::new(format!("{:.4}", resp.current_y)).size(11.0),
                                                 )
                                                 .on_hover_text(format!("Desirability d = {:.3}", resp.desirability));
                                                 ui.small(format!("[{:.3}, {:.3}]", resp.ci_low, resp.ci_high))
@@ -922,18 +999,8 @@ impl FitProfilersState {
                                     )
                                     .response
                                     .rect;
-                                if row_idx > 0 {
-                                    draw_dashed_line(
-                                        ui.painter(),
-                                        pos2(lbl_rect.left() + 4.0, lbl_rect.top()),
-                                        pos2(lbl_rect.right() - 2.0, lbl_rect.top()),
-                                        Stroke::new(0.6_f32, Color32::from_gray(200)),
-                                        3.0,
-                                        3.0,
-                                    );
-                                }
 
-                                // Column 1: Dedicated Y-axis strip (exact yaxis_w × cell_h, flush against Plot 0)
+                                // Column 1: Dedicated Y-axis strip (flush against Plot 0)
                                 let (y_rect, _) = ui.allocate_exact_size(vec2(yaxis_w, cell_h), egui::Sense::hover());
                                 let mut yr = (ylo, yhi);
                                 if interact_y_axis(ui, y_rect, ui.id().with(("prof_yaxis", ri)), &mut yr, auto_y) {
@@ -946,26 +1013,31 @@ impl FitProfilersState {
                                 let (ylo, yhi) = self.responses[ri].y_view.unwrap_or(auto_y);
                                 let y_ticks = nice_ticks(ylo, yhi, 5);
                                 let yp = ui.painter();
+                                // Extended horizontal dashed dividers across response label + Y-axis
+                                draw_dashed_line(yp, pos2(lbl_rect.left(), lbl_rect.top()), pos2(y_rect.right(), lbl_rect.top()), sep_stroke, 2.5, 2.5);
+                                if row_idx + 1 == vis_r.len() && !show_d {
+                                    draw_dashed_line(yp, pos2(lbl_rect.left(), lbl_rect.bottom()), pos2(y_rect.right(), lbl_rect.bottom()), sep_stroke, 2.5, 2.5);
+                                }
                                 for &tv in &y_ticks {
                                     let frac = ((tv - ylo) / (yhi - ylo).max(1e-9)) as f32;
                                     if !(-0.01..=1.01).contains(&frac) { continue; }
                                     let py = y_rect.bottom() - 4.0 - frac * (y_rect.height() - 8.0);
                                     yp.line_segment(
                                         [pos2(y_rect.right() - 4.0, py), pos2(y_rect.right(), py)],
-                                        Stroke::new(0.8_f32, Color32::from_gray(90)),
+                                        Stroke::new(0.9_f32, Color32::from_gray(70)),
                                     );
                                     yp.text(
                                         pos2(y_rect.right() - 6.0, py),
                                         egui::Align2::RIGHT_CENTER,
                                         fmt_tick(tv),
                                         tick_font.clone(),
-                                        Color32::from_gray(45),
+                                        Color32::from_gray(25),
                                     );
                                 }
 
                                 let cur_y = self.responses[ri].current_y;
 
-                                // Plot columns (zero gap between cells)
+                                // Factor plot columns (zero gap between cells)
                                 for &fi in &vis_f {
                                     let factor = &mut self.factors[fi];
                                     let curve = self.curves.get(ri).and_then(|row| row.get(fi));
@@ -1052,84 +1124,319 @@ impl FitProfilersState {
                                         }
                                     }
                                 }
+
+                                // Rightmost column: Desirability curve d(y) vs y (Image #40)
+                                if show_d {
+                                    let resp = &self.responses[ri];
+                                    let (d_rect, _) = ui.allocate_exact_size(vec2(desir_w, cell_h), egui::Sense::hover());
+                                    let dp = ui.painter().with_clip_rect(ui.clip_rect().intersect(d_rect));
+                                    dp.rect_filled(d_rect, 0.0, Color32::WHITE);
+                                    let to_dpt = |d_val: f64, y_val: f64| -> Pos2 {
+                                        let px = d_rect.left() + 6.0 + (d_val.clamp(0.0, 1.0) as f32) * (d_rect.width() - 12.0);
+                                        let py = d_rect.bottom() - 4.0 - (((y_val - ylo) / (yhi - ylo).max(1e-9)) as f32) * (d_rect.height() - 8.0);
+                                        pos2(px, py)
+                                    };
+                                    // Dashed horizontal line at current predicted Y
+                                    let hy = to_dpt(0.0, cur_y).y;
+                                    if hy >= d_rect.top() && hy <= d_rect.bottom() {
+                                        draw_dashed_line(
+                                            &dp,
+                                            pos2(d_rect.left(), hy),
+                                            pos2(d_rect.right(), hy),
+                                            Stroke::new(0.8_f32, Color32::from_gray(140)),
+                                            2.5,
+                                            2.5,
+                                        );
+                                    }
+                                    // Smooth desirability curve (d(y), y)
+                                    let samples = 48usize;
+                                    let pts: Vec<Pos2> = (0..=samples)
+                                        .map(|k| {
+                                            let yv = ylo + (yhi - ylo) * (k as f64 / samples as f64);
+                                            to_dpt(eval_desirability(resp, yv), yv)
+                                        })
+                                        .collect();
+                                    dp.add(egui::Shape::line(pts, Stroke::new(1.2_f32, Color32::from_gray(35))));
+                                    // Control-point hollow square handles
+                                    if let Some(cpts) = desirability_control_points(resp) {
+                                        for (dv, yv) in cpts {
+                                            let pt = to_dpt(dv, yv);
+                                            if pt.y >= d_rect.top() - 2.0 && pt.y <= d_rect.bottom() + 2.0 {
+                                                let sq = Rect::from_center_size(pt, vec2(4.5, 4.5));
+                                                dp.rect_filled(sq, 0.0, Color32::WHITE);
+                                                dp.rect_stroke(sq, 0.0, Stroke::new(0.9_f32, Color32::from_gray(45)), egui::StrokeKind::Inside);
+                                            }
+                                        }
+                                    }
+                                    dp.rect_stroke(d_rect, 0.0, Stroke::new(0.8_f32, Color32::from_gray(70)), egui::StrokeKind::Inside);
+                                }
                             });
                         }
 
-                        // Footer row: exact (lbl_w + yaxis_w) spacer so every X-axis sits directly beneath its plot column
+                        // Bottom Desirability row (Image #40): overall desirability D(x_fi) vs each factor
+                        if show_d {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+
+                                let d_lbl_rect = ui
+                                    .allocate_ui_with_layout(
+                                        vec2(lbl_w, desir_row_h),
+                                        egui::Layout::centered_and_justified(egui::Direction::TopDown),
+                                        |ui| {
+                                            ui.vertical_centered(|ui| {
+                                                ui.label(
+                                                    egui::RichText::new(t("Desirability", "意愿"))
+                                                        .font(title_font.clone())
+                                                        .color(Color32::from_gray(20)),
+                                                );
+                                                ui.add_space(2.0);
+                                                ui.colored_label(
+                                                    Color32::from_rgb(196, 38, 52),
+                                                    egui::RichText::new(format!("{:.6}", self.overall_desirability)).size(11.0),
+                                                );
+                                            });
+                                        },
+                                    )
+                                    .response
+                                    .rect;
+
+                                let (dy_rect, _) = ui.allocate_exact_size(vec2(yaxis_w, desir_row_h), egui::Sense::hover());
+                                let dyp = ui.painter();
+                                draw_dashed_line(dyp, pos2(d_lbl_rect.left(), d_lbl_rect.top()), pos2(dy_rect.right(), d_lbl_rect.top()), sep_stroke, 2.5, 2.5);
+                                draw_dashed_line(dyp, pos2(d_lbl_rect.left(), d_lbl_rect.bottom()), pos2(dy_rect.right(), d_lbl_rect.bottom()), sep_stroke, 2.5, 2.5);
+                                for tv in [0.0_f64, 0.5, 1.0] {
+                                    let py = dy_rect.bottom() - 4.0 - (tv as f32) * (dy_rect.height() - 8.0);
+                                    dyp.line_segment(
+                                        [pos2(dy_rect.right() - 4.0, py), pos2(dy_rect.right(), py)],
+                                        Stroke::new(0.9_f32, Color32::from_gray(70)),
+                                    );
+                                    dyp.text(
+                                        pos2(dy_rect.right() - 6.0, py),
+                                        egui::Align2::RIGHT_CENTER,
+                                        fmt_tick(tv),
+                                        tick_font.clone(),
+                                        Color32::from_gray(25),
+                                    );
+                                }
+
+                                // Overall desirability curve per factor
+                                for &fi in &vis_f {
+                                    let factor = &mut self.factors[fi];
+                                    let (rect, resp_cell) =
+                                        ui.allocate_exact_size(vec2(cell_w, desir_row_h), egui::Sense::click_and_drag());
+                                    let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+                                    p.rect_filled(rect, 0.0, Color32::WHITE);
+                                    let xlo = factor.view_low;
+                                    let xhi = factor.view_high.max(xlo + 1e-9);
+                                    let n_pts = vis_r
+                                        .iter()
+                                        .filter_map(|&ri| self.curves.get(ri).and_then(|r| r.get(fi)))
+                                        .map(|cv| cv.ys.len())
+                                        .min()
+                                        .unwrap_or(0);
+                                    let to_pt = |t: f64, d_val: f64| -> Pos2 {
+                                        let px = rect.left() + 4.0 + (t as f32) * (rect.width() - 8.0);
+                                        let py = rect.bottom() - 4.0 - (d_val.clamp(0.0, 1.0) as f32) * (rect.height() - 8.0);
+                                        pos2(px, py)
+                                    };
+                                    if n_pts >= 2 {
+                                        let ref_cv = self.curves.get(vis_r[0]).and_then(|r| r.get(fi));
+                                        let ts: Vec<f64> = if let Some(cv) = ref_cv {
+                                            if factor.continuous && cv.xs.len() == n_pts {
+                                                cv.xs.iter().map(|&xv| (xv - xlo) / (xhi - xlo)).collect()
+                                            } else {
+                                                (0..n_pts).map(|k| k as f64 / (n_pts - 1) as f64).collect()
+                                            }
+                                        } else {
+                                            (0..n_pts).map(|k| k as f64 / (n_pts - 1) as f64).collect()
+                                        };
+                                        let mut pts = Vec::with_capacity(n_pts);
+                                        for k in 0..n_pts {
+                                            let mut w_sum = 0.0_f64;
+                                            let mut log_sum = 0.0_f64;
+                                            for (ri, r) in self.responses.iter().enumerate() {
+                                                if r.goal == "none" || r.importance <= 0.0 { continue; }
+                                                if let Some(cv) = self.curves.get(ri).and_then(|row| row.get(fi)) {
+                                                    if let Some(&yv) = cv.ys.get(k) {
+                                                        let dv = eval_desirability(r, yv);
+                                                        if dv.is_finite() {
+                                                            log_sum += r.importance * dv.max(1e-300).ln();
+                                                            w_sum += r.importance;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            let od = if w_sum > 0.0 { (log_sum / w_sum).exp() } else { 0.0 };
+                                            pts.push(to_pt(ts[k], od));
+                                        }
+                                        p.add(egui::Shape::line(pts, Stroke::new(1.3_f32, Color32::from_rgb(20, 22, 28))));
+                                    }
+                                    let cur_t = if factor.continuous {
+                                        (factor.current - xlo) / (xhi - xlo)
+                                    } else if !factor.levels.is_empty() {
+                                        let idx = factor.levels.iter().position(|l| l == &factor.current_level).unwrap_or(0);
+                                        if factor.levels.len() <= 1 { 0.5 } else { idx as f64 / (factor.levels.len() - 1) as f64 }
+                                    } else {
+                                        0.5
+                                    };
+                                    let dash_stroke = Stroke::new(1.0_f32, Color32::from_rgb(205, 42, 52));
+                                    if (-0.02..=1.02).contains(&cur_t) {
+                                        let vx = rect.left() + 4.0 + (cur_t as f32) * (rect.width() - 8.0);
+                                        draw_dashed_line(&p, pos2(vx, rect.top()), pos2(vx, rect.bottom()), dash_stroke, 3.0, 2.5);
+                                    }
+                                    let hy = to_pt(cur_t, self.overall_desirability).y;
+                                    draw_dashed_line(&p, pos2(rect.left(), hy), pos2(rect.right(), hy), dash_stroke, 3.0, 2.5);
+                                    p.rect_stroke(rect, 0.0, Stroke::new(0.8_f32, Color32::from_gray(70)), egui::StrokeKind::Inside);
+
+                                    let live_drag = resp_cell.dragged() && !self.pending && !busy;
+                                    if (resp_cell.clicked() || live_drag || resp_cell.drag_stopped()) && !busy {
+                                        if let Some(pointer) = resp_cell.interact_pointer_pos() {
+                                            let t = ((pointer.x - rect.left() - 4.0) / (rect.width() - 8.0)).clamp(0.0, 1.0) as f64;
+                                            if factor.continuous {
+                                                let new_val = xlo + t * (xhi - xlo);
+                                                if (new_val - factor.current).abs() > 1e-12 || resp_cell.drag_stopped() {
+                                                    factor.current = new_val;
+                                                    changed = true;
+                                                }
+                                            } else if !factor.levels.is_empty() {
+                                                let idx = ((t * (factor.levels.len() - 1) as f64).round() as usize)
+                                                    .min(factor.levels.len() - 1);
+                                                if factor.current_level != factor.levels[idx] {
+                                                    factor.current_level = factor.levels[idx].clone();
+                                                    changed = true;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Bottom-right blank corner under the Desirability curve column
+                                let (corner_rect, _) = ui.allocate_exact_size(vec2(desir_w, desir_row_h), egui::Sense::hover());
+                                ui.painter().rect_stroke(corner_rect, 0.0, Stroke::new(0.6_f32, Color32::from_gray(205)), egui::StrokeKind::Inside);
+                            });
+                        }
+
+                        // Footer row: exact (lbl_w + yaxis_w) spacer + vertical dashed dividers framing each factor
                         ui.horizontal_top(|ui| {
                             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                             ui.add_space(lbl_w + yaxis_w);
-                            for &fi in &vis_f {
+                            for (col_idx, &fi) in vis_f.iter().enumerate() {
                                 let f = &mut self.factors[fi];
-                                ui.allocate_ui_with_layout(
-                                    vec2(cell_w, 66.0),
-                                    egui::Layout::top_down(egui::Align::Center),
-                                    |ui| {
-                                        ui.spacing_mut().item_spacing.y = 2.0;
-                                        if f.continuous {
-                                            let (x_rect, _) = ui.allocate_exact_size(vec2(cell_w, 22.0), egui::Sense::hover());
-                                            let mut xr = (f.view_low, f.view_high);
-                                            if interact_x_axis(ui, x_rect, ui.id().with(("prof_xaxis", fi)), &mut xr, (f.low, f.high)) {
-                                                f.view_low = xr.0;
-                                                f.view_high = xr.1;
-                                                changed = true;
-                                            }
-                                            let x_ticks = nice_ticks(f.view_low, f.view_high, 5);
-                                            let xp = ui.painter();
-                                            let xspan = (f.view_high - f.view_low).max(1e-9);
-                                            for &tv in &x_ticks {
-                                                let frac = ((tv - f.view_low) / xspan) as f32;
-                                                if !(-0.01..=1.01).contains(&frac) { continue; }
-                                                let px = x_rect.left() + 4.0 + frac * (x_rect.width() - 8.0);
-                                                xp.line_segment(
-                                                    [pos2(px, x_rect.top()), pos2(px, x_rect.top() + 4.0)],
-                                                    Stroke::new(0.8_f32, Color32::from_gray(90)),
-                                                );
-                                                let align = if frac < 0.08 {
-                                                    egui::Align2::LEFT_TOP
-                                                } else if frac > 0.92 {
-                                                    egui::Align2::RIGHT_TOP
-                                                } else {
-                                                    egui::Align2::CENTER_TOP
-                                                };
-                                                xp.text(
-                                                    pos2(px, x_rect.top() + 5.0),
-                                                    align,
-                                                    fmt_tick(tv),
-                                                    tick_font.clone(),
-                                                    Color32::from_gray(45),
-                                                );
-                                            }
-                                            ui.scope(|ui| {
-                                                ui.visuals_mut().override_text_color = Some(Color32::from_rgb(196, 38, 52));
-                                                let r = ui.add(
-                                                    egui::DragValue::new(&mut f.current)
-                                                        .range(f.view_low.min(f.low)..=f.view_high.max(f.high))
-                                                        .speed((f.view_high - f.view_low).abs().max(1e-3) / 200.0)
-                                                        .max_decimals(4),
-                                                );
-                                                if r.changed() {
+                                let col_rect = ui
+                                    .allocate_ui_with_layout(
+                                        vec2(cell_w, 68.0),
+                                        egui::Layout::top_down(egui::Align::Center),
+                                        |ui| {
+                                            ui.spacing_mut().item_spacing.y = 2.0;
+                                            if f.continuous {
+                                                let (x_rect, _) = ui.allocate_exact_size(vec2(cell_w, 22.0), egui::Sense::hover());
+                                                let mut xr = (f.view_low, f.view_high);
+                                                if interact_x_axis(ui, x_rect, ui.id().with(("prof_xaxis", fi)), &mut xr, (f.low, f.high)) {
+                                                    f.view_low = xr.0;
+                                                    f.view_high = xr.1;
                                                     changed = true;
                                                 }
-                                            });
-                                            ui.add(egui::Label::new(egui::RichText::new(&f.name).strong().size(11.5)).wrap());
-                                        } else {
-                                            ui.add_space(4.0);
-                                            egui::ComboBox::from_id_salt(("prof_lvl", fi))
-                                                .width(136.0)
-                                                .selected_text(&f.current_level)
-                                                .show_ui(ui, |ui| {
-                                                    for lv in &f.levels {
-                                                        if ui.selectable_label(&f.current_level == lv, lv).clicked() {
-                                                            f.current_level = lv.clone();
-                                                            changed = true;
-                                                        }
+                                                let x_ticks = nice_ticks(f.view_low, f.view_high, 5);
+                                                let xp = ui.painter();
+                                                let xspan = (f.view_high - f.view_low).max(1e-9);
+                                                for &tv in &x_ticks {
+                                                    let frac = ((tv - f.view_low) / xspan) as f32;
+                                                    if !(-0.01..=1.01).contains(&frac) { continue; }
+                                                    let px = x_rect.left() + 4.0 + frac * (x_rect.width() - 8.0);
+                                                    xp.line_segment(
+                                                        [pos2(px, x_rect.top()), pos2(px, x_rect.top() + 4.0)],
+                                                        Stroke::new(0.9_f32, Color32::from_gray(70)),
+                                                    );
+                                                    let align = if frac < 0.08 {
+                                                        egui::Align2::LEFT_TOP
+                                                    } else if frac > 0.92 {
+                                                        egui::Align2::RIGHT_TOP
+                                                    } else {
+                                                        egui::Align2::CENTER_TOP
+                                                    };
+                                                    xp.text(
+                                                        pos2(px, x_rect.top() + 5.0),
+                                                        align,
+                                                        fmt_tick(tv),
+                                                        tick_font.clone(),
+                                                        Color32::from_gray(25),
+                                                    );
+                                                }
+                                                ui.scope(|ui| {
+                                                    ui.visuals_mut().override_text_color = Some(Color32::from_rgb(196, 38, 52));
+                                                    let r = ui.add(
+                                                        egui::DragValue::new(&mut f.current)
+                                                            .range(f.view_low.min(f.low)..=f.view_high.max(f.high))
+                                                            .speed((f.view_high - f.view_low).abs().max(1e-3) / 200.0)
+                                                            .max_decimals(4),
+                                                    );
+                                                    if r.changed() {
+                                                        changed = true;
                                                     }
                                                 });
-                                            ui.add(egui::Label::new(egui::RichText::new(&f.name).strong().size(11.5)).wrap());
-                                        }
-                                    },
-                                );
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(&f.name).font(title_font.clone()).color(Color32::from_gray(20)),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                            } else {
+                                                ui.add_space(4.0);
+                                                egui::ComboBox::from_id_salt(("prof_lvl", fi))
+                                                    .width(136.0)
+                                                    .selected_text(&f.current_level)
+                                                    .show_ui(ui, |ui| {
+                                                        for lv in &f.levels {
+                                                            if ui.selectable_label(&f.current_level == lv, lv).clicked() {
+                                                                f.current_level = lv.clone();
+                                                                changed = true;
+                                                            }
+                                                        }
+                                                    });
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        egui::RichText::new(&f.name).font(title_font.clone()).color(Color32::from_gray(20)),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                            }
+                                        },
+                                    )
+                                    .response
+                                    .rect;
+                                // Extended vertical dashed dividers framing each factor column (Image #38)
+                                let fp = ui.painter();
+                                draw_dashed_line(fp, pos2(col_rect.left(), col_rect.top()), pos2(col_rect.left(), col_rect.bottom()), sep_stroke, 2.5, 2.5);
+                                if col_idx + 1 == vis_f.len() && !show_d {
+                                    draw_dashed_line(fp, pos2(col_rect.right(), col_rect.top()), pos2(col_rect.right(), col_rect.bottom()), sep_stroke, 2.5, 2.5);
+                                }
+                            }
+                            if show_d {
+                                let (dx_rect, _) = ui.allocate_exact_size(vec2(desir_w, 68.0), egui::Sense::hover());
+                                let dxp = ui.painter();
+                                draw_dashed_line(dxp, pos2(dx_rect.left(), dx_rect.top()), pos2(dx_rect.left(), dx_rect.bottom()), sep_stroke, 2.5, 2.5);
+                                draw_dashed_line(dxp, pos2(dx_rect.right(), dx_rect.top()), pos2(dx_rect.right(), dx_rect.bottom()), sep_stroke, 2.5, 2.5);
+                                for tv in [0.0_f64, 0.5, 1.0] {
+                                    let px = dx_rect.left() + 6.0 + (tv as f32) * (dx_rect.width() - 12.0);
+                                    dxp.line_segment(
+                                        [pos2(px, dx_rect.top()), pos2(px, dx_rect.top() + 4.0)],
+                                        Stroke::new(0.9_f32, Color32::from_gray(70)),
+                                    );
+                                    let align = if tv <= 0.01 {
+                                        egui::Align2::LEFT_TOP
+                                    } else if tv >= 0.99 {
+                                        egui::Align2::RIGHT_TOP
+                                    } else {
+                                        egui::Align2::CENTER_TOP
+                                    };
+                                    dxp.text(
+                                        pos2(px, dx_rect.top() + 5.0),
+                                        align,
+                                        fmt_tick(tv),
+                                        tick_font.clone(),
+                                        Color32::from_gray(25),
+                                    );
+                                }
                             }
                         });
                     });
@@ -1690,9 +1997,9 @@ impl FitProfilersState {
                             );
                         }
 
-                        // Nice round multi-tick axis labels & tight axis titles
-                        let font = egui::FontId::proportional(10.0);
-                        let title_font = egui::FontId::proportional(11.0);
+                        // Bold round multi-tick axis labels & tight bold axis titles
+                        let font = bold_font(ui, 10.0);
+                        let title_font = bold_font(ui, 11.5);
                         for &xv in &nice_ticks(x0, x1, 5) {
                             let frac = ((xv - x0) / (x1 - x0).max(1e-9)) as f32;
                             if !(-0.01..=1.01).contains(&frac) { continue; }

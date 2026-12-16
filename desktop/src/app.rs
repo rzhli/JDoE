@@ -361,24 +361,74 @@ pub fn configure(ctx: &egui::Context) {
         .text_styles
         .insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
     ctx.set_style(style);
-    // Optional system font keeps Chinese paths, names, and data legible without copying JMP assets.
-    let candidates = [
+    // Load optional system CJK and bold fonts for crisp Chinese text and bold profiler axes.
+    let mut fonts = egui::FontDefinitions::default();
+    let cjk_candidates = [
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "C:/Windows/Fonts/msyh.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
     ];
-    for path in candidates {
+    let mut has_cjk = false;
+    for path in cjk_candidates {
         if let Ok(bytes) = std::fs::read(path) {
-            let mut fonts = egui::FontDefinitions::default();
             fonts
                 .font_data
                 .insert("cjk".into(), egui::FontData::from_owned(bytes).into());
             for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
                 fonts.families.entry(family).or_default().push("cjk".into());
             }
-            ctx.set_fonts(fonts);
+            has_cjk = true;
             break;
         }
     }
+    let bold_latin_candidates = [
+        "/usr/share/fonts/noto/NotoSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+        "C:/Windows/Fonts/segoeuib.ttf",
+        "C:/Windows/Fonts/arialbd.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    ];
+    let bold_cjk_candidates = [
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "C:/Windows/Fonts/msyhbd.ttc",
+    ];
+    let mut bold_chain: Vec<String> = Vec::new();
+    for path in bold_latin_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert("bold_latin".into(), egui::FontData::from_owned(bytes).into());
+            bold_chain.push("bold_latin".into());
+            break;
+        }
+    }
+    for path in bold_cjk_candidates {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert("bold_cjk".into(), egui::FontData::from_owned(bytes).into());
+            bold_chain.push("bold_cjk".into());
+            break;
+        }
+    }
+    if has_cjk && !bold_chain.iter().any(|n| n == "bold_cjk") {
+        bold_chain.push("cjk".into());
+    }
+    if let Some(prop) = fonts.families.get(&egui::FontFamily::Proportional).cloned() {
+        for name in prop {
+            if !bold_chain.contains(&name) {
+                bold_chain.push(name);
+            }
+        }
+    }
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("bold".into()), bold_chain);
+    ctx.set_fonts(fonts);
 }
 
 impl Workbench {

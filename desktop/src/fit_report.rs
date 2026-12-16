@@ -65,6 +65,82 @@ pub fn label(value: &str) -> String {
     } else { translated.to_owned() }
 }
 
+/// Estimate the natural flat width needed for a Whole Model subtree so wide tables
+/// (Parameter Estimates, Effect Tests, Effect Summary) display without clipping.
+fn estimate_whole_width(nodes: &[ReportNode]) -> f32 {
+    let mut need = 520.0_f32;
+    for node in nodes {
+        if node.kind != "table" || node.meta["presentation"] == "effect_summary" {
+            continue;
+        }
+        let ncols = node.columns.len().max(node.rows.first().map_or(0, Vec::len));
+        if ncols == 0 {
+            continue;
+        }
+        let mut col_chars = vec![0usize; ncols];
+        for (ci, h) in node.columns.iter().enumerate() {
+            col_chars[ci] = col_chars[ci].max(label(h).chars().count());
+        }
+        for row in &node.rows {
+            for (ci, cell) in row.iter().enumerate().take(ncols) {
+                col_chars[ci] = col_chars[ci].max(cell.chars().count());
+            }
+        }
+        let row_w: f32 = col_chars
+            .iter()
+            .map(|&c| (c as f32 * 6.9).max(34.0))
+            .sum::<f32>()
+            + (ncols.saturating_sub(1) as f32) * 12.0
+            + 36.0;
+        need = need.max(row_w);
+    }
+    need.min(920.0)
+}
+
+/// Paint crisp JMP-style vector modeling-type icons (blue triangle, 3 red bars, 3 green bars).
+fn paint_modeling_icon(ui: &mut Ui, modeling: &str) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::hover());
+    let p = ui.painter();
+    match modeling {
+        "Continuous" => {
+            let fill = Color32::from_rgb(56, 154, 236);
+            p.add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(rect.left() + 1.0, rect.bottom() - 1.5),
+                    egui::pos2(rect.right() - 1.0, rect.bottom() - 1.5),
+                    egui::pos2(rect.right() - 1.0, rect.top() + 1.5),
+                ],
+                fill,
+                egui::Stroke::NONE,
+            ));
+        }
+        "Ordinal" => {
+            let fill = Color32::from_rgb(48, 166, 84);
+            let heights = [4.0_f32, 7.0, 10.5];
+            for (k, h) in heights.into_iter().enumerate() {
+                let x = rect.left() + 1.0 + k as f32 * 4.0;
+                let bar = egui::Rect::from_min_max(
+                    egui::pos2(x, rect.bottom() - 1.5 - h),
+                    egui::pos2(x + 2.8, rect.bottom() - 1.5),
+                );
+                p.rect_filled(bar, 0.0, fill);
+            }
+        }
+        _ => {
+            let fill = Color32::from_rgb(212, 52, 62);
+            let heights = [6.5_f32, 10.5, 4.5];
+            for (k, h) in heights.into_iter().enumerate() {
+                let x = rect.left() + 1.0 + k as f32 * 4.0;
+                let bar = egui::Rect::from_min_max(
+                    egui::pos2(x, rect.bottom() - 1.5 - h),
+                    egui::pos2(x + 2.8, rect.bottom() - 1.5),
+                );
+                p.rect_filled(bar, 0.0, fill);
+            }
+        }
+    }
+}
+
 pub fn show(ui: &mut Ui, nodes: &[ReportNode], columns: &[Column], paths: &[String],
     textures: &mut HashMap<String, Result<egui::TextureHandle, String>>, busy: bool) -> Option<Action> {
     let mut action = None;
@@ -154,7 +230,7 @@ fn render(ui: &mut Ui, nodes: &[ReportNode], columns: &[Column], paths: &[String
                             while child < next {
                                 let tail = subtree_end(nodes, child, next);
                                 let whole = nodes[child].meta["layout"] == "whole_model";
-                                let col_w = if whole { 520.0 } else { 325.0 };
+                                let col_w = if whole { estimate_whole_width(&nodes[child..tail]) } else { 325.0 };
                                 ui.vertical(|ui| {
                                     ui.set_width(col_w);
                                     ui.set_max_width(col_w);
@@ -298,237 +374,351 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
             }
         };
 
-        ui.add_space(4.0);
-        ui.strong(if is_add { t("Add Effects", "添加效应") } else { t("Edit Model", "编辑模型") });
-        egui::Frame::group(ui.style())
-            .fill(Color32::from_gray(244))
-            .inner_margin(6)
-            .show(ui, |ui| {
-                egui::ScrollArea::horizontal()
-                    .id_salt(("inline_edit_hscroll", node.id))
-                    .auto_shrink([false, true])
+        let render_select_columns = |ui: &mut Ui,
+                                     col_filter: &mut String,
+                                     sel_cols: &mut Vec<String>,
+                                     node_id: usize| {
+            ui.vertical(|ui| {
+                ui.set_width(172.0);
+                ui.label(t("Select Columns", "选择列"));
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 3.0;
+                    ui.colored_label(Color32::from_rgb(190, 40, 40), "▾");
+                    ui.label(format!("{}{}", columns.len(), t(" Columns", "列")));
+                });
+                ui.horizontal(|ui| {
+                    let fr = ui.add(
+                        egui::TextEdit::singleline(col_filter)
+                            .hint_text(RichText::new(t("Enter column name", "输入列名")).italics())
+                            .frame(false)
+                            .desired_width(146.0),
+                    );
+                    crate::text_menu::attach(&fr, col_filter, true);
+                    ui.weak("🔍");
+                });
+                egui::Frame::NONE
+                    .fill(Color32::WHITE)
+                    .stroke(egui::Stroke::new(0.8, Color32::from_gray(205)))
+                    .inner_margin(egui::Margin::symmetric(3, 3))
                     .show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            // Left pane: Select Columns
-                            ui.vertical(|ui| {
-                                ui.set_width(146.0);
-                                ui.label(t("Select Columns", "选择列"));
-                                egui::Frame::group(ui.style())
-                                    .fill(Color32::WHITE)
-                                    .inner_margin(4)
-                                    .show(ui, |ui| {
-                                        ui.small(format!("{} {}", columns.len(), t("Columns", "列")));
-                                        let fr = ui.add(
-                                            egui::TextEdit::singleline(&mut col_filter)
-                                                .hint_text(t("Enter column name", "输入列名"))
-                                                .desired_width(132.0),
-                                        );
-                                        crate::text_menu::attach(&fr, &mut col_filter, true);
-                                        egui::ScrollArea::vertical()
-                                            .id_salt(("em_cols_scroll", node.id))
-                                            .max_height(145.0)
-                                            .min_scrolled_height(145.0)
-                                            .auto_shrink([false, false])
-                                            .show(ui, |ui| {
-                                                let needle = col_filter.to_lowercase();
-                                                for col in columns {
-                                                    if !needle.is_empty() && !col.name.to_lowercase().contains(&needle) {
-                                                        continue;
-                                                    }
-                                                    let is_sel = sel_cols.contains(&col.name);
-                                                    let badge = match col.modeling.as_str() {
-                                                        "Continuous" => RichText::new("◢ ").color(Color32::from_rgb(35, 115, 195)),
-                                                        "Ordinal" => RichText::new("▁▃▆ ").color(Color32::from_rgb(46, 148, 72)),
-                                                        _ => RichText::new("▮▮ ").color(Color32::from_rgb(196, 52, 52)),
-                                                    };
-                                                    ui.horizontal(|ui| {
-                                                        ui.spacing_mut().item_spacing.x = 2.0;
-                                                        ui.label(badge);
-                                                        if ui.selectable_label(is_sel, &col.name).clicked() {
-                                                            if ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift) {
-                                                                if let Some(p) = sel_cols.iter().position(|c| c == &col.name) {
-                                                                    sel_cols.remove(p);
-                                                                } else {
-                                                                    sel_cols.push(col.name.clone());
-                                                                }
-                                                            } else {
-                                                                sel_cols = vec![col.name.clone()];
-                                                            }
-                                                        }
-                                                    });
+                        egui::ScrollArea::vertical()
+                            .id_salt(("em_cols_scroll", node_id))
+                            .max_height(198.0)
+                            .min_scrolled_height(198.0)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                let needle = col_filter.to_lowercase();
+                                for col in columns {
+                                    if !needle.is_empty() && !col.name.to_lowercase().contains(&needle) {
+                                        continue;
+                                    }
+                                    let is_sel = sel_cols.contains(&col.name);
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        paint_modeling_icon(ui, col.modeling.as_str());
+                                        let r = ui
+                                            .add(
+                                                egui::Button::selectable(
+                                                    is_sel,
+                                                    RichText::new(&col.name),
+                                                )
+                                                .truncate(),
+                                            )
+                                            .on_hover_text(&col.name);
+                                        if r.clicked() {
+                                            if ui.input(|i| i.modifiers.ctrl || i.modifiers.command || i.modifiers.shift) {
+                                                if let Some(p) = sel_cols.iter().position(|c| c == &col.name) {
+                                                    sel_cols.remove(p);
+                                                } else {
+                                                    sel_cols.push(col.name.clone());
                                                 }
-                                            });
-                                    });
-                            });
-
-                            ui.add_space(4.0);
-
-                            // Middle pane: Effects buttons + Effects list
-                            ui.vertical(|ui| {
-                                ui.label(t("Effects", "效应"));
-                                egui::Frame::group(ui.style())
-                                    .fill(Color32::from_gray(248))
-                                    .inner_margin(5)
-                                    .show(ui, |ui| {
-                                        ui.horizontal_top(|ui| {
-                                            ui.vertical(|ui| {
-                                                ui.set_width(66.0);
-                                                if ui
-                                                    .add_enabled(!sel_cols.is_empty(), egui::Button::new(t("Add", "添加")).min_size(egui::vec2(62.0, 22.0)))
-                                                    .clicked()
-                                                {
-                                                    for c in &sel_cols {
-                                                        push_unique(&mut draft, vec![c.clone()]);
-                                                    }
-                                                }
-                                                let can_cross = sel_cols.len() >= 2 || (!sel_cols.is_empty() && !sel_effs.is_empty());
-                                                if ui
-                                                    .add_enabled(can_cross, egui::Button::new(t("Cross", "交叉")).min_size(egui::vec2(62.0, 22.0)))
-                                                    .clicked()
-                                                {
-                                                    if !sel_effs.is_empty() {
-                                                        let chosen: Vec<Vec<String>> = sel_effs
-                                                            .iter()
-                                                            .filter_map(|&idx| draft.get(idx).cloned())
-                                                            .collect();
-                                                        for eff in chosen {
-                                                            for c in &sel_cols {
-                                                                let mut next = eff.clone();
-                                                                next.push(c.clone());
-                                                                push_unique(&mut draft, next);
-                                                            }
-                                                        }
-                                                    } else {
-                                                        push_unique(&mut draft, sel_cols.clone());
-                                                    }
-                                                }
-                                                let can_remove = !sel_effs.is_empty() && (is_add || sel_effs.len() < draft.len());
-                                                if ui
-                                                    .add_enabled(
-                                                        can_remove,
-                                                        egui::Button::new(t("Remove", "移除")).min_size(egui::vec2(62.0, 22.0)),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    let mut keep = Vec::new();
-                                                    for (i, eff) in std::mem::take(&mut draft).into_iter().enumerate() {
-                                                        if !sel_effs.contains(&i) {
-                                                            keep.push(eff);
-                                                        }
-                                                    }
-                                                    draft = keep;
-                                                    sel_effs.clear();
-                                                }
-                                                ui.menu_button(t("Macros", "宏"), |ui| {
-                                                    let enabled = !sel_cols.is_empty();
-                                                    if ui.add_enabled(enabled, egui::Button::new(t("Factorial to Degree", "阶乘至指定阶"))).clicked() {
-                                                        let max_d = degree.min(sel_cols.len()).max(1);
-                                                        fn combos(cols: &[String], k: usize, start: usize, cur: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
-                                                            if cur.len() == k { out.push(cur.clone()); return; }
-                                                            for i in start..cols.len() {
-                                                                cur.push(cols[i].clone());
-                                                                combos(cols, k, i + 1, cur, out);
-                                                                cur.pop();
-                                                            }
-                                                        }
-                                                        let mut out = Vec::new();
-                                                        for k in 1..=max_d {
-                                                            let mut cur = Vec::new();
-                                                            combos(&sel_cols, k, 0, &mut cur, &mut out);
-                                                        }
-                                                        for t_item in out { push_unique(&mut draft, t_item); }
-                                                        ui.close();
-                                                    }
-                                                    if ui.add_enabled(enabled, egui::Button::new(t("Response Surface", "响应曲面"))).clicked() {
-                                                        for c in &sel_cols { push_unique(&mut draft, vec![c.clone()]); }
-                                                        for i in 0..sel_cols.len() {
-                                                            for j in (i + 1)..sel_cols.len() {
-                                                                push_unique(&mut draft, vec![sel_cols[i].clone(), sel_cols[j].clone()]);
-                                                            }
-                                                            let is_cont = columns.iter().any(|col| col.name == sel_cols[i] && col.modeling == "Continuous");
-                                                            if is_cont {
-                                                                push_unique(&mut draft, vec![sel_cols[i].clone(), sel_cols[i].clone()]);
-                                                            }
-                                                        }
-                                                        ui.close();
-                                                    }
-                                                    if ui.add_enabled(enabled, egui::Button::new(t("Polynomial to Degree", "多项式至指定阶"))).clicked() {
-                                                        for c in &sel_cols {
-                                                            let is_cont = columns.iter().any(|col| col.name == *c && col.modeling == "Continuous");
-                                                            let max_p = if is_cont { degree.clamp(1, 5) } else { 1 };
-                                                            for p in 1..=max_p {
-                                                                push_unique(&mut draft, vec![c.clone(); p]);
-                                                            }
-                                                        }
-                                                        ui.close();
-                                                    }
-                                                });
-                                                ui.horizontal(|ui| {
-                                                    ui.small(t("Degree", "阶"));
-                                                    ui.add(egui::DragValue::new(&mut degree).range(1..=5));
-                                                });
-                                            });
-
-                                            egui::Frame::group(ui.style())
-                                                .fill(Color32::WHITE)
-                                                .inner_margin(4)
-                                                .show(ui, |ui| {
-                                                    ui.set_width(122.0);
-                                                    egui::ScrollArea::vertical()
-                                                        .id_salt(("em_effs_scroll", node.id))
-                                                        .max_height(166.0)
-                                                        .min_scrolled_height(166.0)
-                                                        .auto_shrink([false, false])
-                                                        .show(ui, |ui| {
-                                                            for (i, eff) in draft.iter().enumerate() {
-                                                                let is_sel = sel_effs.contains(&i);
-                                                                if ui.selectable_label(is_sel, eff.join("*")).clicked() {
-                                                                    if !ui.input(|inp| inp.modifiers.ctrl || inp.modifiers.command) {
-                                                                        sel_effs.clear();
-                                                                    }
-                                                                    if !sel_effs.insert(i) {
-                                                                        sel_effs.remove(&i);
-                                                                    }
-                                                                }
-                                                            }
-                                                        });
-                                                });
-                                        });
-                                    });
-                            });
-
-                            ui.add_space(4.0);
-
-                            // Far-right pane: Commit / Close
-                            ui.vertical(|ui| {
-                                ui.add_space(18.0);
-                                if ui
-                                    .add_enabled(!busy && !draft.is_empty(), egui::Button::new(t("Commit", "提交")).min_size(egui::vec2(58.0, 24.0)))
-                                    .clicked()
-                                {
-                                    let final_effects = if is_add {
-                                        let mut merged = current_terms.clone();
-                                        for eff in &draft {
-                                            push_unique(&mut merged, eff.clone());
+                                            } else {
+                                                *sel_cols = vec![col.name.clone()];
+                                            }
                                         }
-                                        merged
-                                    } else {
-                                        draft.clone()
-                                    };
-                                    *action = Some(Action {
-                                        response: response.into(),
-                                        edit_effects: Some(final_effects),
-                                        ..Default::default()
                                     });
-                                    ui.ctx().data_mut(|d| d.insert_temp(id.with("inline_mode"), 0u8));
-                                }
-                                if ui.add(egui::Button::new(t("Close", "关闭")).min_size(egui::vec2(58.0, 24.0))).clicked() {
-                                    ui.ctx().data_mut(|d| d.insert_temp(id.with("inline_mode"), 0u8));
                                 }
                             });
-                        });
                     });
             });
+        };
+
+        ui.add_space(6.0);
+        if is_add {
+            // Clicking "Add" shows ONLY the Select Columns picker + Commit / Close (no Effects panel)
+            ui.label(t("Add Columns", "添加列"));
+            ui.add_space(2.0);
+            ui.horizontal_top(|ui| {
+                render_select_columns(ui, &mut col_filter, &mut sel_cols, node.id);
+                ui.add_space(10.0);
+                ui.vertical(|ui| {
+                    ui.add_space(24.0);
+                    if ui
+                        .add_enabled(
+                            !busy && !sel_cols.is_empty(),
+                            egui::Button::new(t("Commit", "提交")).frame(false).min_size(egui::vec2(54.0, 22.0)),
+                        )
+                        .clicked()
+                    {
+                        let mut merged = current_terms.clone();
+                        for c in &sel_cols {
+                            push_unique(&mut merged, vec![c.clone()]);
+                        }
+                        *action = Some(Action {
+                            response: response.into(),
+                            edit_effects: Some(merged),
+                            ..Default::default()
+                        });
+                        ui.ctx().data_mut(|d| d.insert_temp(id.with("inline_mode"), 0u8));
+                    }
+                    if ui
+                        .add(egui::Button::new(t("Close", "关闭")).frame(false).min_size(egui::vec2(54.0, 22.0)))
+                        .clicked()
+                    {
+                        ui.ctx().data_mut(|d| d.insert_temp(id.with("inline_mode"), 0u8));
+                    }
+                });
+            });
+        } else {
+            // Clicking "Edit" shows the flat 3-column Edit Model panel matching JMP reference
+            ui.label(t("Edit Model", "编辑模型"));
+            ui.add_space(2.0);
+            ui.horizontal_top(|ui| {
+                // Left column: Select Columns
+                render_select_columns(ui, &mut col_filter, &mut sel_cols, node.id);
+
+                ui.add_space(10.0);
+
+                // Middle column: Effects (flat button stack on left + white bordered Effects list on right)
+                ui.vertical(|ui| {
+                    ui.label(t("Effects", "效应"));
+                    ui.add_space(4.0);
+                    ui.horizontal_top(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_width(64.0);
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            if ui
+                                .add_enabled(
+                                    !sel_cols.is_empty(),
+                                    egui::Button::new(t("Add", "添加")).frame(false).min_size(egui::vec2(60.0, 20.0)),
+                                )
+                                .clicked()
+                            {
+                                for c in &sel_cols {
+                                    push_unique(&mut draft, vec![c.clone()]);
+                                }
+                            }
+                            let can_cross = sel_cols.len() >= 2 || (!sel_cols.is_empty() && !sel_effs.is_empty());
+                            if ui
+                                .add_enabled(
+                                    can_cross,
+                                    egui::Button::new(t("Cross", "交叉")).frame(false).min_size(egui::vec2(60.0, 20.0)),
+                                )
+                                .clicked()
+                            {
+                                if !sel_effs.is_empty() {
+                                    let chosen: Vec<Vec<String>> = sel_effs
+                                        .iter()
+                                        .filter_map(|&idx| draft.get(idx).cloned())
+                                        .collect();
+                                    for eff in chosen {
+                                        for c in &sel_cols {
+                                            let mut next = eff.clone();
+                                            next.push(c.clone());
+                                            push_unique(&mut draft, next);
+                                        }
+                                    }
+                                } else {
+                                    push_unique(&mut draft, sel_cols.clone());
+                                }
+                            }
+                            let can_nest = !sel_cols.is_empty() && !sel_effs.is_empty();
+                            if ui
+                                .add_enabled(
+                                    can_nest,
+                                    egui::Button::new(t("Nest", "嵌套")).frame(false).min_size(egui::vec2(60.0, 20.0)),
+                                )
+                                .clicked()
+                            {
+                                let chosen: Vec<Vec<String>> = sel_effs
+                                    .iter()
+                                    .filter_map(|&idx| draft.get(idx).cloned())
+                                    .collect();
+                                for eff in chosen {
+                                    for c in &sel_cols {
+                                        let mut next = eff.clone();
+                                        next.push(c.clone());
+                                        push_unique(&mut draft, next);
+                                    }
+                                }
+                            }
+                            ui.menu_button(t("Macros ▾", "宏 ▾"), |ui| {
+                                let enabled = !sel_cols.is_empty();
+                                fn combos(cols: &[String], k: usize, start: usize, cur: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
+                                    if cur.len() == k { out.push(cur.clone()); return; }
+                                    for i in start..cols.len() {
+                                        cur.push(cols[i].clone());
+                                        combos(cols, k, i + 1, cur, out);
+                                        cur.pop();
+                                    }
+                                }
+                                if ui.add_enabled(enabled, egui::Button::new(t("Full Factorial", "完全析因"))).clicked() {
+                                    let mut out = Vec::new();
+                                    for k in 1..=sel_cols.len().min(6) {
+                                        let mut cur = Vec::new();
+                                        combos(&sel_cols, k, 0, &mut cur, &mut out);
+                                    }
+                                    for item in out { push_unique(&mut draft, item); }
+                                    ui.close();
+                                }
+                                if ui.add_enabled(enabled, egui::Button::new(t("Factorial to Degree", "析因次数"))).clicked() {
+                                    let max_d = degree.min(sel_cols.len()).max(1);
+                                    let mut out = Vec::new();
+                                    for k in 1..=max_d {
+                                        let mut cur = Vec::new();
+                                        combos(&sel_cols, k, 0, &mut cur, &mut out);
+                                    }
+                                    for item in out { push_unique(&mut draft, item); }
+                                    ui.close();
+                                }
+                                if ui.add_enabled(enabled, egui::Button::new(t("Factorial Sorted", "析因排序"))).clicked() {
+                                    let mut out = Vec::new();
+                                    for k in 1..=sel_cols.len().min(6) {
+                                        let mut cur = Vec::new();
+                                        combos(&sel_cols, k, 0, &mut cur, &mut out);
+                                    }
+                                    out.sort_by_key(Vec::len);
+                                    for item in out { push_unique(&mut draft, item); }
+                                    ui.close();
+                                }
+                                if ui.add_enabled(enabled, egui::Button::new(t("Response Surface", "响应曲面"))).clicked() {
+                                    for c in &sel_cols { push_unique(&mut draft, vec![c.clone()]); }
+                                    for i in 0..sel_cols.len() {
+                                        for j in (i + 1)..sel_cols.len() {
+                                            push_unique(&mut draft, vec![sel_cols[i].clone(), sel_cols[j].clone()]);
+                                        }
+                                        let is_cont = columns.iter().any(|col| col.name == sel_cols[i] && col.modeling == "Continuous");
+                                        if is_cont {
+                                            push_unique(&mut draft, vec![sel_cols[i].clone(), sel_cols[i].clone()]);
+                                        }
+                                    }
+                                    ui.close();
+                                }
+                                if ui.add_enabled(enabled, egui::Button::new(t("Mixture Response Surface", "混料响应曲面"))).clicked() {
+                                    for c in &sel_cols { push_unique(&mut draft, vec![c.clone()]); }
+                                    for i in 0..sel_cols.len() {
+                                        for j in (i + 1)..sel_cols.len() {
+                                            push_unique(&mut draft, vec![sel_cols[i].clone(), sel_cols[j].clone()]);
+                                        }
+                                    }
+                                    ui.close();
+                                }
+                                if ui.add_enabled(enabled, egui::Button::new(t("Polynomial to Degree", "多项式次数"))).clicked() {
+                                    for c in &sel_cols {
+                                        let is_cont = columns.iter().any(|col| col.name == *c && col.modeling == "Continuous");
+                                        let max_p = if is_cont { degree.clamp(1, 5) } else { 1 };
+                                        for p in 1..=max_p {
+                                            push_unique(&mut draft, vec![c.clone(); p]);
+                                        }
+                                    }
+                                    ui.close();
+                                }
+                                if ui.add_enabled(enabled, egui::Button::new(t("Scheffe Cubic", "Scheffe 三次项"))).clicked() {
+                                    let mut out = Vec::new();
+                                    for k in 1..=sel_cols.len().min(3) {
+                                        let mut cur = Vec::new();
+                                        combos(&sel_cols, k, 0, &mut cur, &mut out);
+                                    }
+                                    for item in out { push_unique(&mut draft, item); }
+                                    ui.close();
+                                }
+                            });
+                            let can_remove = !sel_effs.is_empty() && sel_effs.len() < draft.len();
+                            if ui
+                                .add_enabled(
+                                    can_remove,
+                                    egui::Button::new(t("Remove", "移除")).frame(false).min_size(egui::vec2(60.0, 20.0)),
+                                )
+                                .clicked()
+                            {
+                                let mut keep = Vec::new();
+                                for (i, eff) in std::mem::take(&mut draft).into_iter().enumerate() {
+                                    if !sel_effs.contains(&i) {
+                                        keep.push(eff);
+                                    }
+                                }
+                                draft = keep;
+                                sel_effs.clear();
+                            }
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 3.0;
+                                ui.small(t("Degree", "次数"));
+                                ui.add(egui::DragValue::new(&mut degree).range(1..=5));
+                            });
+                        });
+
+                        egui::Frame::NONE
+                            .fill(Color32::WHITE)
+                            .stroke(egui::Stroke::new(0.8, Color32::from_gray(205)))
+                            .inner_margin(egui::Margin::symmetric(4, 3))
+                            .show(ui, |ui| {
+                                ui.set_width(158.0);
+                                egui::ScrollArea::vertical()
+                                    .id_salt(("em_effs_scroll", node.id))
+                                    .max_height(216.0)
+                                    .min_scrolled_height(216.0)
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        for (i, eff) in draft.iter().enumerate() {
+                                            let is_sel = sel_effs.contains(&i);
+                                            let txt = eff.join("*");
+                                            let r = ui
+                                                .add(egui::Button::selectable(is_sel, &txt).truncate())
+                                                .on_hover_text(&txt);
+                                            if r.clicked() {
+                                                if !ui.input(|inp| inp.modifiers.ctrl || inp.modifiers.command) {
+                                                    sel_effs.clear();
+                                                }
+                                                if !sel_effs.insert(i) {
+                                                    sel_effs.remove(&i);
+                                                }
+                                            }
+                                        }
+                                    });
+                            });
+                    });
+                });
+
+                ui.add_space(10.0);
+
+                // Far-right column: Commit / Close
+                ui.vertical(|ui| {
+                    ui.add_space(24.0);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    if ui
+                        .add_enabled(
+                            !busy && !draft.is_empty(),
+                            egui::Button::new(t("Commit", "提交")).frame(false).min_size(egui::vec2(54.0, 22.0)),
+                        )
+                        .clicked()
+                    {
+                        *action = Some(Action {
+                            response: response.into(),
+                            edit_effects: Some(draft.clone()),
+                            ..Default::default()
+                        });
+                        ui.ctx().data_mut(|d| d.insert_temp(id.with("inline_mode"), 0u8));
+                    }
+                    if ui
+                        .add(egui::Button::new(t("Close", "关闭")).frame(false).min_size(egui::vec2(54.0, 22.0)))
+                        .clicked()
+                    {
+                        ui.ctx().data_mut(|d| d.insert_temp(id.with("inline_mode"), 0u8));
+                    }
+                });
+            });
+        }
         ui.ctx().data_mut(|d| {
             d.insert_temp(id.with("draft_effects"), draft);
             d.insert_temp(id.with("col_filter"), col_filter);
@@ -554,22 +744,17 @@ fn table(ui: &mut Ui, node: &ReportNode) {
             }
         });
     } else {
-        egui::ScrollArea::horizontal()
-            .id_salt(("fit_table_scroll", node.id))
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                egui::Grid::new(("fit_table",node.id)).striped(true).spacing([10.0,2.0]).show(ui, |ui| {
-                    for col in &node.columns {ui.strong(label(col));} ui.end_row();
-                    for row in &node.rows {
-                        for (i,cell) in row.iter().enumerate() {
-                            let p = node.columns.get(i).is_some_and(|s|s.starts_with("Prob"));
-                            if p && cell.parse::<f64>().is_ok_and(|p|p<0.0001) {ui.colored_label(Color32::from_rgb(210,45,65),"<.0001*");}
-                            else {ui.label(if i==0 && node.columns.get(1).is_some_and(|c|c=="DF") {label(cell)} else {cell.clone()});}
-                        }
-                        ui.end_row();
-                    }
-                });
-            });
+        egui::Grid::new(("fit_table",node.id)).striped(true).spacing([10.0,2.0]).show(ui, |ui| {
+            for col in &node.columns {ui.strong(label(col));} ui.end_row();
+            for row in &node.rows {
+                for (i,cell) in row.iter().enumerate() {
+                    let p = node.columns.get(i).is_some_and(|s|s.starts_with("Prob"));
+                    if p && cell.parse::<f64>().is_ok_and(|p|p<0.0001) {ui.colored_label(Color32::from_rgb(210,45,65),"<.0001*");}
+                    else {ui.label(if i==0 && node.columns.get(1).is_some_and(|c|c=="DF") {label(cell)} else {cell.clone()});}
+                }
+                ui.end_row();
+            }
+        });
         // Lack Of Fit carries its Max RSq beside the table, as in the reference report.
         if let Some(v) = node.meta["max_rsq"].as_f64() {
             ui.horizontal(|ui| {ui.strong(label("Max RSq"));ui.label(format!("{v:.4}"));});
