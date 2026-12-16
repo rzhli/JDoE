@@ -23,15 +23,15 @@
 - **102 Analytical & Graphical Platforms**
   - **Core & Regression**: Distribution (25+ continuous/discrete families, Fit All, GoF), Fit Y by X, Fit Model (Standard Least Squares, Stepwise, MANOVA, Logistic, GLM, Parametric Survival, Proportional Hazards)
   - **Interactive Multi-Response Profilers** inside Fit Least Squares:
-    - Live **Prediction Profiler** with 95% confidence bands, draggable factor hairlines, and Remembered Settings
+    - Live **Prediction Profiler** with 95% confidence bands, draggable factor hairlines, bold axes & dashed cell dividers, rightmost **Desirability** curve column & bottom **Overall Desirability** row, Ctrl+scroll / draggable axis zoom, and Remembered Settings
     - Multi-response **Desirability Optimizer** with factor bounds, locks, and linear constraints ($\sum a_i X_i \le b$)
-    - Live 2D **Contour Profiler** with marching-squares iso-contours, shaded infeasible regions (clear white Design Space window), and inline 3D Surface Plot grid
-    - Externally Studentized Residuals (Bonferroni & individual 95% limits), Uncoded Estimates, inline Edit Model, and Save Columns (Prediction Formula, Residuals, Hats, Cook's D, Confidence Intervals)
+    - Live 2D **Contour Profiler** with marching-squares iso-contours, smooth triangle-clipped infeasible shading, clear white **Design Space** window with bounds & current `★` marker, and **independently rotatable 3D Response Surface Plots**
+    - Compact two-tier `Whole Model` layout, flat unclipped `Parameter Estimates` & `Effect Tests`, Externally Studentized Residuals, Uncoded Estimates, `FDR PValue`, inline **`Add`** & **`Edit Model`** (`Add / Cross / Nest / Macros / Degree / Transform`), Save Columns, one-click **`Save Report...`** HTML export, and a **content-addressed persistent plot cache** for instant re-opening across restarts
   - **Predictive & Specialized Modeling**: Neural Networks, Partition, Bootstrap Forest, Boosted Tree, KNN, Naive Bayes, SVM, Functional Data Explorer, Gaussian Process, **Bayesian Optimization** (lazy `Turing.jl` MAP/NUTS GP extension + built-in **Bayes Opt Simulator**), Time Series & Forecasting, Structural Equation Models, Multivariate & Clustering, Quality & Control Charts, Reliability & Survival, Consumer Research, and Life Sciences
 - **Interactive Multi-Window Data Table & Workspace**
-  - Native Apache Arrow IPC (`.jdoe`) table format with embedded schema, column properties (`Coding`, `DesignRole`, `ResponseLimits`, `Units`, `SpecLimits`, `Formula`), and row states
+  - Native Apache Arrow IPC (`.jdoe`) table format with embedded schema, column properties (`Coding`, `DesignRole`, `ResponseLimits`, `Units`, `SpecLimits`, `Formula`, `Notes`), table variables (`Design`, `Source`, `Notes`), grouped scripts, and row states
   - Full **Tables** suite including visual **JDoE Query Builder** (`SELECT` / `WHERE` / `GROUP BY` / `ORDER BY` / `LIMIT` + SQL preview), **Excel Import Wizard**, **Import Multiple Files**, SQLite / PostgreSQL / ODBC / HDF5 / Parquet connectors
-  - Direct OS clipboard copy/paste (`Ctrl+V` / `Ctrl+Shift+V` with column names), column header mini-histograms & live summary statistics, interactive plot tools, self-contained HTML publishing, and 12-page Preferences
+  - Direct OS clipboard copy/paste (`Ctrl+V` / `Ctrl+Shift+V` with column names) and right-click context menus across inputs, interactive **Header Graphs** bar-click row brushing with **automatic `Σ` summary recalculation**, interactive plot tools, self-contained HTML publishing, 12-page Preferences, and worked QbD example **[`examples/depth-filtration.jdoe`](examples/README.md)**
   - Built-in **JDoE Script** & **Julia Script** editors with live Scripting Index, Code Snippets, Bracket Balance, Block Folding, and Step-by-Step Script Debugger
 
 ---
@@ -148,8 +148,8 @@ python3 scripts/test_desktop.py
 # Julia package & desktop-bridge test suite
 julia --project=. scripts/test_all.jl
 
-# End-to-end release smoke test
-python3 scripts/run_egui.py --offline --release --smoke-test
+# End-to-end release build & startup warmup check
+python3 scripts/run_egui.py --prepare --release
 ```
 
 ### Headless Julia Usage
@@ -157,8 +157,8 @@ python3 scripts/run_egui.py --offline --release --smoke-test
 ```julia
 using JDoEData, JDoEStats, JDoEPlatforms
 
-dt = read_table("examples/demo.csv")
-rep = run_platform(:Distribution, dt, RoleSpec(y = [:Y]))
+dt = load_table("examples/depth-filtration.jdoe")
+rep = run_platform(:Distribution, dt, RoleSpec(y = [:Capacity]))
 println(render_text(rep))
 ```
 

@@ -23,15 +23,15 @@
 - **102 个统计与图形分析平台**
   - **基础统计与回归建模**：分布（25+ 连续/离散分布族、一键全部拟合、拟合优度检验）、以 X 拟合 Y、拟合模型（标准最小二乘、逐步回归、MANOVA、Logistic 回归、广义线性模型 GLM、参数生存、比例风险）
   - **最小二乘报告内嵌多响应交互式刻画器**：
-    - 实时**预测刻画器（Prediction Profiler）**：含 95% 置信带、可拖动因子垂线与“记住的设置”对比表
+    - 实时**预测刻画器（Prediction Profiler）**：含 95% 置信带、可拖动因子垂线、粗体坐标轴与延伸虚线分界、最右侧 **Desirability（意愿）曲线列**与底部**综合意愿曲线行**、Ctrl+滚轮/拖拽坐标轴缩放与“记住的设置”对比表
     - 多响应**合意性优化（Optimization）**：支持因子上下限、因子锁定与线性约束（$\sum a_i X_i \le b$）
-    - 实时 2D **等高线刻画器（Contour Profiler）**：Marching-Squares 等高线、**超限不可行区域阴影着色（留白即为可行设计空间 Design Space）**，以及内联 3D 曲面图网格
-    - 外部学生化残差图（Bonferroni 95% 红线 + 单点 95% 绿线）、未编码估计值、内联编辑模型，以及**保存列**（预测公式列、残差、学生化残差、帽子值、Cook 距离、均值/单值置信区间、预测方差）
+    - 实时 2D **等高线刻画器（Contour Profiler）**：Marching-Squares 等高线、平滑三角形裁剪纯色阴影（无锯齿，留白即为可行 **Design Space** 并显示边界与当前点 `★` 标记），以及支持独立鼠标旋转的真 **3D 响应曲面图**
+    - 两层紧凑 `Whole Model` 排布、平铺不截断的 `Parameter Estimates` / `Effect Tests`、外部学生化残差、未编码估计值、`FDR PValue`、内联分离式 **`Add`** 与 **`Edit Model`**（`Add / Cross / Nest / Macros / Degree / Transform`）、保存列、一键 **`Save Report...`** HTML 导出，以及跨重启秒开的**内容寻址磁盘图表缓存**
   - **预测建模与专业分析**：神经网络、分割树、Bootstrap 森林、提升树、KNN、朴素贝叶斯、支持向量机 SVM、函数数据分析、高斯过程、**贝叶斯优化**（按需加载 `Turing.jl` MAP/NUTS 扩展 + 内置 **Bayes 优化模拟器**）、时间序列与预测、结构方程模型 SEM、多元分析与聚类、质量与过程控制图、可靠性与生存分析、消费者研究与生命科学分析
 - **多窗口交互式数据表与工作区**
-  - 原生 Apache Arrow IPC（`.jdoe`）数据表格式，单文件完整保存列属性（`Coding`、`DesignRole`、`ResponseLimits`、`Units`、`SpecLimits`、`Formula`）与行状态
+  - 原生 Apache Arrow IPC（`.jdoe`）数据表格式，单文件完整保存列属性（`Coding`、`DesignRole`、`ResponseLimits`、`Units`、`SpecLimits`、`Formula`、`Notes`）、表变量（`Design`、`Source`、`Notes`）、分组脚本与行状态
   - 完整 13 项**表操作**（含可视化 **JDoE 查询生成器** `SELECT/WHERE/GROUP BY/ORDER BY/LIMIT` 与 SQL 预览）、**Excel 导入向导**、**批量导入多个文件**，支持 SQLite / PostgreSQL / ODBC / HDF5 / Parquet 连接器
-  - 原生系统剪贴板多行多列复制/粘贴（`Ctrl+V` / `Ctrl+Shift+V` 带列名粘贴，支持从 Excel 等外部表格直接粘贴）、列头迷你直方图与实时汇总统计、交互式绘图工具、自包含 HTML 报告发布与 12 页首选项
+  - 原生系统剪贴板多行多列复制/粘贴（`Ctrl+V` / `Ctrl+Shift+V` 带列名粘贴）与全输入框右键菜单、**列分布迷你直方图点击刷选并自动重算 `Σ` 统计量**、交互式绘图工具、自包含 HTML 报告发布、12 页首选项，以及完整 QbD 深度过滤案例 **[`examples/depth-filtration.jdoe`](examples/README.md)**
   - 内置 **JDoE 脚本** 与 **Julia 脚本** 编辑器，配备实时脚本索引、代码段库、括号匹配、代码块折叠与逐句脚本调试器
 
 ---
@@ -148,8 +148,8 @@ python3 scripts/test_desktop.py
 # Julia 全量引擎与桥接测试
 julia --project=. scripts/test_all.jl
 
-# 发布版端到端烟雾测试
-python3 scripts/run_egui.py --offline --release --smoke-test
+# 发布版编译与启动预热检查
+python3 scripts/run_egui.py --prepare --release
 ```
 
 ### 无头 Julia 调用示例
@@ -157,8 +157,8 @@ python3 scripts/run_egui.py --offline --release --smoke-test
 ```julia
 using JDoEData, JDoEStats, JDoEPlatforms
 
-dt = read_table("examples/demo.csv")
-rep = run_platform(:Distribution, dt, RoleSpec(y = [:Y]))
+dt = load_table("examples/depth-filtration.jdoe")
+rep = run_platform(:Distribution, dt, RoleSpec(y = [:Capacity]))
 println(render_text(rep))
 ```
 
