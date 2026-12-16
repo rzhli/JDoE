@@ -116,7 +116,7 @@ JDoE/
 
 前往 [GitHub Releases](https://github.com/rzhli/JDoE/releases) 下载对应平台安装包：
 - **Windows**：`jdoe-*-windows-x86_64-setup.exe`（安装向导，安装末尾自动离线预编译）或便携 `.zip`
-- **Linux**：`jdoe_*_amd64.deb`（Debian/Ubuntu 安装包，安装时自动离线预编译）或便携 `.tar.gz`
+- **Linux**：`jdoe-*-1-x86_64.pkg.tar.zst`（Arch Linux / CachyOS / Manjaro，使用 `sudo pacman -U` 安装）、`jdoe_*_amd64.deb`（Debian/Ubuntu）或便携 `.tar.gz`（安装包均在安装时自动离线预编译）
 
 发行版安装包均已内置匹配的 **Julia 1.13 运行时**与**全部统计/绘图依赖包**，无需提前安装 Julia，也无需联网下载依赖。
 

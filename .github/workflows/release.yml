@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   build-linux:
-    name: Build Linux (Self-Contained .tar.gz + .deb)
+    name: Build Linux (Self-Contained .tar.gz + .deb + .pkg.tar.zst)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev dpkg-dev
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev dpkg-dev libarchive-tools zstd
 
       - name: Install Julia 1.13
         uses: julia-actions/setup-julia@v2
@@ -52,7 +52,7 @@ jobs:
           export LD_LIBRARY_PATH="$JDIR/lib:$JDIR/lib/julia:${LD_LIBRARY_PATH:-}"
           cargo build --manifest-path desktop/Cargo.toml --release --locked
 
-      - name: Package self-contained Linux .tar.gz and .deb
+      - name: Package self-contained Linux .tar.gz, .deb, and .pkg.tar.zst
         shell: bash
         run: |
           VER="${GITHUB_REF_NAME#v}"
@@ -66,6 +66,14 @@ jobs:
             --julia-dir "$JDIR" \
             --depot-dir "${RUNNER_TEMP}/jdoe-bundle-depot"
           rm -rf "${RUNNER_TEMP}/jdoe-bundle-depot"
+          ls -lh dist/
+          # Verify Arch Linux .pkg.tar.zst metadata and layout
+          ARCH_PKG="dist/jdoe-${VER}-1-x86_64.pkg.tar.zst"
+          test -f "$ARCH_PKG"
+          ENTRIES="$(zstd -dc "$ARCH_PKG" | bsdtar -tf -)"
+          for req in ".PKGINFO" ".MTREE" ".INSTALL" "opt/jdoe/jdoe" "usr/bin/jdoe" "usr/share/applications/org.jdoe.JDoE.desktop"; do
+            grep -qx "$req" <<<"$ENTRIES" || { echo "Missing $req in $ARCH_PKG"; exit 1; }
+          done
 
       - name: Offline end-to-end smoke test (no system Julia, no network)
         shell: bash
@@ -212,5 +220,5 @@ jobs:
             Every package below bundles the matched **Julia 1.13 runtime** and **all required statistical & graphics packages**. **No separate Julia installation or internet connection is required.**
 
             - **Windows**: `jdoe-*-windows-x86_64-setup.exe` (NSIS installer with offline precompilation during setup) and portable `jdoe-*-windows-x86_64.zip`
-            - **Linux**: `jdoe_*_amd64.deb` (Debian/Ubuntu package with offline `postinst` precompilation) and portable `jdoe-*-linux-x86_64.tar.gz`
+            - **Linux**: `jdoe-*-1-x86_64.pkg.tar.zst` (Arch Linux / CachyOS / Manjaro via `sudo pacman -U`), `jdoe_*_amd64.deb` (Debian/Ubuntu), and portable `jdoe-*-linux-x86_64.tar.gz` (installers run offline precompilation automatically)
           files: release-assets/*

@@ -116,7 +116,7 @@ JDoE/
 
 Download the latest release from [GitHub Releases](https://github.com/rzhli/JDoE/releases):
 - **Windows**: `jdoe-*-windows-x86_64-setup.exe` (installer; precompiles offline during setup) or portable `.zip`
-- **Linux**: `jdoe_*_amd64.deb` (Debian/Ubuntu; precompiles offline during install) or portable `.tar.gz`
+- **Linux**: `jdoe-*-1-x86_64.pkg.tar.zst` (Arch Linux / CachyOS / Manjaro via `sudo pacman -U`), `jdoe_*_amd64.deb` (Debian/Ubuntu), or portable `.tar.gz` (installers precompile offline automatically)
 
 All release packages bundle the matched **Julia 1.13 runtime** and **all required packages**—no separate Julia installation or internet access is required.
 
