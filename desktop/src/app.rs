@@ -3987,6 +3987,9 @@ impl Workbench {
                 },
             );
             ui.heading(crate::fit_report::label(&self.snapshot.report.title));
+            if ui.button(t("Save Report...", "保存报告...")).clicked() {
+                self.publish_file = Some(crate::file_dialogs::PublishFileDialog::new(&self.snapshot));
+            }
             if ui.button(t("Copy Report Text", "复制报告文本")).clicked() {
                 ui.ctx().copy_text(self.snapshot.report_text.clone());
             }

@@ -122,12 +122,6 @@ fn estimate_section_width(nodes: &[ReportNode]) -> f32 {
     need.min(920.0)
 }
 
-/// Estimate the outer Whole Model column width so wide tables (Parameter Estimates,
-/// Effect Tests) display flat without clipping while child bands keep their own widths.
-fn estimate_whole_width(nodes: &[ReportNode]) -> f32 {
-    estimate_section_width(nodes).max(520.0)
-}
-
 /// Paint a crisp small downward triangle (avoids missing Unicode ▾ glyph tofu boxes).
 fn paint_down_triangle(p: &egui::Painter, center: egui::Pos2, color: Color32) {
     p.add(egui::Shape::convex_polygon(
@@ -272,21 +266,90 @@ fn render(ui: &mut Ui, nodes: &[ReportNode], columns: &[Column], paths: &[String
                     ui.strong(if layout == "fit_effect" {node.text.clone()} else {label(&node.text)});
                 }).body(|ui| {
                     if layout == "fit_response" {
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = 12.0;
-                            let mut child = i + 1;
-                            while child < next {
-                                let tail = subtree_end(nodes, child, next);
-                                let whole = nodes[child].meta["layout"] == "whole_model";
-                                let col_w = if whole { estimate_whole_width(&nodes[child..tail]) } else { 325.0 };
-                                ui.vertical(|ui| {
-                                    ui.set_width(col_w);
-                                    ui.set_max_width(col_w);
-                                    render(ui, nodes, columns, paths, textures, child, tail, response, busy, action);
-                                });
-                                child = tail;
+                        let mut whole_range = None;
+                        let mut other_ranges = Vec::new();
+                        let mut child = i + 1;
+                        while child < next {
+                            let tail = subtree_end(nodes, child, next);
+                            if whole_range.is_none() && nodes[child].meta["layout"] == "whole_model" {
+                                whole_range = Some((child, tail));
+                            } else {
+                                other_ranges.push((child, tail));
                             }
-                        });
+                            child = tail;
+                        }
+                        if let Some((ws, we)) = whole_range {
+                            // Split Whole Model into compact upper sections (Effect Summary + Actual by Predicted)
+                            // that sit snugly beside the Leverage Plots on Row 1, and full-width lower tables
+                            // (Summary of Fit, ANOVA, Lack Of Fit, Parameter Estimates, Effect Tests, ...) on Row 2
+                            // so wide tables never push the Leverage Plots far to the right.
+                            let mut upper_end = ws + 1;
+                            while upper_end < we {
+                                let c_tail = subtree_end(nodes, upper_end, we);
+                                if nodes[upper_end].kind == "outline"
+                                    && matches!(nodes[upper_end].text.as_str(), "Effect Summary" | "Actual by Predicted Plot")
+                                {
+                                    upper_end = c_tail;
+                                } else {
+                                    break;
+                                }
+                            }
+                            let top_w = estimate_section_width(&nodes[ws..upper_end]).max(515.0);
+                            let whole_id = ui.make_persistent_id(("outline", nodes[ws].id));
+                            let mut whole_open = true;
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().item_spacing.x = 12.0;
+                                ui.vertical(|ui| {
+                                    ui.set_width(top_w);
+                                    ui.set_max_width(top_w);
+                                    let state = egui::collapsing_header::CollapsingState::load_with_default_open(
+                                        ui.ctx(),
+                                        whole_id,
+                                        true,
+                                    );
+                                    whole_open = state.is_open();
+                                    state
+                                        .show_header(ui, |ui| {
+                                            let band = egui::Rect::from_min_size(
+                                                ui.cursor().min,
+                                                egui::vec2((top_w - 20.0).max(1.0), ui.spacing().interact_size.y),
+                                            );
+                                            ui.painter().rect_filled(
+                                                band,
+                                                0.0,
+                                                if ui.visuals().dark_mode { ui.visuals().faint_bg_color } else { Color32::from_gray(235) },
+                                            );
+                                            ui.strong(label(&nodes[ws].text));
+                                        })
+                                        .body(|ui| {
+                                            render(ui, nodes, columns, paths, textures, ws + 1, upper_end, response, busy, action);
+                                        });
+                                });
+                                for &(cs, ce) in &other_ranges {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(325.0);
+                                        ui.set_max_width(325.0);
+                                        render(ui, nodes, columns, paths, textures, cs, ce, response, busy, action);
+                                    });
+                                }
+                            });
+                            if whole_open && upper_end < we {
+                                ui.indent(("whole_lower", nodes[ws].id), |ui| {
+                                    render(ui, nodes, columns, paths, textures, upper_end, we, response, busy, action);
+                                });
+                            }
+                        } else {
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().item_spacing.x = 12.0;
+                                for &(cs, ce) in &other_ranges {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(325.0);
+                                        ui.set_max_width(325.0);
+                                        render(ui, nodes, columns, paths, textures, cs, ce, response, busy, action);
+                                    });
+                                }
+                            });
+                        }
                     } else {render(ui, nodes, columns, paths, textures, i + 1, next, response, busy, action);}
                 });
             i = next; continue;

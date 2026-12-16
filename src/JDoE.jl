@@ -762,20 +762,169 @@ function jdoe_save_table(source)
     end
 end
 
+# Deterministic 128-bit FNV-1a content hash (pure Base, zero extra deps) used to
+# cache rendered report PNGs across clicks and restarts when report data is unchanged.
+function _cache_mix!(h::Vector{UInt64}, b::UInt8)
+    @inbounds begin
+        h[1] = (h[1] ⊻ UInt64(b)) * 0x00000100000001b3
+        h[2] = (h[2] ⊻ (UInt64(b) + 0x9e)) * 0x9e3779b97f4a7c15
+    end
+end
+
+function _cache_feed!(h::Vector{UInt64}, x)
+    if x === nothing
+        _cache_mix!(h, 0x01)
+    elseif x === missing
+        _cache_mix!(h, 0x02)
+    elseif x isa Bool
+        _cache_mix!(h, x ? 0x03 : 0x04)
+    elseif x isa Integer
+        _cache_mix!(h, 0x05)
+        u = reinterpret(UInt64, Int64(x))
+        for s in 0:8:56; _cache_mix!(h, UInt8((u >> s) & 0xff)); end
+    elseif x isa AbstractFloat
+        _cache_mix!(h, 0x06)
+        fx = isnan(x) ? NaN : Float64(x)
+        u = reinterpret(UInt64, fx)
+        for s in 0:8:56; _cache_mix!(h, UInt8((u >> s) & 0xff)); end
+    elseif x isa AbstractString
+        _cache_mix!(h, 0x07)
+        for b in codeunits(String(x)); _cache_mix!(h, b); end
+        _cache_mix!(h, 0x00)
+    elseif x isa Symbol
+        _cache_mix!(h, 0x08)
+        for b in codeunits(String(x)); _cache_mix!(h, b); end
+        _cache_mix!(h, 0x00)
+    elseif x isa AbstractVector || x isa Tuple
+        _cache_mix!(h, 0x09)
+        _cache_feed!(h, length(x))
+        for item in x; _cache_feed!(h, item); end
+    elseif x isa AbstractDict
+        _cache_mix!(h, 0x0a)
+        ks = sort!(collect(keys(x)); by = string)
+        _cache_feed!(h, length(ks))
+        for k in ks
+            _cache_feed!(h, k)
+            _cache_feed!(h, x[k])
+        end
+    elseif x isa NamedTuple
+        _cache_mix!(h, 0x0b)
+        for k in keys(x)
+            _cache_feed!(h, k)
+            _cache_feed!(h, getfield(x, k))
+        end
+    else
+        _cache_feed!(h, string(x))
+    end
+end
+
+function _collect_plot_nodes!(out::Vector{Tuple{String,PlotSpec}}, node::ReportNode, path::Vector{String})
+    if node isa PlotNode
+        push!(out, (join(path, " > "), node.spec))
+    elseif node isa OutlineNode
+        for c in node.children
+            _collect_plot_nodes!(out, c, c isa OutlineNode ? vcat(path, c.text) : path)
+        end
+    end
+    return out
+end
+
+function _plot_cache_root()
+    if Sys.iswindows()
+        base = get(ENV, "LOCALAPPDATA", tempdir())
+        return joinpath(base, "JDoE", "plot-cache")
+    else
+        base = get(ENV, "XDG_CACHE_HOME", joinpath(homedir(), ".cache"))
+        return joinpath(base, "jdoe", "plot-cache")
+    end
+end
+
+function _plot_cache_key(plots::Vector{Tuple{String,PlotSpec}}, dt)
+    h = UInt64[0xcbf29ce484222325, 0x84222325cbf29ce4]
+    _cache_feed!(h, "jdoe-plot-cache-v1-360x290-1.25")
+    _cache_feed!(h, length(plots))
+    ref_cols = Set{Symbol}()
+    for (path, spec) in plots
+        _cache_feed!(h, path)
+        _cache_feed!(h, spec.kind)
+        _cache_feed!(h, spec.options)
+        _cache_feed!(h, spec.data)
+        if dt !== nothing
+            for v in values(spec.data)
+                if v isa AbstractString && has_column(dt, Symbol(v))
+                    push!(ref_cols, Symbol(v))
+                elseif v isa AbstractVector
+                    for elem in v
+                        if elem isa AbstractString && has_column(dt, Symbol(elem))
+                            push!(ref_cols, Symbol(elem))
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if dt !== nothing && !isempty(ref_cols)
+        _cache_feed!(h, dt.row_states.excluded)
+        for cname in sort!(collect(ref_cols); by = string)
+            _cache_feed!(h, cname)
+            _cache_feed!(h, column(dt, cname).data)
+        end
+    end
+    return string(h[1]; base = 16, pad = 16) * string(h[2]; base = 16, pad = 16)
+end
+
 """
     jdoe_report_plots() -> Vector{String}
 
-Render the last report's plots (`JDoEGraph.render_report`) into a fresh
-temporary directory and answer the vector of `file://` URLs the report
-window shows — a fresh directory each time so the image cache cannot serve a
-stale file. No report answers `[]`.
+Render the last report's plots (`JDoEGraph.render_report`) with a content-addressed
+on-disk cache so reopening the same Fit Group / report on unchanged data is instant
+even across restarts (without loading CairoMakie). No report answers `[]`.
 """
 function jdoe_report_plots()
     guard() do
         rep = LAST_REPORT[]
         rep === nothing && return String[]
-        dir = mktempdir(; prefix = "jdoe_plots_")
         dt = SESSION[].table
+        plots = Tuple{String,PlotSpec}[]
+        _collect_plot_nodes!(plots, rep.root, String[rep.root.text])
+        isempty(plots) && return String[]
+
+        key = _plot_cache_key(plots, dt)
+        expected_names = ["plot_" * lpad(i, 2, '0') * "_" * String(p[2].kind) * ".png" for (i, p) in enumerate(plots)]
+        cache_dir = try
+            joinpath(_plot_cache_root(), key)
+        catch
+            nothing
+        end
+        if cache_dir !== nothing && isfile(joinpath(cache_dir, ".ready"))
+            cached = [joinpath(cache_dir, n) for n in expected_names]
+            if all(p -> isfile(p) && filesize(p) > 0, cached)
+                return String["file://" * p for p in cached]
+            end
+        end
+
+        if cache_dir !== nothing
+            try
+                mkpath(dirname(cache_dir))
+                tmp_dir = cache_dir * ".tmp." * string(getpid()) * "." * string(time_ns())
+                paths = _optional_call(:JDoEGraph, :render_report, rep, tmp_dir; data = dt)
+                write(joinpath(tmp_dir, ".ready"), "ok\n")
+                if isdir(cache_dir)
+                    rm(tmp_dir; recursive = true, force = true)
+                    cached = [joinpath(cache_dir, n) for n in expected_names]
+                    if all(p -> isfile(p) && filesize(p) > 0, cached)
+                        return String["file://" * p for p in cached]
+                    end
+                else
+                    mv(tmp_dir, cache_dir; force = true)
+                    return String["file://" * joinpath(cache_dir, basename(p)) for p in paths]
+                end
+            catch
+                # Fall back cleanly to a session temp dir if the cache directory is read-only.
+            end
+        end
+
+        dir = mktempdir(; prefix = "jdoe_plots_")
         paths = _optional_call(:JDoEGraph, :render_report, rep, dir; data = dt)
         String["file://" * p for p in paths]
     end
