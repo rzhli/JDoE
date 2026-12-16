@@ -399,7 +399,7 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                 });
                 egui::Frame::NONE
                     .fill(Color32::WHITE)
-                    .stroke(egui::Stroke::new(0.8, Color32::from_gray(205)))
+                    .stroke(egui::Stroke::new(0.8_f32, Color32::from_gray(205)))
                     .inner_margin(egui::Margin::symmetric(3, 3))
                     .show(ui, |ui| {
                         egui::ScrollArea::vertical()
@@ -660,7 +660,7 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
 
                         egui::Frame::NONE
                             .fill(Color32::WHITE)
-                            .stroke(egui::Stroke::new(0.8, Color32::from_gray(205)))
+                            .stroke(egui::Stroke::new(0.8_f32, Color32::from_gray(205)))
                             .inner_margin(egui::Margin::symmetric(4, 3))
                             .show(ui, |ui| {
                                 ui.set_width(158.0);
