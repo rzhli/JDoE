@@ -967,38 +967,47 @@ impl FitProfilersState {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
-                                // Column 0: Centered response title + red current value + [CI] close to Y-axis
-                                let lbl_rect = ui
-                                    .allocate_ui_with_layout(
-                                        vec2(lbl_w, cell_h),
-                                        egui::Layout::centered_and_justified(egui::Direction::TopDown),
-                                        |ui| {
-                                            ui.vertical_centered(|ui| {
-                                                let resp = &self.responses[ri];
-                                                let lbl = if resp.units.is_empty() {
-                                                    resp.name.clone()
-                                                } else {
-                                                    format!("{} ({})", resp.name, resp.units)
-                                                };
-                                                ui.add(
-                                                    egui::Label::new(
-                                                        egui::RichText::new(lbl).font(title_font.clone()).color(Color32::from_gray(20)),
-                                                    )
-                                                    .wrap(),
-                                                );
-                                                ui.add_space(2.0);
-                                                ui.colored_label(
-                                                    Color32::from_rgb(196, 38, 52),
-                                                    egui::RichText::new(format!("{:.4}", resp.current_y)).size(11.0),
-                                                )
-                                                .on_hover_text(format!("Desirability d = {:.3}", resp.desirability));
-                                                ui.small(format!("[{:.3}, {:.3}]", resp.ci_low, resp.ci_high))
-                                                    .on_hover_text(format!("SE = {:.4}", resp.se));
-                                            });
-                                        },
-                                    )
-                                    .response
-                                    .rect;
+                                // Column 0: Both horizontally AND vertically centered response title + red value + [CI]
+                                let (lbl_rect, lbl_resp) = ui.allocate_exact_size(vec2(lbl_w, cell_h), egui::Sense::hover());
+                                {
+                                    let resp = &self.responses[ri];
+                                    let lbl = if resp.units.is_empty() {
+                                        resp.name.clone()
+                                    } else {
+                                        format!("{} ({})", resp.name, resp.units)
+                                    };
+                                    let lp = ui.painter().with_clip_rect(ui.clip_rect().intersect(lbl_rect));
+                                    let mut title_job = egui::text::LayoutJob::simple(
+                                        lbl,
+                                        title_font.clone(),
+                                        Color32::from_gray(20),
+                                        lbl_w - 8.0,
+                                    );
+                                    title_job.halign = egui::Align::Center;
+                                    let g_title = lp.layout_job(title_job);
+                                    let g_val = lp.layout_no_wrap(
+                                        format!("{:.4}", resp.current_y),
+                                        egui::FontId::proportional(11.0),
+                                        Color32::from_rgb(196, 38, 52),
+                                    );
+                                    let g_ci = lp.layout_no_wrap(
+                                        format!("[{:.3}, {:.3}]", resp.ci_low, resp.ci_high),
+                                        egui::FontId::proportional(10.0),
+                                        Color32::from_gray(80),
+                                    );
+                                    let total_h = g_title.size().y + 3.0 + g_val.size().y + 2.0 + g_ci.size().y;
+                                    let mut cy = lbl_rect.center().y - total_h * 0.5;
+                                    let cx = lbl_rect.center().x;
+                                    lp.galley(pos2(cx, cy), g_title.clone(), Color32::from_gray(20));
+                                    cy += g_title.size().y + 3.0;
+                                    lp.galley(pos2(cx - g_val.size().x * 0.5, cy), g_val.clone(), Color32::from_rgb(196, 38, 52));
+                                    cy += g_val.size().y + 2.0;
+                                    lp.galley(pos2(cx - g_ci.size().x * 0.5, cy), g_ci, Color32::from_gray(80));
+                                    lbl_resp.on_hover_text(format!(
+                                        "Desirability d = {:.3}\nSE = {:.4}",
+                                        resp.desirability, resp.se
+                                    ));
+                                }
 
                                 // Column 1: Dedicated Y-axis strip (flush against Plot 0)
                                 let (y_rect, _) = ui.allocate_exact_size(vec2(yaxis_w, cell_h), egui::Sense::hover());
@@ -1178,27 +1187,25 @@ impl FitProfilersState {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
 
-                                let d_lbl_rect = ui
-                                    .allocate_ui_with_layout(
-                                        vec2(lbl_w, desir_row_h),
-                                        egui::Layout::centered_and_justified(egui::Direction::TopDown),
-                                        |ui| {
-                                            ui.vertical_centered(|ui| {
-                                                ui.label(
-                                                    egui::RichText::new(t("Desirability", "意愿"))
-                                                        .font(title_font.clone())
-                                                        .color(Color32::from_gray(20)),
-                                                );
-                                                ui.add_space(2.0);
-                                                ui.colored_label(
-                                                    Color32::from_rgb(196, 38, 52),
-                                                    egui::RichText::new(format!("{:.6}", self.overall_desirability)).size(11.0),
-                                                );
-                                            });
-                                        },
-                                    )
-                                    .response
-                                    .rect;
+                                let (d_lbl_rect, _) = ui.allocate_exact_size(vec2(lbl_w, desir_row_h), egui::Sense::hover());
+                                {
+                                    let lp = ui.painter().with_clip_rect(ui.clip_rect().intersect(d_lbl_rect));
+                                    let g_t = lp.layout_no_wrap(
+                                        t("Desirability", "意愿").to_owned(),
+                                        title_font.clone(),
+                                        Color32::from_gray(20),
+                                    );
+                                    let g_v = lp.layout_no_wrap(
+                                        format!("{:.6}", self.overall_desirability),
+                                        egui::FontId::proportional(11.0),
+                                        Color32::from_rgb(196, 38, 52),
+                                    );
+                                    let total_h = g_t.size().y + 3.0 + g_v.size().y;
+                                    let cy = d_lbl_rect.center().y - total_h * 0.5;
+                                    let cx = d_lbl_rect.center().x;
+                                    lp.galley(pos2(cx - g_t.size().x * 0.5, cy), g_t.clone(), Color32::from_gray(20));
+                                    lp.galley(pos2(cx - g_v.size().x * 0.5, cy + g_t.size().y + 3.0), g_v, Color32::from_rgb(196, 38, 52));
+                                }
 
                                 let (dy_rect, _) = ui.allocate_exact_size(vec2(yaxis_w, desir_row_h), egui::Sense::hover());
                                 let dyp = ui.painter();
@@ -1437,6 +1444,14 @@ impl FitProfilersState {
                                         Color32::from_gray(25),
                                     );
                                 }
+                                // Bold "Desirability" footer title underneath the 0 / 0.5 / 1 ticks (Image #48)
+                                dxp.text(
+                                    pos2(dx_rect.center().x, dx_rect.top() + 44.0),
+                                    egui::Align2::CENTER_CENTER,
+                                    t("Desirability", "意愿"),
+                                    title_font.clone(),
+                                    Color32::from_gray(20),
+                                );
                             }
                         });
                     });

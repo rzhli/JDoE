@@ -65,12 +65,37 @@ pub fn label(value: &str) -> String {
     } else { translated.to_owned() }
 }
 
-/// Estimate the natural flat width needed for a Whole Model subtree so wide tables
-/// (Parameter Estimates, Effect Tests, Effect Summary) display without clipping.
-fn estimate_whole_width(nodes: &[ReportNode]) -> f32 {
-    let mut need = 520.0_f32;
+/// Estimate the natural flat width needed for a single outline section (so each child
+/// section under Whole Model sizes its own header band snugly without huge empty bars).
+fn estimate_section_width(nodes: &[ReportNode]) -> f32 {
+    let mut need = 260.0_f32;
+    if let Some(head) = nodes.first() {
+        need = need.max(label(&head.text).chars().count() as f32 * 8.5 + 70.0);
+    }
     for node in nodes {
-        if node.kind != "table" || node.meta["presentation"] == "effect_summary" {
+        if node.kind == "plot" {
+            need = need.max(350.0);
+            continue;
+        }
+        if node.kind != "table" {
+            continue;
+        }
+        if node.meta["presentation"] == "effect_summary" {
+            let max_src = node
+                .rows
+                .iter()
+                .filter_map(|r| r.first())
+                .map(|s| s.chars().count())
+                .max()
+                .unwrap_or(10);
+            let w = (max_src as f32 * 6.9).max(90.0) + 275.0;
+            need = need.max(w.max(460.0));
+            continue;
+        }
+        if node.columns == ["Statistic", "Value"]
+            && node.rows.iter().any(|r| r.first().is_some_and(|v| v == "RSquare"))
+        {
+            need = need.max(360.0);
             continue;
         }
         let ncols = node.columns.len().max(node.rows.first().map_or(0, Vec::len));
@@ -95,6 +120,25 @@ fn estimate_whole_width(nodes: &[ReportNode]) -> f32 {
         need = need.max(row_w);
     }
     need.min(920.0)
+}
+
+/// Estimate the outer Whole Model column width so wide tables (Parameter Estimates,
+/// Effect Tests) display flat without clipping while child bands keep their own widths.
+fn estimate_whole_width(nodes: &[ReportNode]) -> f32 {
+    estimate_section_width(nodes).max(520.0)
+}
+
+/// Paint a crisp small downward triangle (avoids missing Unicode ▾ glyph tofu boxes).
+fn paint_down_triangle(p: &egui::Painter, center: egui::Pos2, color: Color32) {
+    p.add(egui::Shape::convex_polygon(
+        vec![
+            center + egui::vec2(-3.5, -2.0),
+            center + egui::vec2(3.5, -2.0),
+            center + egui::vec2(0.0, 2.5),
+        ],
+        color,
+        egui::Stroke::NONE,
+    ));
 }
 
 /// Paint crisp JMP-style vector modeling-type icons (blue triangle, 3 red bars, 3 green bars).
@@ -162,7 +206,11 @@ fn render(ui: &mut Ui, nodes: &[ReportNode], columns: &[Column], paths: &[String
             let layout = node.meta["layout"].as_str().unwrap_or("");
             let response = node.meta["response"].as_str().unwrap_or(response);
             let id = ui.make_persistent_id(("outline", node.id));
-            let heading_width = ui.available_width();
+            let heading_width = if matches!(layout, "fit_group" | "fit_response" | "whole_model" | "fit_effect") {
+                ui.available_width()
+            } else {
+                estimate_section_width(&nodes[i..next]).min(ui.available_width())
+            };
             egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
                 .show_header(ui, |ui| {
                     let band = egui::Rect::from_min_size(ui.cursor().min,
@@ -384,7 +432,8 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 3.0;
-                    ui.colored_label(Color32::from_rgb(190, 40, 40), "▾");
+                    let (tri, _) = ui.allocate_exact_size(egui::vec2(10.0, 12.0), egui::Sense::hover());
+                    paint_down_triangle(ui.painter(), tri.center(), Color32::from_rgb(190, 40, 40));
                     ui.label(format!("{}{}", columns.len(), t(" Columns", "列")));
                 });
                 ui.horizontal(|ui| {
@@ -490,18 +539,18 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
 
                 ui.add_space(10.0);
 
-                // Middle column: Effects (flat button stack on left + white bordered Effects list on right)
+                // Middle column: Effects (flat button stack on left + white bordered vertical Effects list on right)
                 ui.vertical(|ui| {
                     ui.label(t("Effects", "效应"));
                     ui.add_space(4.0);
                     ui.horizontal_top(|ui| {
                         ui.vertical(|ui| {
-                            ui.set_width(64.0);
+                            ui.set_width(78.0);
                             ui.spacing_mut().item_spacing.y = 4.0;
                             if ui
                                 .add_enabled(
                                     !sel_cols.is_empty(),
-                                    egui::Button::new(t("Add", "添加")).frame(false).min_size(egui::vec2(60.0, 20.0)),
+                                    egui::Button::new(t("Add", "添加")).frame(false).min_size(egui::vec2(72.0, 20.0)),
                                 )
                                 .clicked()
                             {
@@ -513,7 +562,7 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                             if ui
                                 .add_enabled(
                                     can_cross,
-                                    egui::Button::new(t("Cross", "交叉")).frame(false).min_size(egui::vec2(60.0, 20.0)),
+                                    egui::Button::new(t("Cross", "交叉")).frame(false).min_size(egui::vec2(72.0, 20.0)),
                                 )
                                 .clicked()
                             {
@@ -537,7 +586,7 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                             if ui
                                 .add_enabled(
                                     can_nest,
-                                    egui::Button::new(t("Nest", "嵌套")).frame(false).min_size(egui::vec2(60.0, 20.0)),
+                                    egui::Button::new(t("Nest", "嵌套")).frame(false).min_size(egui::vec2(72.0, 20.0)),
                                 )
                                 .clicked()
                             {
@@ -553,7 +602,8 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                                     }
                                 }
                             }
-                            ui.menu_button(t("Macros ▾", "宏 ▾"), |ui| {
+                            // Flat Macros dropdown with crisp vector triangle (no Unicode tofu box)
+                            let macros_menu = ui.menu_button(format!("{}   ", t("Macros", "宏")), |ui| {
                                 let enabled = !sel_cols.is_empty();
                                 fn combos(cols: &[String], k: usize, start: usize, cur: &mut Vec<String>, out: &mut Vec<Vec<String>>) {
                                     if cur.len() == k { out.push(cur.clone()); return; }
@@ -634,11 +684,16 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                                     ui.close();
                                 }
                             });
+                            paint_down_triangle(
+                                ui.painter(),
+                                egui::pos2(macros_menu.response.rect.right() - 8.0, macros_menu.response.rect.center().y + 1.0),
+                                Color32::from_gray(55),
+                            );
                             let can_remove = !sel_effs.is_empty() && sel_effs.len() < draft.len();
                             if ui
                                 .add_enabled(
                                     can_remove,
-                                    egui::Button::new(t("Remove", "移除")).frame(false).min_size(egui::vec2(60.0, 20.0)),
+                                    egui::Button::new(t("Remove", "移除")).frame(false).min_size(egui::vec2(72.0, 20.0)),
                                 )
                                 .clicked()
                             {
@@ -652,10 +707,44 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                                 sel_effs.clear();
                             }
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 3.0;
+                                ui.spacing_mut().item_spacing.x = 4.0;
                                 ui.small(t("Degree", "次数"));
                                 ui.add(egui::DragValue::new(&mut degree).range(1..=5));
                             });
+                            // Transform (变换) dropdown with crisp red vector triangle (Image #50)
+                            let mut transform = ui.ctx().data_mut(|d| d.get_temp::<String>(id.with("transform"))).unwrap_or_else(|| "None".to_owned());
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                ui.small(t("Transform", "变换"));
+                                let tf_menu = ui.menu_button("   ", |ui| {
+                                    for (key, en, zh) in [
+                                        ("None", "None", "无"),
+                                        ("Log", "Log", "对数"),
+                                        ("Sqrt", "Sqrt", "平方根"),
+                                        ("Square", "Square", "平方"),
+                                        ("Reciprocal", "Reciprocal", "倒数"),
+                                        ("Exp", "Exp", "指数"),
+                                        ("Arrhenius", "Arrhenius", "Arrhenius"),
+                                        ("ArrheniusInv", "ArrheniusInv", "ArrheniusInv"),
+                                        ("Logit", "Logit", "Logit"),
+                                        ("Logistic", "Logistic", "Logistic"),
+                                    ] {
+                                        if ui.selectable_label(transform == key, t(en, zh)).clicked() {
+                                            transform = key.to_owned();
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                                paint_down_triangle(
+                                    ui.painter(),
+                                    tf_menu.response.rect.center(),
+                                    Color32::from_rgb(196, 40, 46),
+                                );
+                            });
+                            if transform != "None" {
+                                ui.weak(&transform);
+                            }
+                            ui.ctx().data_mut(|d| d.insert_temp(id.with("transform"), transform));
                         });
 
                         egui::Frame::NONE
@@ -663,28 +752,32 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                             .stroke(egui::Stroke::new(0.8_f32, Color32::from_gray(205)))
                             .inner_margin(egui::Margin::symmetric(4, 3))
                             .show(ui, |ui| {
-                                ui.set_width(158.0);
+                                ui.set_width(166.0);
                                 egui::ScrollArea::vertical()
                                     .id_salt(("em_effs_scroll", node.id))
                                     .max_height(216.0)
                                     .min_scrolled_height(216.0)
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
-                                        for (i, eff) in draft.iter().enumerate() {
-                                            let is_sel = sel_effs.contains(&i);
-                                            let txt = eff.join("*");
-                                            let r = ui
-                                                .add(egui::Button::selectable(is_sel, &txt).truncate())
-                                                .on_hover_text(&txt);
-                                            if r.clicked() {
-                                                if !ui.input(|inp| inp.modifiers.ctrl || inp.modifiers.command) {
-                                                    sel_effs.clear();
-                                                }
-                                                if !sel_effs.insert(i) {
-                                                    sel_effs.remove(&i);
+                                        // Explicit vertical layout so each effect sits on its own row (Image #49/#50)
+                                        ui.vertical(|ui| {
+                                            ui.spacing_mut().item_spacing.y = 2.0;
+                                            for (i, eff) in draft.iter().enumerate() {
+                                                let is_sel = sel_effs.contains(&i);
+                                                let txt = eff.join("*");
+                                                let r = ui
+                                                    .add(egui::Button::selectable(is_sel, &txt).truncate())
+                                                    .on_hover_text(&txt);
+                                                if r.clicked() {
+                                                    if !ui.input(|inp| inp.modifiers.ctrl || inp.modifiers.command) {
+                                                        sel_effs.clear();
+                                                    }
+                                                    if !sel_effs.insert(i) {
+                                                        sel_effs.remove(&i);
+                                                    }
                                                 }
                                             }
-                                        }
+                                        });
                                     });
                             });
                     });
