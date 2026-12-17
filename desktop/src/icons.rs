@@ -12,8 +12,8 @@ pub fn application_icon() -> std::sync::Arc<eframe::egui::IconData> {
     static ICON: std::sync::OnceLock<std::sync::Arc<eframe::egui::IconData>> =
         std::sync::OnceLock::new();
     ICON.get_or_init(|| {
-        let image = image::load_from_memory(include_bytes!("../assets/jdoe-256.png"))
-            .expect("embedded JDoE icon must be a valid PNG")
+        let image = image::load_from_memory(include_bytes!("../assets/qingfeng-256.png"))
+            .expect("embedded QingFeng icon must be a valid PNG")
             .into_rgba8();
         std::sync::Arc::new(eframe::egui::IconData {
             width: image.width(),
@@ -26,14 +26,14 @@ pub fn application_icon() -> std::sync::Arc<eframe::egui::IconData> {
 
 /// Visible branding also works with Wayland themes that omit titlebar icons.
 pub fn application_logo(ui: &mut Ui, size: f32) -> Response {
-    let id = eframe::egui::Id::new("jdoe_application_logo");
+    let id = eframe::egui::Id::new("qingfeng_application_logo");
     let texture = ui
         .ctx()
         .data(|data| data.get_temp::<eframe::egui::TextureHandle>(id))
         .unwrap_or_else(|| {
             let icon = application_icon();
             let texture = ui.ctx().load_texture(
-                "JDoE",
+                "QingFeng",
                 eframe::egui::ColorImage::from_rgba_unmultiplied(
                     [icon.width as usize, icon.height as usize],
                     &icon.rgba,
@@ -45,7 +45,7 @@ pub fn application_logo(ui: &mut Ui, size: f32) -> Response {
             texture
         });
     ui.add(eframe::egui::Image::new(&texture).fit_to_exact_size(vec2(size, size)))
-        .on_hover_text("JDoE")
+        .on_hover_text("QingFeng")
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -1,10 +1,10 @@
-using Test, JDoE, JDoECore, JDoEData, JDoEScript
+using Test, QingFeng, QFCore, QFData, QFScript
 
-formula_dispatch(op; kwargs...) = JDoE.desktop_dispatch(JDoE._desktop_native(
+formula_dispatch(op; kwargs...) = QingFeng.desktop_dispatch(QingFeng._desktop_native(
     Dict{String,Any}("op"=>op,(String(k)=>v for (k,v) in kwargs)...)))
 function formula_setup(table)
-    JDoE.SESSION[] = Session(table,"formula source",["keep"])
-    JDoE._desktop_clear_report!()
+    QingFeng.SESSION[] = Session(table,"formula source",["keep"])
+    QingFeng._desktop_clear_report!()
     formula_dispatch("refresh")["snapshot"]["table_generation"]
 end
 
@@ -39,24 +39,24 @@ end
     table.row_states.hidden[3] = true
     states = copy(table.row_states)
     report = AnalysisReport(:Distribution,Dict(),OutlineNode("Keep",[TextNode("keep result")]))
-    JDoE.LAST_REPORT[] = report
+    QingFeng.LAST_REPORT[] = report
     call(op="formula_preview";kw...) = formula_dispatch(op;table_generation=generation,
         column="",name="Result",formula=":x * 2",data_type="Numeric",modeling_type="Continuous",seed=5,kw...)
     preview = call()
     @test preview["ok"] && !haskey(preview,"snapshot")
     @test [v["value"] for v in preview["data"]["preview"]] == [2.0,nothing,6.0]
     @test n_cols(table) == 3 && table.row_states == states
-    @test JDoE.LAST_REPORT[] === report && JDoE.SESSION[].script == ["keep"]
+    @test QingFeng.LAST_REPORT[] === report && QingFeng.SESSION[].script == ["keep"]
     for kw in [(formula="UnknownFunction()",),(formula=":absent + 1",),(formula=":words",),
         (name="x",),(formula=":Result + 1",),(data_type="Character",),(table_generation=generation-1,)]
         @test !call("formula_apply";kw...)["ok"]
-        @test n_cols(table) == 3 && JDoE.LAST_REPORT[] === report && JDoE.SESSION[].script == ["keep"]
+        @test n_cols(table) == 3 && QingFeng.LAST_REPORT[] === report && QingFeng.SESSION[].script == ["keep"]
     end
     applied = call("formula_apply")
     @test applied["ok"] && applied["data"]["applied"]
     @test isequal(table[:Result],Union{Missing,Float64}[2,missing,6])
     @test get_property(column(table,"Result"),Formula).expr == ":x * 2"
-    @test table.row_states == states && JDoE.LAST_REPORT[] === nothing
+    @test table.row_states == states && QingFeng.LAST_REPORT[] === nothing
     @test !only(c for c in applied["snapshot"]["columns"] if c["name"] == "Result")["editable"]
     source = formula_dispatch("formula_source";table_generation=generation,column="Result")["data"]
     @test source["formula"] == ":x * 2" && source["data_type"] == "Numeric"
@@ -77,7 +77,7 @@ end
     run_script(":Result << Set Formula( :x * 4 );";table)
     @test isequal(table[:Next],Union{Missing,Float64}[5,missing,13])
     mktempdir() do dir
-        path = joinpath(dir,"formulas.jdoe")
+        path = joinpath(dir,"formulas.qf")
         save_table(table,path)
         restored = load_table(path)
         @test get_property(column(restored,"Result"),Formula).expr == ":x * 4"

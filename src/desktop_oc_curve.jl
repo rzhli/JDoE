@@ -1,6 +1,6 @@
 # Standalone OC Curves dialog backend (Analyze > Quality and Process > OC Curves).
 # Does not require an open data table; computes exact operating characteristic
-# curves through JDoEStats.oc_curve and emits a standard AnalysisReport + PlotSpec.
+# curves through QFStats.oc_curve and emits a standard AnalysisReport + PlotSpec.
 
 const _OC_CHART_LABELS = Dict{Symbol,String}(
     :xbar => "XBar",
@@ -41,7 +41,7 @@ function _op_oc_curve(request::DesktopObject, ::String)
     elseif kind in (:np, :c, :u)
         lcl >= 0.0 || throw(ArgumentError("$(_OC_CHART_LABELS[kind])-chart LCL must be non-negative."))
     end
-    oc = JDoEStats.oc_curve(kind; lcl = lcl, ucl = ucl, n = n, sigma = sigma, center = center)
+    oc = QFStats.oc_curve(kind; lcl = lcl, ucl = ucl, n = n, sigma = sigma, center = center)
     param_rows = Vector{Any}[
         Any["Chart Type", _OC_CHART_LABELS[kind]],
         Any["LCL", lcl],
@@ -62,7 +62,7 @@ function _op_oc_curve(request::DesktopObject, ::String)
             throw(ArgumentError("Evaluated value must be non-negative."))
         end
         probe_val = pv
-        ev = JDoEStats.oc_curve(kind; lcl = lcl, ucl = ucl, n = n, sigma = sigma, center = center,
+        ev = QFStats.oc_curve(kind; lcl = lcl, ucl = ucl, n = n, sigma = sigma, center = center,
                                 points = 2, xrange = (pv, pv))
         push!(param_rows, Any["Evaluated $(oc.xlabel)", pv])
         push!(param_rows, Any["Beta (Type II Error)", ev.beta[1]])

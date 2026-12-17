@@ -903,10 +903,10 @@ impl Workbench {
                             {
                                 let mut path = PathBuf::from(path);
                                 if event.op == "save" && path.extension().is_none() {
-                                    path.set_extension("jdoe");
+                                    path.set_extension("qf");
                                 }
                                 self.saved_path = if event.op == "save"
-                                    || path.extension().is_some_and(|e| e == "jdoe")
+                                    || path.extension().is_some_and(|e| e == "qf")
                                 {
                                     Some(path.to_string_lossy().into_owned())
                                 } else {
@@ -1337,7 +1337,7 @@ impl Workbench {
                             .retain(|name| self.snapshot.columns.iter().any(|c| &c.name == name));
                         ctx.send_viewport_cmd_to(
                             egui::ViewportId::ROOT,
-                            egui::ViewportCommand::Title(t("JDoE Home", "JDoE 主窗口").into()),
+                            egui::ViewportCommand::Title(t("QingFeng Home", "QingFeng 主窗口").into()),
                         );
                     }
                     if matches!(
@@ -1439,7 +1439,7 @@ impl Workbench {
     }
 
     fn open_picker(&mut self, save: bool) {
-        let root = std::env::var_os("JDOE_ROOT")
+        let root = std::env::var_os("QF_ROOT")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
         self.modal_view = self.tab;
@@ -1455,7 +1455,7 @@ impl Workbench {
         self.picker = Some(FilePicker::new(
             save,
             &directory,
-            &format!("{}.jdoe", self.snapshot.title),
+            &format!("{}.qf", self.snapshot.title),
         ));
     }
 
@@ -1534,7 +1534,7 @@ impl Workbench {
         ctx.set_style(style);
         ctx.send_viewport_cmd_to(
             egui::ViewportId::ROOT,
-            egui::ViewportCommand::Title(t("JDoE Home", "JDoE 主窗口").into()),
+            egui::ViewportCommand::Title(t("QingFeng Home", "QingFeng 主窗口").into()),
         );
         self.show_stats = prefs.show_column_stats;
         self.show_graphs = prefs.show_header_graphs;
@@ -1707,7 +1707,7 @@ impl Workbench {
                 }
             });
             // The reference's Data Table toolbar: Data Filter, Tabulate, Graph
-            // Builder, Distribution, Fit Y by X, Fit Model, Recode. Commands JDoE
+            // Builder, Distribution, Fit Y by X, Fit Model, Recode. Commands QingFeng
             // does not have yet are drawn disabled.
             toolbar_group(ui, |ui| {
                 let loaded = available && self.snapshot.loaded;
@@ -2884,7 +2884,7 @@ impl Workbench {
             egui::ViewportId::from_hash_of("data_filter_window"),
             egui::ViewportBuilder::default()
                 .with_icon(crate::icons::application_icon())
-                .with_app_id("org.jdoe.JDoE")
+                .with_app_id("org.qingfeng.QingFeng")
                 .with_title(crate::data_filter::DataFilter::title(&self.snapshot))
                 .with_inner_size([320.0, 600.0])
                 .with_min_inner_size([240.0, 300.0])
@@ -5106,20 +5106,30 @@ impl Workbench {
                 self.prefs_dialog = None;
             }
         }
-        egui::Window::new(t("About JDoE", "关于 JDoE"))
+        egui::Window::new(t("About QingFeng", "关于清风 · QingFeng"))
             .open(&mut self.about_open)
             .resizable(false)
             .show(ctx, |ui| {
-                crate::icons::application_logo(ui, 112.0);
-                ui.heading("JDoE 0.0.1");
-                ui.label(t(
-                    "Design of Experiments and Statistics",
-                    "实验设计与统计分析",
-                ));
-                ui.label(t("Open-source Statistical Analysis", "开源统计分析工作台"));
-                ui.hyperlink_to("https://jdoe.dpdns.org", "https://jdoe.dpdns.org");
-                ui.separator();
-                ui.label("MIT License • Rust / egui • Julia • jlrs");
+                ui.vertical_centered(|ui| {
+                    ui.add_space(4.0);
+                    crate::icons::application_logo(ui, 112.0);
+                    ui.add_space(6.0);
+                    ui.heading(t("QingFeng 0.0.1", "清风 · QingFeng 0.0.1"));
+                    ui.label(
+                        RichText::new(t("Let patterns emerge.", "清风拂来，洞见自生"))
+                            .italics()
+                            .color(Color32::from_gray(90)),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(t(
+                        "Open-Source Interactive Statistical Discovery & DOE Workbench",
+                        "开源交互式统计发现与实验设计工作台",
+                    ));
+                    ui.hyperlink_to("https://jdoe.dpdns.org", "https://jdoe.dpdns.org");
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.weak("MIT License • Rust / egui • Julia • jlrs");
+                });
             });
     }
 
@@ -5487,7 +5497,7 @@ impl Workbench {
                         }
                         if view != Tab::Home {
                             let home = crate::icons::button(ui, crate::icons::Icon::Home, "", true)
-                                .on_hover_text(t("JDoE Home Window", "JDoE 主窗口"));
+                                .on_hover_text(t("QingFeng Home Window", "QingFeng 主窗口"));
                             self.status_tools[0] = home.rect;
                             if home.clicked() {
                                 self.show_view(Tab::Home);
@@ -5655,7 +5665,41 @@ impl Workbench {
             )
             .show(ctx, |ui| {
                 ui.add_enabled_ui(!blocked, |ui| match view {
-                    Tab::Home => self.home(ui),
+                    Tab::Home => {
+                        self.home(ui);
+                        if self.loading() && !self.demo && !cfg!(test) {
+                            egui::Area::new(egui::Id::new("qf_splash_screen"))
+                                .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+                                .order(egui::Order::Foreground)
+                                .show(ctx, |ui| {
+                                    egui::Frame::window(&ctx.style())
+                                        .fill(Color32::WHITE)
+                                        .inner_margin(egui::Margin::symmetric(36, 28))
+                                        .show(ui, |ui| {
+                                            ui.set_min_width(320.0);
+                                            ui.vertical_centered(|ui| {
+                                                crate::icons::application_logo(ui, 112.0);
+                                                ui.add_space(8.0);
+                                                ui.heading(t("QingFeng", "清风 · QingFeng"));
+                                                ui.add_space(2.0);
+                                                ui.label(
+                                                    RichText::new(t(
+                                                        "Let patterns emerge.",
+                                                        "清风拂来，洞见自生",
+                                                    ))
+                                                    .italics()
+                                                    .color(Color32::from_gray(90)),
+                                                );
+                                                ui.add_space(12.0);
+                                                ui.horizontal(|ui| {
+                                                    ui.spinner();
+                                                    ui.weak(self.startup_status());
+                                                });
+                                            });
+                                        });
+                                });
+                        }
+                    }
                     Tab::Data => {
                         let selecting=self.active_request.as_ref().is_some_and(|r|(r["op"]=="column_stats" || r["op"]=="table_summary") || r["op"]=="row_state" && r["kind"]=="select");
                         ui.add_enabled_ui(!self.busy || selecting, |ui| {
@@ -5698,7 +5742,7 @@ impl Workbench {
                                 self.open_picker(request["op"] == "easy_doe_definition_save");
                                 if let Some(picker) = &mut self.picker {
                                     picker.for_easy_doe(request["title"].as_str().unwrap_or("Easy DOE"),
-                                        &format!("{}.jdoe", request["part"]));
+                                        &format!("{}.qf", request["part"]));
                                 }
                                 self.picker_easy = Some(request);
                             } else {
@@ -5720,9 +5764,9 @@ impl Workbench {
         if let Some(mut dialog) = self.classical_doe.take() {
             let is_ff = dialog.kind == crate::classical_doe::ClassicalKind::FullFactorial;
             let title = if is_ff {
-                format!("DOE - {} - JDoE", dialog.kind.title())
+                format!("DOE - {} - QingFeng", dialog.kind.title())
             } else {
-                format!("{} - JDoE", dialog.kind.title())
+                format!("{} - QingFeng", dialog.kind.title())
             };
             let id = egui::ViewportId::from_hash_of(("classical_doe_os_win", dialog.kind.id()));
             let size = if is_ff { [960.0, 680.0] } else { [760.0, 620.0] };
@@ -5732,7 +5776,7 @@ impl Workbench {
                 id,
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
-                    .with_app_id("org.jdoe.JDoE")
+                    .with_app_id("org.qingfeng.QingFeng")
                     .with_title(title)
                     .with_inner_size(size)
                     .with_min_inner_size([560.0, 420.0])
@@ -5773,8 +5817,8 @@ impl Workbench {
                 id,
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
-                    .with_app_id("org.jdoe.JDoE")
-                    .with_title(format!("{} - JDoE", t("Fit Model", "拟合模型")))
+                    .with_app_id("org.qingfeng.QingFeng")
+                    .with_title(format!("{} - QingFeng", t("Fit Model", "拟合模型")))
                     .with_inner_size([840.0, 640.0])
                     .with_min_inner_size([540.0, 400.0])
                     .with_resizable(true),
@@ -5794,12 +5838,12 @@ impl Workbench {
             if let Some(r) = req { self.submit(r); }
         }
 
-        // 3. Tables operations & JDoE Query Builder
+        // 3. Tables operations & QingFeng Query Builder
         if let Some(mut dialog) = self.tables_dialog.take() {
             let mut keep = true;
             let mut req = None;
             let id = egui::ViewportId::from_hash_of(("tables_op_os_win", dialog.command.label()));
-            let title = format!("{} — {} - JDoE", t("Tables", "表"), dialog.command.label());
+            let title = format!("{} — {} - QingFeng", t("Tables", "表"), dialog.command.label());
             let size = if dialog.command == crate::table_menu::Command::QueryBuilder {
                 [880.0, 640.0]
             } else {
@@ -5809,7 +5853,7 @@ impl Workbench {
                 id,
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
-                    .with_app_id("org.jdoe.JDoE")
+                    .with_app_id("org.qingfeng.QingFeng")
                     .with_title(title)
                     .with_inner_size(size)
                     .with_min_inner_size([520.0, 380.0])
@@ -5843,8 +5887,8 @@ impl Workbench {
                 id,
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
-                    .with_app_id("org.jdoe.JDoE")
-                    .with_title(format!("{} - JDoE", t("Bayes Opt Simulator", "贝叶斯优化模拟器")))
+                    .with_app_id("org.qingfeng.QingFeng")
+                    .with_title(format!("{} - QingFeng", t("Bayes Opt Simulator", "贝叶斯优化模拟器")))
                     .with_inner_size([840.0, 620.0])
                     .with_min_inner_size([580.0, 420.0])
                     .with_resizable(true),
@@ -5877,8 +5921,8 @@ impl Workbench {
                 id,
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
-                    .with_app_id("org.jdoe.JDoE")
-                    .with_title(format!("{} - JDoE", t("Sample Size Explorers", "样本大小分析器")))
+                    .with_app_id("org.qingfeng.QingFeng")
+                    .with_title(format!("{} - QingFeng", t("Sample Size Explorers", "样本大小分析器")))
                     .with_inner_size([640.0, 560.0])
                     .with_min_inner_size([460.0, 380.0])
                     .with_resizable(true),
@@ -5902,17 +5946,17 @@ impl Workbench {
             if let Some(r) = req { self.submit(r); }
         }
 
-        // 6. JDoE Document editors (Journal, Notebook, Workflow, Project, App, Dashboard, Add-In, DB)
+        // 6. QingFeng Document editors (Journal, Notebook, Workflow, Project, App, Dashboard, Add-In, DB)
         if let Some(mut dialog) = self.doc_dialog.take() {
             let mut keep = true;
             let mut req = None;
             let id = egui::ViewportId::from_hash_of(("doc_os_win", dialog.kind as u8));
-            let title = format!("{} - JDoE", dialog.kind.title());
+            let title = format!("{} - QingFeng", dialog.kind.title());
             ctx.show_viewport_immediate(
                 id,
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
-                    .with_app_id("org.jdoe.JDoE")
+                    .with_app_id("org.qingfeng.QingFeng")
                     .with_title(title)
                     .with_inner_size([740.0, 580.0])
                     .with_min_inner_size([500.0, 380.0])
@@ -5957,32 +6001,32 @@ impl eframe::App for Workbench {
         }
         self.surface(ctx, Tab::Home);
         for (view, title, id) in [
-            (Tab::Screening, t("Definitive Screening Design - JDoE", "确定性筛选设计 - JDoE").into(), "screening_window"),
-            (Tab::ScreeningFit, t("Fit Definitive Screening - JDoE", "拟合确定性筛选 - JDoE").into(), "screening_fit_window"),
-            (Tab::Augment, t("DOE - Augment Design - JDoE", "实验设计 - 扩充设计 - JDoE").into(), "augment_window"),
+            (Tab::Screening, t("Definitive Screening Design - QingFeng", "确定性筛选设计 - QingFeng").into(), "screening_window"),
+            (Tab::ScreeningFit, t("Fit Definitive Screening - QingFeng", "拟合确定性筛选 - QingFeng").into(), "screening_fit_window"),
+            (Tab::Augment, t("DOE - Augment Design - QingFeng", "实验设计 - 扩充设计 - QingFeng").into(), "augment_window"),
             (
                 Tab::EasyDoe,
-                t("Easy DOE - JDoE", "轻松实验设计 - JDoE").into(),
+                t("Easy DOE - QingFeng", "轻松实验设计 - QingFeng").into(),
                 "easy_doe_window",
             ),
             (
                 Tab::Design,
-                t("DOE - Custom Design - JDoE", "实验设计 - 定制设计 - JDoE").into(),
+                t("DOE - Custom Design - QingFeng", "实验设计 - 定制设计 - QingFeng").into(),
                 "design_window",
             ),
             (
                 Tab::Data,
-                format!("{} - JDoE", self.snapshot.title),
+                format!("{} - QingFeng", self.snapshot.title),
                 "data_window",
             ),
             (
                 Tab::Report,
-                format!("{} - JDoE", self.snapshot.report.title),
+                format!("{} - QingFeng", self.snapshot.report.title),
                 "report_window",
             ),
             (
                 Tab::Script,
-                t("Log - JDoE", "日志 - JDoE").into(),
+                t("Log - QingFeng", "日志 - QingFeng").into(),
                 "script_window",
             ),
         ] {
@@ -6004,7 +6048,7 @@ impl eframe::App for Workbench {
                 egui::ViewportId::from_hash_of(id),
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
-                    .with_app_id("org.jdoe.JDoE")
+                    .with_app_id("org.qingfeng.QingFeng")
                     .with_title(title)
                     .with_inner_size(if view == Tab::EasyDoe { [1360.0, 1080.0] } else { [1120.0, 760.0] })
                     .with_min_inner_size([700.0, 450.0]),
@@ -6042,7 +6086,7 @@ impl eframe::App for Workbench {
 
 /// On Linux Wayland, compositors ignore cross-window `focus_window()` and
 /// `Minimized(false)` from another surface. On KDE Plasma 6 (KWin), a tiny
-/// ephemeral KWin script un-minimizes and activates `JDoE Home` without
+/// ephemeral KWin script un-minimizes and activates `QingFeng Home` without
 /// minimizing the current data/report window.
 #[cfg(target_os = "linux")]
 fn activate_home_on_wayland(ctx: &egui::Context) {
@@ -6062,18 +6106,18 @@ fn activate_home_on_wayland(ctx: &egui::Context) {
     if let Some(bin) = qdbus {
         std::thread::spawn(move || {
             let script_path = std::env::temp_dir().join(format!(
-                "jdoe-focus-home-{}.js",
+                "qingfeng-focus-home-{}.js",
                 std::process::id()
             ));
             let js = "for (const w of workspace.windowList()) {\n\
-                if (w.caption === \"JDoE Home\" || w.caption === \"JDoE 主窗口\") {\n\
+                if (w.caption === \"QingFeng Home\" || w.caption === \"QingFeng 主窗口\") {\n\
                     w.minimized = false;\n\
                     workspace.activeWindow = w;\n\
                     break;\n\
                 }\n\
             }\n";
             if std::fs::write(&script_path, js).is_ok() {
-                let name = "jdoe_focus_home";
+                let name = "qf_focus_home";
                 let _ = std::process::Command::new(bin)
                     .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", name])
                     .output();
@@ -6567,7 +6611,7 @@ pub fn render_table_check(engine: Engine, directory: &std::path::Path) -> Result
         return Err("Typed input did not create and populate one data row".into());
     }
     draw(&mut app, "entered-data.png", vec![])?;
-    let native = directory.join("entry-roundtrip.jdoe");
+    let native = directory.join("entry-roundtrip.qf");
     app.submit(native!({"op":"save","path":native}));
     wait(&mut app)?;
     app.submit(native!({"op":"close"}));
@@ -7030,10 +7074,10 @@ pub fn render_check(engine: Engine, directory: &std::path::Path) -> Result<(), S
     app.prefs_dialog = None;
     let script = app.scripts.new_document(
         ScriptLanguage::Julia,
-        "using JDoE\n\nprintln(\"Hello from Julia\")\nsum(1:10)\n".into(),
+        "using QingFeng\n\nprintln(\"Hello from Julia\")\nsum(1:10)\n".into(),
     );
     app.submit(native!({"op":"run_julia_script", "script_document": script,
-        "source":"using JDoE\nprintln(\"Hello from Julia\")\nsum(1:10)"}));
+        "source":"using QingFeng\nprintln(\"Hello from Julia\")\nsum(1:10)"}));
     wait(&mut app)?;
     frame(&mut app, Tab::Home, "julia-script.png", vec![])?;
     frame(&mut app, Tab::Home, "julia-script.png", vec![])?;
@@ -7150,7 +7194,7 @@ mod tests {
                 entry_table(&mut app, &ctx);
                 app.tab = Tab::Data;
                 app.dirty = dirty;
-                app.saved_path = Some("saved-design.jdoe".into());
+                app.saved_path = Some("saved-design.qf".into());
                 app.snapshot.report.ok = true;
                 app.snapshot.report_text = "Existing analysis".into();
                 app.output = "Existing log".into();
@@ -7180,7 +7224,7 @@ mod tests {
                 assert!(app.custom_design.preview.is_none());
                 assert_eq!(app.custom_design.request("custom_design_preview")["runs"], 8);
                 assert_eq!(app.dirty, dirty);
-                assert_eq!(app.saved_path.as_deref(), Some("saved-design.jdoe"));
+                assert_eq!(app.saved_path.as_deref(), Some("saved-design.qf"));
                 assert_eq!(app.selected_cell, Some((2, 0)));
                 assert_eq!(app.snapshot.report_text, "Existing analysis");
                 assert_eq!(app.output, "Existing log");
@@ -7197,7 +7241,7 @@ mod tests {
         entry_table(&mut app, &ctx);
         app.tab = Tab::Data;
         app.dirty = false;
-        app.saved_path = Some("saved-design.jdoe".into());
+        app.saved_path = Some("saved-design.qf".into());
         app.snapshot.report.ok = true;
         app.column_stats = native!({"name":"A"});
         let definition = app.custom_design.request("custom_design_preview");
@@ -7212,7 +7256,7 @@ mod tests {
         assert_eq!(app.focus_view, None);
         assert!(!app.design_open && !app.dirty);
         assert_eq!(app.custom_design.request("custom_design_preview"), definition);
-        assert_eq!(app.saved_path.as_deref(), Some("saved-design.jdoe"));
+        assert_eq!(app.saved_path.as_deref(), Some("saved-design.qf"));
         assert_eq!(app.column_stats["name"], "A");
         assert!(!app.error.is_empty());
 
@@ -7570,26 +7614,26 @@ mod tests {
     #[test]
     fn saving_before_opening_waits_for_both_edit_and_save_replies() {
         let (mut app, requests, events) = workbench();
-        app.saved_path = Some("/tmp/current.jdoe".into());
+        app.saved_path = Some("/tmp/current.qf".into());
         app.edit = Some(EditCell {
             row: 1,
             column: "Yield".into(),
             value: "91.5".into(),
             focus: false,
         });
-        app.submit(native!({"op":"open","path":"/tmp/next.jdoe"}));
+        app.submit(native!({"op":"open","path":"/tmp/next.qf"}));
         assert!(requests.try_recv().is_err());
         app.resolve_replace(ReplaceChoice::Save);
         assert_eq!(requests.try_recv().unwrap()["op"], "set_cell");
         complete(&mut app, &events, "set_cell", true);
         let save = requests.try_recv().unwrap();
         assert_eq!(save["op"], "save");
-        assert_eq!(save["path"], "/tmp/current.jdoe");
+        assert_eq!(save["path"], "/tmp/current.qf");
         assert!(requests.try_recv().is_err());
         complete(&mut app, &events, "save", true);
         let open = requests.try_recv().unwrap();
         assert_eq!(open["op"], "open");
-        assert_eq!(open["path"], "/tmp/next.jdoe");
+        assert_eq!(open["path"], "/tmp/next.qf");
         assert!(app.after_save.is_none());
     }
 
@@ -7597,7 +7641,7 @@ mod tests {
     fn a_failed_save_cancels_quit_and_preserves_dirty_state() {
         let (mut app, requests, events) = workbench();
         app.dirty = true;
-        app.saved_path = Some("/tmp/current.jdoe".into());
+        app.saved_path = Some("/tmp/current.qf".into());
         app.submit(native!({"op":"app_quit"}));
         app.resolve_replace(ReplaceChoice::Save);
         assert_eq!(requests.try_recv().unwrap()["op"], "save");
@@ -7639,7 +7683,7 @@ mod tests {
         assert_eq!(requests.try_recv().unwrap()["op"], "save");
         complete(&mut app, &events, "save", true);
         app.save_current();
-        assert_eq!(requests.try_recv().unwrap()["path"], "/tmp/my-table.jdoe");
+        assert_eq!(requests.try_recv().unwrap()["path"], "/tmp/my-table.qf");
         assert!(app.picker.is_none());
     }
 
@@ -7755,7 +7799,7 @@ mod tests {
     #[test]
     fn export_does_not_change_native_save_target_or_unsaved_edits() {
         let (mut app, requests, events) = workbench();
-        app.saved_path = Some("/tmp/original.jdoe".into());
+        app.saved_path = Some("/tmp/original.qf".into());
         app.snapshot.loaded = true;
         app.dirty = true;
         app.submit(native!({"op":"export", "path":"/tmp/export.csv"}));
@@ -7763,7 +7807,7 @@ mod tests {
         complete(&mut app, &events, "export", true);
         assert!(app.dirty);
         app.save_current();
-        assert_eq!(requests.try_recv().unwrap()["path"], "/tmp/original.jdoe");
+        assert_eq!(requests.try_recv().unwrap()["path"], "/tmp/original.qf");
     }
 
     #[test]
@@ -7773,9 +7817,9 @@ mod tests {
                 let (mut app, requests, events) = workbench();
                 app.snapshot.loaded = initially_loaded;
                 app.snapshot.table_generation = 8;
-                app.saved_path = initially_loaded.then(|| "/tmp/old.jdoe".into());
+                app.saved_path = initially_loaded.then(|| "/tmp/old.qf".into());
                 app.selected_column = "Old column".into();
-                app.submit(native!({"op":"run_julia_script", "source":"using JDoE"}));
+                app.submit(native!({"op":"run_julia_script", "source":"using QingFeng"}));
                 assert_eq!(requests.try_recv().unwrap()["op"], "run_julia_script");
                 let mut response = reply(ok);
                 response.snapshot = Some(Snapshot {

@@ -36,7 +36,7 @@ pub const OTHER: u32 = 1 << 20;
 pub const ALL_DATA: u32 = DATA_TABLE | EXCEL | TEXT | OTHER_DATA;
 pub const ALL: u32 = ALL_DATA | SCRIPT | OTHER;
 
-/// File kind by extension, limited to what JDoE opens.
+/// File kind by extension, limited to what QingFeng opens.
 pub fn kind(path: &str) -> u32 {
     let extension = Path::new(path)
         .extension()
@@ -44,7 +44,7 @@ pub fn kind(path: &str) -> u32 {
         .unwrap_or("")
         .to_lowercase();
     match extension.as_str() {
-        "jdoe" | "jmp" => DATA_TABLE,
+        "qf" | "jmp" => DATA_TABLE,
         "xlsx" | "xlsm" | "xls" => EXCEL,
         "csv" | "txt" | "tsv" | "dat" => TEXT,
         "sqlite" | "sqlite3" | "db" | "parquet" | "h5" | "hdf5" | "arrow" | "json" => OTHER_DATA,

@@ -1,18 +1,18 @@
-using Test, JDoE, JDoEStats, JDoEData, JDoECore, JDoEScript, JDoEPlatforms
+using Test, QingFeng, QFStats, QFData, QFCore, QFScript, QFPlatforms
 using LinearAlgebra, Random
 
-screen_call(op; kwargs...) = JDoE.desktop_dispatch(
-    JDoE._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kwargs)...)))
+screen_call(op; kwargs...) = QingFeng.desktop_dispatch(
+    QingFeng._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kwargs)...)))
 
 withenv("XDG_CONFIG_HOME" => mktempdir()) do
     @testset "Exact conference construction and screening fits" begin
         for n in (4, 6, 8, 12, 14, 18, 20, 24, 30, 32, 38)
-            C = JDoEStats._paley_conference(n)
+            C = QFStats._paley_conference(n)
             @test C'C == (n-1)I(n)
             @test all(iszero, diag(C))
             @test all(v -> v in (-1,0,1), C)
         end
-        @test JDoEStats._paley_conference(10) === nothing
+        @test QFStats._paley_conference(10) === nothing
         for k in (2, 3, 4, 5, 6, 7, 8)
             fs = [continuous_factor("X$i", -1, 1) for i in 1:k]
             d = definitive_screening_design(fs; seed=11)
@@ -67,7 +67,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
     end
     @testset "Desktop screening preview, table, fit and persistence" begin
         screen_call("new")
-        active = JDoE.SESSION[].table
+        active = QingFeng.SESSION[].table
         factors = [Dict("name" => i==1 ? "温度*℃" : "X$i", "kind"=>"continuous", "low"=>-1, "high"=>1,
             "units" => i==1 ? "℃" : "") for i in 1:5]
         responses = [Dict("name"=>"Y\"响应", "goal"=>"maximize", "units"=>"g/L", "detection_lower"=>"0.1")]
@@ -75,17 +75,17 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         spec = screen_call("dsd_spec";args...)
         @test spec["ok"] && first(spec["data"]["orders"]) == 6
         @test first(spec["data"]["runs"]) == 13
-        @test JDoE.SESSION[].table === active
+        @test QingFeng.SESSION[].table === active
         preview = screen_call("dsd_preview";args...,order=6)
         @test preview["ok"]
         id = preview["data"]["preview_id"]
         @test preview["data"]["orthogonal"] && preview["data"]["rank"] == 6
         @test length(preview["data"]["rows"]) == 13
-        @test JDoE.SESSION[].table === active
+        @test QingFeng.SESSION[].table === active
         @test !screen_call("dsd_preview";args...,order=10)["ok"]
         @test !screen_call("dsd_table";preview_id=id+1)["ok"]
         @test screen_call("dsd_table";preview_id=id)["ok"]
-        table = JDoE.SESSION[].table
+        table = QingFeng.SESSION[].table
         @test n_rows(table) == 13 && all(ismissing, column(table,"Y\"响应").data)
         @test only(column(table,"温度*℃").properties).text == "℃"
         @test only(column(table,"Y\"响应").properties).text == "g/L"
@@ -103,13 +103,13 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test fit["ok"]
         @test fit["data"]["n"] == 13 && fit["data"]["rmse"] < 0.002
         @test occursin("Parameter Estimates",fit["data"]["report_text"])
-        @test JDoE.SESSION[].table === table
+        @test QingFeng.SESSION[].table === table
         # Editing the same table refits its current values; replacing the table
         # invalidates the column/source token even when names are unchanged.
         column(table,"Y\"响应").data[1] = missing
         fit2 = screen_call("dsd_fit";fitting...)
         @test fit2["ok"] && fit2["data"]["n"] == 12
-        path = joinpath(mktempdir(),"screening.jdoe")
+        path = joinpath(mktempdir(),"screening.qf")
         save_table(table,path)
         restored = load_table(path)
         @test isequal(column(restored,"Y\"响应").data,column(table,"Y\"响应").data)

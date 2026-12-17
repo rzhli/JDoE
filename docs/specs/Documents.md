@@ -1,4 +1,4 @@
-# Document layer (P6) — `JDoEDoc`: journals, projects, workflows, notebooks, apps, add-ins
+# Document layer (P6) — `QFDoc`: journals, projects, workflows, notebooks, apps, add-ins
 
 The reference ships five document families beside data tables: journals
 (`.jrn`), projects (`.jmpprj`), workflows (`.jmpflow`), notebooks
@@ -6,7 +6,7 @@ The reference ships five document families beside data tables: journals
 add-ins (`.jmpaddin`) and the Application Builder (`.jmpappsource` /
 `.jmpapp`). The vault holds every interesting one **as plain
 script-dialect text** except the add-in (a ZIP), so the P5 parser does the
-reading. `JDoEDoc` gives each family a model, a reader, a writer and tests
+reading. `QFDoc` gives each family a model, a reader, a writer and tests
 that round-trip the reference samples. Where the installed tree is silent
 the choice is marked *Inferred*.
 
@@ -79,17 +79,17 @@ the choice is marked *Inferred*.
 
 ## 2. Decisions (Inferred where the tree is silent)
 
-- **Package `JDoEDoc`** depends on `JDoECore` / `JDoEData` / `JDoEScript`
+- **Package `QFDoc`** depends on `QFCore` / `QFData` / `QFScript`
   plus **`CodecZlib` and `ZipArchives`**, chosen from presented options on
   2026-11-03 (both were already in the dependency graph, so adopting them
   needed no downloads). `CodecZlib` decodes the journals' zlib picture
   streams; `ZipArchives` reads/writes add-in packages and the zip-packed
   project. `Base` in Julia 1.13 exposes no libdeflate / zlib entry points,
   which is why a library is needed at all.
-- **File extensions are JDoE-branded** (no JMP extensions are written):
-  `.jdoejrn`, `.jdoeprj`, `.jdoeflow`, `.jdoenb`, `.jdoeapp`, `.jdoeaddin`.
+- **File extensions are QingFeng-branded** (no JMP extensions are written):
+  `.qfjrn`, `.qfprj`, `.qfflow`, `.qfnb`, `.qfapp`, `.qfaddin`.
   The *grammar* mirrors the observed text dialects, with our header comment
-  (`// JDoE journal` style) replacing the reference version header.
+  (`// QingFeng journal` style) replacing the reference version header.
 - **Journal model**: `Journal` = ordered items; each item is a `ReportNode`
   (any platform report's root), a `TextNode`, a `PictureNode` (decoded PNG
   bytes) or an `OpaqueNode` (re-parseable source text of a box outside the
@@ -162,7 +162,7 @@ the choice is marked *Inferred*.
 
 ## 4. Tests
 
-`packages/JDoEDoc/test/runtests.jl`, 235 assertions. Journal: synthetic
+`packages/QFDoc/test/runtests.jl`, 235 assertions. Journal: synthetic
 append of a live report + table + picture with save/load, plus the
 reference `White_Polymer.jrn` (item count, the picture decodes to a
 47907-byte PNG with signature and IEND, opaque preservation, count-equal
@@ -173,8 +173,8 @@ including references and assets) plus a synthetic two-step run through a
 shared `ScriptEnv`. Add-in: the `Simple Calculator.jmpaddin` (id / name,
 4 entries, menu-command view) and a save/load round trip. App: all 14
 samples (fields equal, full text idempotent). Notebook: a run-all /
-export / save-load cycle. `JDoEData` (484), `JDoEScript` (141) and
-`JDoEPlatforms` (409) confirm the script-layer additions are additive.
+export / save-load cycle. `QFData` (484), `QFScript` (141) and
+`QFPlatforms` (409) confirm the script-layer additions are additive.
 
 ## 5. Deferred (also in ROADMAP P6)
 

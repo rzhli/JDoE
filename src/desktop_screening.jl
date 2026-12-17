@@ -9,7 +9,7 @@ function _dsd_spec(request)
     2 <= length(spec.factors) <= 30 || throw(ArgumentError("Specify 2–30 continuous factors."))
     all(f -> f.kind == :continuous, spec.factors) || throw(ArgumentError("This definitive screening builder supports continuous factors. Use Custom Design for categorical factors."))
     # Only exact constructions are offered by this desktop workflow.
-    orders = [n for n in 2:2:40 if n >= length(spec.factors) && (n == 2 || JDoEStats._paley_conference(n) !== nothing)]
+    orders = [n for n in 2:2:40 if n >= length(spec.factors) && (n == 2 || QFStats._paley_conference(n) !== nothing)]
     return spec, orders
 end
 
@@ -32,10 +32,10 @@ function _desktop_screening(request, operation)
         names = _desktop_names(request, "factors")
         method = Symbol(_desktop_string(request, "method"; default = "main"))
         max_added = _desktop_integer(request, "max_added"; default = 4, min = 0, max = 20)
-        result = JDoEStats.fit_definitive_screening(table, response, names; method, max_added)
+        result = QFStats.fit_definitive_screening(table, response, names; method, max_added)
         fit = result.fit
-        children = JDoEPlatforms._sls_core_nodes(fit, 0.95; intervals = true)
-        push!(children, OutlineNode("Effect Tests", JDoEPlatforms._effect_test_table(fit.effect_tests)))
+        children = QFPlatforms._sls_core_nodes(fit, 0.95; intervals = true)
+        push!(children, OutlineNode("Effect Tests", QFPlatforms._effect_test_table(fit.effect_tests)))
         append!(children, TextNode.(fit.warnings))
         method == :bic && push!(children, TextNode("Forward BIC selection retains all main effects and at least two residual degrees of freedom. Post-selection p-values and confidence intervals are exploratory."))
         report = AnalysisReport(:FitModel, Dict(:Y => [Symbol(response)], :effects => fit.effects), OutlineNode("Screening fit: $response", children))
@@ -63,7 +63,7 @@ function _desktop_screening(request, operation)
     order in orders || throw(ArgumentError("Choose one of the available exact conference orders."))
     seed = _desktop_integer(request, "seed"; default = 12345)
     run_order = Symbol(_desktop_string(request, "run_order"; default = "randomize"))
-    result = JDoEStats.definitive_screening_design(spec.factors; responses = spec.responses,
+    result = QFStats.definitive_screening_design(spec.factors; responses = spec.responses,
         extra_runs = order - length(spec.factors), seed, run_order)
     table = deepcopy(result.table)
     for response in table.metadata["doe"]["responses"], key in ("lower", "upper", "importance")
@@ -79,17 +79,17 @@ function _desktop_screening(request, operation)
     end
     # A minimal DSD is often saturated for all squares; save an estimable main
     # model as the directly executable script. The fit window selects curvature.
-    ms = JDoEStats.model_script(spec.factors, JDoEStats.main_effects_model(length(spec.factors)), spec.responses)
+    ms = QFStats.model_script(spec.factors, QFStats.main_effects_model(length(spec.factors)), spec.responses)
     table.table_scripts = [s for s in table.table_scripts if s.name != "Model"]
     if !isempty(spec.responses)
         ms = chop(ms) * ", Run());"
         push!(table.table_scripts, TableScript("Model", ms))
     end
-    X, _ = JDoEStats.model_matrix(result.rows, spec.factors, JDoEStats.main_effects_model(length(spec.factors)))
+    X, _ = QFStats.model_matrix(result.rows, spec.factors, QFStats.main_effects_model(length(spec.factors)))
     _DSD_PREVIEW_ID[] += 1
     _DSD_PREVIEW[] = (id = _DSD_PREVIEW_ID[], table, script = result.script)
     return Dict("preview_id" => _DSD_PREVIEW_ID[], "runs" => n_rows(table), "order" => order,
-        "orthogonal" => result.info[:orthogonal], "rank" => JDoEStats.LinearAlgebra.rank(X),
+        "orthogonal" => result.info[:orthogonal], "rank" => QFStats.LinearAlgebra.rank(X),
         "parameters" => length(spec.factors) + 1, "columns" => [f.name for f in spec.factors],
         "rows" => [[string(column(table, f.name).data[i]) for f in spec.factors] for i in 1:n_rows(table)])
 end

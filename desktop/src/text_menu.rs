@@ -11,7 +11,7 @@ struct PendingPaste {
 }
 
 fn paste_key() -> egui::Id {
-    egui::Id::new("jdoe_pending_text_paste")
+    egui::Id::new("qf_pending_text_paste")
 }
 
 /// Synchronously read text from the OS clipboard when possible.
@@ -116,8 +116,8 @@ fn splice_paste(
 pub fn attach(resp: &egui::Response, text: &mut String, singleline: bool) -> bool {
     let ctx = &resp.ctx;
     let id = resp.id;
-    let sel_key = id.with("jdoe_ctx_sel");
-    let prev_sel_key = id.with("jdoe_ctx_prev_sel");
+    let sel_key = id.with("qf_ctx_sel");
+    let prev_sel_key = id.with("qf_ctx_prev_sel");
 
     let cur_sel = current_selection(ctx, id, text);
     let prev_sel: Option<(usize, usize)> = ctx.data(|d| d.get_temp(prev_sel_key)).flatten();

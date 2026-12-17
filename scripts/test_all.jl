@@ -7,7 +7,7 @@
 #
 # `Pkg.resolve()` runs first: when a sibling package gains a dependency in
 # its own Project.toml, the root Manifest keeps the old dependency list and
-# `using JDoE` fails at the root even though every per-package `Pkg.test`
+# `using QingFeng` fails at the root even though every per-package `Pkg.test`
 # (which builds its own sandbox) stays green. The smoke load below turns
 # that otherwise silent precompile failure into a hard error.
 using Pkg
@@ -15,7 +15,7 @@ using Pkg
 root = normpath(joinpath(@__DIR__, ".."))
 Pkg.activate(root)
 
-const SIBLINGS = ("JDoECore", "JDoEData", "JDoEStats", "JDoEPlatforms", "JDoEGraph", "JDoEScript", "JDoEDoc", "JDoEConnectors")
+const SIBLINGS = ("QFCore", "QFData", "QFStats", "QFPlatforms", "QFGraph", "QFScript", "QFDoc", "QFConnectors")
 
 if VERSION < v"1.11"
     for pkg in SIBLINGS
@@ -26,12 +26,12 @@ Pkg.resolve()
 Pkg.instantiate()
 
 println("\n=== root smoke load ===")
-run(`$(Base.julia_cmd()) --project=$root -e 'using JDoE; println("root environment loads JDoE")'`)
+run(`$(Base.julia_cmd()) --project=$root -e 'using QingFeng; println("root environment loads QingFeng")'`)
 println("\n=== fresh-process desktop startup ===")
 run(`$(Base.julia_cmd()) --startup-file=no --project=$root $(joinpath(root, "test", "startup.jl"))`)
 
 failed = String[]
-for pkg in (SIBLINGS..., "JDoE")
+for pkg in (SIBLINGS..., "QingFeng")
     println("\n=== testing ", pkg, " ===")
     try
         Pkg.test(pkg)

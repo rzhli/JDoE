@@ -1,10 +1,10 @@
-using Test, JDoE, JDoECore, JDoEData, JDoEStats
+using Test, QingFeng, QFCore, QFData, QFStats
 
-stat_dispatch(op; kwargs...) = JDoE.desktop_dispatch(JDoE._desktop_native(
+stat_dispatch(op; kwargs...) = QingFeng.desktop_dispatch(QingFeng._desktop_native(
     Dict{String,Any}("op"=>op, (String(k)=>v for (k,v) in kwargs)...)))
 function stat_setup(table)
-    JDoE.SESSION[] = Session(table, "statistics source", ["keep"])
-    JDoE._desktop_clear_report!()
+    QingFeng.SESSION[] = Session(table, "statistics source", ["keep"])
+    QingFeng._desktop_clear_report!()
     stat_dispatch("refresh")["snapshot"]["table_generation"]
 end
 stat_col(reply, name) = only(c for c in reply["data"]["columns"] if c["name"] == name)
@@ -18,7 +18,7 @@ stat_col(reply, name) = only(c for c in reply["data"]["columns"] if c["name"] ==
         Column("text", Union{Missing,String}["", "B", missing, "B"])])
     generation = stat_setup(table)
     report = AnalysisReport(:Distribution,Dict(),OutlineNode("Keep",[TextNode("Read-only summary")]))
-    JDoE.LAST_REPORT[] = report
+    QingFeng.LAST_REPORT[] = report
     table.row_states.hidden[1] = true
     table.row_states.excluded[3] = true
     table.row_states.selected[3] = true
@@ -45,8 +45,8 @@ stat_col(reply, name) = only(c for c in reply["data"]["columns"] if c["name"] ==
     @test stat_col(call(;terms,invert=true),"x")["mean"] == 1
     @test !call(;table_generation=generation-1)["ok"]
     @test !call(;bins=0)["ok"] && !call(;join="invalid")["ok"]
-    @test table.row_states == states && JDoE.LAST_REPORT[] === report
-    @test JDoE.SESSION[].script == ["keep"]
+    @test table.row_states == states && QingFeng.LAST_REPORT[] === report
+    @test QingFeng.SESSION[].script == ["keep"]
     @test stat_dispatch("refresh")["snapshot"]["page"] == page
 
     many = DataTable("Many";columns=[Column("x",collect(1.0:601.0)),Column("id",string.(1:601))])
@@ -81,18 +81,18 @@ end
     for kw in [(columns=String[],),(columns=["A name","A name"],),(columns=["text"],),
         (name="B",),(statistic="bad",),(table_generation=generation-1,)]
         @test !call("row_statistics_apply";kw...)["ok"]
-        @test n_cols(table) == 3 && JDoE.SESSION[].script == ["keep"]
+        @test n_cols(table) == 3 && QingFeng.SESSION[].script == ["keep"]
         @test all(isequal(a.data,b.data) for (a,b) in zip(table.columns,before.columns))
     end
     result = call("row_statistics_apply")
     @test result["ok"] && result["data"]["applied"] && n_cols(table) == 4
     @test isequal(column(table,"Result").data,Union{Missing,Float64}[2,5,3,missing])
     @test get_property(column(table,"Result"),Formula) !== nothing
-    @test length(JDoE.SESSION[].script) == 2
+    @test length(QingFeng.SESSION[].script) == 2
     @test stat_dispatch("set_cell";row=1,column="B",value="9")["ok"]
     @test column(table,"Result").data[1] == 5
     mktempdir() do dir
-        path = joinpath(dir,"rows.jdoe")
+        path = joinpath(dir,"rows.qf")
         save_table(table,path)
         restored = load_table(path)
         column(restored,"B").data[1] = 13
@@ -103,9 +103,9 @@ end
 
 isfile(joinpath(@__DIR__,"../examples/bioprocess-timing/day14-raw.xlsx")) &&
 @testset "Bioprocess source screenshot values" begin
-    source = JDoE._optional_call(:JDoEConnectors,:prepare_excel_import,
+    source = QingFeng._optional_call(:QFConnectors,:prepare_excel_import,
         joinpath(@__DIR__,"../examples/bioprocess-timing/day14-raw.xlsx"); sheet="TREM_iDOE_long_pub(D14)")
-    table = JDoE._optional_call(:JDoEConnectors,:read_excel_import,source,Dict{String,Any}())
+    table = QingFeng._optional_call(:QFConnectors,:read_excel_import,source,Dict{String,Any}())
     generation = stat_setup(table)
     reply = stat_dispatch("table_summary";table_generation=generation)
     @test reply["ok"] && reply["data"]["rows"] == 78 && length(reply["data"]["columns"]) == 20

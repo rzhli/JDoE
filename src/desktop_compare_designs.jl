@@ -21,19 +21,19 @@ function _op_compare_designs(request::DesktopObject, ::String)
     elseif dt2 !== nothing
         c2 = Set(c.name for c in dt2.columns if c.data_type == :Numeric)
         shared = [c.name for c in dt1.columns if c.name in c1 && c.name in c2]
-        non_resp = [n for n in shared if !JDoEData.has_property(column(dt1, n), JDoEData.ResponseLimits) &&
+        non_resp = [n for n in shared if !QFData.has_property(column(dt1, n), QFData.ResponseLimits) &&
                     !(lowercase(n) in ("y", "yield", "response", "resp"))]
         isempty(non_resp) ? shared : non_resp
     else
         # Exclude columns explicitly marked Response or ResponseLimits, or trailing response-named column when others exist
         non_resp = [c.name for c in dt1.columns if c.name in c1 &&
-                    !JDoEData.has_property(c, JDoEData.ResponseLimits) &&
+                    !QFData.has_property(c, QFData.ResponseLimits) &&
                     !(lowercase(c.name) in ("y", "yield", "response", "resp"))]
         isempty(non_resp) ? [c.name for c in dt1.columns if c.name in c1] : non_resp
     end
     length(eligible) >= 1 || throw(ArgumentError("Compare Designs requires at least one shared continuous factor column."))
     # Keep only columns with non-degenerate numeric bounds in dt1 (and dt2 if provided)
-    factors = JDoEStats.DOEFactor[]
+    factors = QFStats.DOEFactor[]
     for name in eligible
         has_column(dt1, name) || throw(ArgumentError("Factor '$name' is not in the active table."))
         v1 = Float64[Float64(v) for v in column(dt1, name).data if v isa Real && !(v isa Bool) && isfinite(v)]
@@ -50,16 +50,16 @@ function _op_compare_designs(request::DesktopObject, ::String)
     end
     !isempty(factors) || throw(ArgumentError("Compare Designs needs at least one continuous factor with finite low < high."))
 
-    e1 = JDoEStats.evaluate_existing_design(dt1, factors; model = model)
+    e1 = QFStats.evaluate_existing_design(dt1, factors; model = model)
     name1 = isempty(dt1.name) ? "Design 1 (Active)" : dt1.name
     if dt2 === nothing
-        ref_res = JDoEStats.custom_design(factors, e1.terms; runs = e1.n, criterion = :d, starts = 6, seed = 42)
+        ref_res = QFStats.custom_design(factors, e1.terms; runs = e1.n, criterion = :d, starts = 6, seed = 42)
         dt2 = ref_res.table
         name2 = "Reference D-Optimal ($(e1.n) runs)"
     else
         name2 = isempty(dt2.name) ? basename(second_path) : dt2.name
     end
-    e2 = JDoEStats.evaluate_existing_design(dt2, factors; model = model)
+    e2 = QFStats.evaluate_existing_design(dt2, factors; model = model)
 
     eff_rows = Any[
         Any["Runs (N)", e1.n, e2.n, e2.n > 0 ? e1.n / e2.n : NaN],

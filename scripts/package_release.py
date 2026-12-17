@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Package self-contained offline JDoE release bundles and OS installers for
+"""Package self-contained offline QingFeng release bundles and OS installers for
 Linux (.tar.gz + .deb + Arch .pkg.tar.zst) and Windows (.zip + NSIS -setup.exe).
 
 Each self-contained bundle embeds:
-  - bin/jdoe-desktop(.exe)
+  - bin/qingfeng-desktop(.exe)
   - julia/                      matched Julia 1.13 runtime (docs & C headers pruned)
   - depot/{packages,artifacts}  exact offline Julia package & JLL artifact set
   - Project.toml + Manifest.toml
@@ -204,16 +204,16 @@ def stage_payload(
         copy_offline_depot(depot_dir, stage / "depot", platform)
 
     if platform == "linux":
-        launcher = stage / "jdoe"
+        launcher = stage / "qingfeng"
         if self_contained:
             launcher.write_text(
                 "#!/usr/bin/env bash\n"
                 "set -euo pipefail\n"
                 "SELF_DIR=\"$(cd \"$(dirname \"$(readlink -f \"$0\")\")\" && pwd)\"\n"
                 "JULIA_DIR=\"$SELF_DIR/julia\"\n"
-                "USER_DEPOT=\"${XDG_DATA_HOME:-$HOME/.local/share}/jdoe/depot\"\n"
+                "USER_DEPOT=\"${XDG_DATA_HOME:-$HOME/.local/share}/qingfeng/depot\"\n"
                 "mkdir -p \"$USER_DEPOT\"\n"
-                "export JDOE_ROOT=\"$SELF_DIR\"\n"
+                "export QF_ROOT=\"$SELF_DIR\"\n"
                 "export JLRS_JULIA_DIR=\"$JULIA_DIR\"\n"
                 "export JULIA_PROJECT=\"$SELF_DIR\"\n"
                 "export JULIA_PKG_OFFLINE=\"true\"\n"
@@ -222,7 +222,7 @@ def stage_payload(
                 "export JULIA_NUM_THREADS=\"${JULIA_NUM_THREADS:-2}\"\n"
                 "export JULIA_NUM_PRECOMPILE_TASKS=\"${JULIA_NUM_PRECOMPILE_TASKS:-4}\"\n"
                 "export LD_LIBRARY_PATH=\"$JULIA_DIR/lib:$JULIA_DIR/lib/julia${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"\n"
-                "exec \"$SELF_DIR/bin/jdoe-desktop\" \"$@\"\n",
+                "exec \"$SELF_DIR/bin/qingfeng-desktop\" \"$@\"\n",
                 encoding="utf-8",
             )
             precompile_sh = bin_dir / "precompile.sh"
@@ -231,9 +231,9 @@ def stage_payload(
                 "set -euo pipefail\n"
                 "SELF_DIR=\"$(cd \"$(dirname \"$(readlink -f \"$0\")\")/..\" && pwd)\"\n"
                 "JULIA_DIR=\"$SELF_DIR/julia\"\n"
-                "TARGET_DEPOT=\"${1:-${XDG_DATA_HOME:-$HOME/.local/share}/jdoe/depot}\"\n"
+                "TARGET_DEPOT=\"${1:-${XDG_DATA_HOME:-$HOME/.local/share}/qingfeng/depot}\"\n"
                 "mkdir -p \"$TARGET_DEPOT\"\n"
-                "export JDOE_ROOT=\"$SELF_DIR\"\n"
+                "export QF_ROOT=\"$SELF_DIR\"\n"
                 "export JLRS_JULIA_DIR=\"$JULIA_DIR\"\n"
                 "export JULIA_PROJECT=\"$SELF_DIR\"\n"
                 "export JULIA_PKG_OFFLINE=\"true\"\n"
@@ -242,7 +242,7 @@ def stage_payload(
                 "export JULIA_NUM_THREADS=\"${JULIA_NUM_THREADS:-2}\"\n"
                 "export JULIA_NUM_PRECOMPILE_TASKS=\"${JULIA_NUM_PRECOMPILE_TASKS:-4}\"\n"
                 "exec \"$JULIA_DIR/bin/julia\" --startup-file=no --project=\"$SELF_DIR\" "
-                "-e 'using Pkg; Pkg.offline(true); Pkg.precompile([\"JDoE\", \"JlrsCore\"])'\n",
+                "-e 'using Pkg; Pkg.offline(true); Pkg.precompile([\"QingFeng\", \"JlrsCore\"])'\n",
                 encoding="utf-8",
             )
             precompile_sh.chmod(0o755)
@@ -252,20 +252,20 @@ def stage_payload(
                 "set -euo pipefail\n"
                 "SELF_DIR=\"$(cd \"$(dirname \"$(readlink -f \"$0\")\")\" && pwd)\"\n"
                 "if ! command -v julia >/dev/null 2>&1; then\n"
-                "  echo \"JDoE requires Julia >= 1.11 on PATH (https://julialang.org).\" >&2\n"
+                "  echo \"QingFeng requires Julia >= 1.11 on PATH (https://julialang.org).\" >&2\n"
                 "  exit 1\n"
                 "fi\n"
                 "JULIA_DIR=\"$(julia --startup-file=no -e 'print(dirname(Sys.BINDIR))')\"\n"
-                "export JDOE_ROOT=\"$SELF_DIR\"\n"
+                "export QF_ROOT=\"$SELF_DIR\"\n"
                 "export JLRS_JULIA_DIR=\"$JULIA_DIR\"\n"
                 "export JULIA_PROJECT=\"$SELF_DIR\"\n"
                 "export LD_LIBRARY_PATH=\"$JULIA_DIR/lib:$JULIA_DIR/lib/julia${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"\n"
-                "exec \"$SELF_DIR/bin/jdoe-desktop\" \"$@\"\n",
+                "exec \"$SELF_DIR/bin/qingfeng-desktop\" \"$@\"\n",
                 encoding="utf-8",
             )
         launcher.chmod(0o755)
     else:
-        launcher = stage / "jdoe.bat"
+        launcher = stage / "qingfeng.bat"
         if self_contained:
             launcher.write_text(
                 "@echo off\r\n"
@@ -273,10 +273,10 @@ def stage_payload(
                 "set \"SELF_DIR=%~dp0\"\r\n"
                 "if \"%SELF_DIR:~-1%\"==\"\\\" set \"SELF_DIR=%SELF_DIR:~0,-1%\"\r\n"
                 "set \"JULIA_DIR=%SELF_DIR%\\julia\"\r\n"
-                "set \"USER_DEPOT=%LOCALAPPDATA%\\JDoE\\depot\"\r\n"
+                "set \"USER_DEPOT=%LOCALAPPDATA%\\QingFeng\\depot\"\r\n"
                 "if not exist \"%USER_DEPOT%\" mkdir \"%USER_DEPOT%\"\r\n"
                 "set \"PATH=%JULIA_DIR%\\bin;%PATH%\"\r\n"
-                "set \"JDOE_ROOT=%SELF_DIR%\"\r\n"
+                "set \"QF_ROOT=%SELF_DIR%\"\r\n"
                 "set \"JLRS_JULIA_DIR=%JULIA_DIR%\"\r\n"
                 "set \"JULIA_PROJECT=%SELF_DIR%\"\r\n"
                 "set \"JULIA_PKG_OFFLINE=true\"\r\n"
@@ -284,15 +284,15 @@ def stage_payload(
                 "set \"JULIA_LOAD_PATH=@;@v#.#;@stdlib\"\r\n"
                 "if not defined JULIA_NUM_THREADS set \"JULIA_NUM_THREADS=2\"\r\n"
                 "if not defined JULIA_NUM_PRECOMPILE_TASKS set \"JULIA_NUM_PRECOMPILE_TASKS=4\"\r\n"
-                "\"%SELF_DIR%\\bin\\jdoe-desktop.exe\" %*\r\n",
+                "\"%SELF_DIR%\\bin\\qingfeng-desktop.exe\" %*\r\n",
                 encoding="utf-8",
             )
             # Silent launcher for Start Menu / Desktop shortcuts (no flashing cmd window)
-            (stage / "jdoe.vbs").write_text(
+            (stage / "qingfeng.vbs").write_text(
                 "Set shell = CreateObject(\"WScript.Shell\")\r\n"
                 "Set fso = CreateObject(\"Scripting.FileSystemObject\")\r\n"
                 "dir = fso.GetParentFolderName(WScript.ScriptFullName)\r\n"
-                "cmd = \"\"\"\" & dir & \"\\jdoe.bat\"\"\"\r\n"
+                "cmd = \"\"\"\" & dir & \"\\qingfeng.bat\"\"\"\r\n"
                 "For Each arg In WScript.Arguments\r\n"
                 "  cmd = cmd & \" \"\"\" & arg & \"\"\"\"\r\n"
                 "Next\r\n"
@@ -306,10 +306,10 @@ def stage_payload(
                 "set \"SELF_DIR=%~dp0..\"\r\n"
                 "for %%I in (\"%SELF_DIR%\") do set \"SELF_DIR=%%~fI\"\r\n"
                 "set \"JULIA_DIR=%SELF_DIR%\\julia\"\r\n"
-                "set \"USER_DEPOT=%LOCALAPPDATA%\\JDoE\\depot\"\r\n"
+                "set \"USER_DEPOT=%LOCALAPPDATA%\\QingFeng\\depot\"\r\n"
                 "if not exist \"%USER_DEPOT%\" mkdir \"%USER_DEPOT%\"\r\n"
                 "set \"PATH=%JULIA_DIR%\\bin;%PATH%\"\r\n"
-                "set \"JDOE_ROOT=%SELF_DIR%\"\r\n"
+                "set \"QF_ROOT=%SELF_DIR%\"\r\n"
                 "set \"JLRS_JULIA_DIR=%JULIA_DIR%\"\r\n"
                 "set \"JULIA_PROJECT=%SELF_DIR%\"\r\n"
                 "set \"JULIA_PKG_OFFLINE=true\"\r\n"
@@ -317,9 +317,9 @@ def stage_payload(
                 "set \"JULIA_LOAD_PATH=@;@v#.#;@stdlib\"\r\n"
                 "if not defined JULIA_NUM_THREADS set \"JULIA_NUM_THREADS=2\"\r\n"
                 "if not defined JULIA_NUM_PRECOMPILE_TASKS set \"JULIA_NUM_PRECOMPILE_TASKS=4\"\r\n"
-                "echo Precompiling JDoE core Julia engine offline into %USER_DEPOT% ...\r\n"
+                "echo Precompiling QingFeng core Julia engine offline into %USER_DEPOT% ...\r\n"
                 "\"%JULIA_DIR%\\bin\\julia.exe\" --startup-file=no --project=\"%SELF_DIR%\" "
-                "-e \"using Pkg; Pkg.offline(true); Pkg.precompile([\\\"JDoE\\\", \\\"JlrsCore\\\"])\"\r\n"
+                "-e \"using Pkg; Pkg.offline(true); Pkg.precompile([\\\"QingFeng\\\", \\\"JlrsCore\\\"])\"\r\n"
                 "exit /b %ERRORLEVEL%\r\n",
                 encoding="utf-8",
             )
@@ -330,15 +330,15 @@ def stage_payload(
                 "set \"SELF_DIR=%~dp0\"\r\n"
                 "if \"%SELF_DIR:~-1%\"==\"\\\" set \"SELF_DIR=%SELF_DIR:~0,-1%\"\r\n"
                 "where julia >nul 2>&1 || (\r\n"
-                "  echo JDoE requires Julia ^>= 1.11 on PATH ^(https://julialang.org^).\r\n"
+                "  echo QingFeng requires Julia ^>= 1.11 on PATH ^(https://julialang.org^).\r\n"
                 "  exit /b 1\r\n"
                 ")\r\n"
                 "for /f \"usebackq delims=\" %%i in (`julia --startup-file^=no -e \"print(dirname(Sys.BINDIR))\"`) do set \"JULIA_DIR=%%i\"\r\n"
                 "set \"PATH=%JULIA_DIR%\\bin;%PATH%\"\r\n"
-                "set \"JDOE_ROOT=%SELF_DIR%\"\r\n"
+                "set \"QF_ROOT=%SELF_DIR%\"\r\n"
                 "set \"JLRS_JULIA_DIR=%JULIA_DIR%\"\r\n"
                 "set \"JULIA_PROJECT=%SELF_DIR%\"\r\n"
-                "\"%SELF_DIR%\\bin\\jdoe-desktop.exe\" %*\r\n",
+                "\"%SELF_DIR%\\bin\\qingfeng-desktop.exe\" %*\r\n",
                 encoding="utf-8",
             )
 
@@ -354,7 +354,7 @@ def build_linux(
     manifest: Path | None,
 ) -> list[Path]:
     outputs: list[Path] = []
-    stage = dist / f"jdoe-{version}-linux-x86_64"
+    stage = dist / f"qingfeng-{version}-linux-x86_64"
     stage_payload(
         stage,
         binary,
@@ -366,7 +366,7 @@ def build_linux(
     )
 
     # 1. Portable .tar.gz
-    tar_path = dist / f"jdoe-{version}-linux-x86_64.tar.gz"
+    tar_path = dist / f"qingfeng-{version}-linux-x86_64.tar.gz"
     with tarfile.open(tar_path, "w:gz", compresslevel=6) as tf:
         tf.add(stage, arcname=stage.name)
     outputs.append(tar_path)
@@ -380,32 +380,32 @@ def build_linux(
         (deb_root / "usr" / "bin").mkdir(parents=True)
         (deb_root / "usr" / "share" / "applications").mkdir(parents=True)
         (deb_root / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps").mkdir(parents=True)
-        shutil.copytree(stage, deb_root / "opt" / "jdoe", symlinks=True)
-        os.symlink("/opt/jdoe/jdoe", deb_root / "usr" / "bin" / "jdoe")
-        icon_src = ROOT / "desktop" / "assets" / "jdoe-256.png"
+        shutil.copytree(stage, deb_root / "opt" / "qingfeng", symlinks=True)
+        os.symlink("/opt/qingfeng/qingfeng", deb_root / "usr" / "bin" / "qingfeng")
+        icon_src = ROOT / "desktop" / "assets" / "qingfeng-256.png"
         if icon_src.is_file():
             shutil.copy2(
                 icon_src,
-                deb_root / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "jdoe.png",
+                deb_root / "usr" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "qingfeng.png",
             )
-        (deb_root / "usr" / "share" / "applications" / "jdoe.desktop").write_text(
+        (deb_root / "usr" / "share" / "applications" / "qingfeng.desktop").write_text(
             "[Desktop Entry]\n"
             "Type=Application\n"
-            "Name=JDoE\n"
+            "Name=QingFeng\n"
             "Comment=Open-Source Design of Experiments & Statistical Workbench\n"
-            "Exec=/usr/bin/jdoe\n"
-            "Icon=jdoe\n"
+            "Exec=/usr/bin/qingfeng\n"
+            "Icon=qingfeng\n"
             "Terminal=false\n"
             "Categories=Science;Math;Education;\n",
             encoding="utf-8",
         )
         (deb_root / "DEBIAN" / "control").write_text(
-            f"Package: jdoe\n"
+            f"Package: qingfeng\n"
             f"Version: {version}\n"
             f"Section: science\n"
             f"Priority: optional\n"
             f"Architecture: amd64\n"
-            f"Maintainer: JDoE Contributors <https://jdoe.dpdns.org>\n"
+            f"Maintainer: QingFeng Contributors <https://jdoe.dpdns.org>\n"
             f"Homepage: https://jdoe.dpdns.org\n"
             f"Description: Open-Source Design of Experiments and Statistical Workbench\n"
             f" Self-contained Rust/egui desktop workbench with embedded Julia statistical engine.\n",
@@ -416,10 +416,10 @@ def build_linux(
             postinst.write_text(
                 "#!/usr/bin/env bash\n"
                 "set -e\n"
-                "if [ \"$1\" = \"configure\" ] && [ -x /opt/jdoe/bin/precompile.sh ]; then\n"
-                "  echo \"JDoE: precompiling bundled Julia engine offline (one-time setup)...\"\n"
-                "  /opt/jdoe/bin/precompile.sh /opt/jdoe/depot || true\n"
-                "  chmod -R a+rX /opt/jdoe/depot/compiled 2>/dev/null || true\n"
+                "if [ \"$1\" = \"configure\" ] && [ -x /opt/qingfeng/bin/precompile.sh ]; then\n"
+                "  echo \"QingFeng: precompiling bundled Julia engine offline (one-time setup)...\"\n"
+                "  /opt/qingfeng/bin/precompile.sh /opt/qingfeng/depot || true\n"
+                "  chmod -R a+rX /opt/qingfeng/depot/compiled 2>/dev/null || true\n"
                 "fi\n",
                 encoding="utf-8",
             )
@@ -429,12 +429,12 @@ def build_linux(
                 "#!/usr/bin/env bash\n"
                 "set -e\n"
                 "if [ \"$1\" = \"remove\" ] || [ \"$1\" = \"purge\" ]; then\n"
-                "  rm -rf /opt/jdoe/depot/compiled /opt/jdoe/depot/logs\n"
+                "  rm -rf /opt/qingfeng/depot/compiled /opt/qingfeng/depot/logs\n"
                 "fi\n",
                 encoding="utf-8",
             )
             prerm.chmod(0o755)
-        deb_path = dist / f"jdoe_{version}_amd64.deb"
+        deb_path = dist / f"qf_{version}_amd64.deb"
         subprocess.run(
             ["dpkg-deb", "--build", "--root-owner-group", str(deb_root), str(deb_path)],
             check=True,
@@ -451,40 +451,40 @@ def build_linux(
         (pkg_root / "usr" / "bin").mkdir(parents=True)
         (pkg_root / "usr" / "share" / "applications").mkdir(parents=True)
         (pkg_root / "usr" / "share" / "mime" / "packages").mkdir(parents=True)
-        (pkg_root / "usr" / "share" / "licenses" / "jdoe").mkdir(parents=True)
-        shutil.copytree(stage, pkg_root / "opt" / "jdoe", symlinks=True)
-        os.symlink("/opt/jdoe/jdoe", pkg_root / "usr" / "bin" / "jdoe")
+        (pkg_root / "usr" / "share" / "licenses" / "qingfeng").mkdir(parents=True)
+        shutil.copytree(stage, pkg_root / "opt" / "qingfeng", symlinks=True)
+        os.symlink("/opt/qingfeng/qingfeng", pkg_root / "usr" / "bin" / "qingfeng")
 
         for sz in (32, 64, 128, 256, 512):
-            icon_src = ROOT / "desktop" / "assets" / f"jdoe-{sz}.png"
+            icon_src = ROOT / "desktop" / "assets" / f"qingfeng-{sz}.png"
             if icon_src.is_file():
                 icon_dir = pkg_root / "usr" / "share" / "icons" / "hicolor" / f"{sz}x{sz}" / "apps"
                 icon_dir.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(icon_src, icon_dir / "org.jdoe.JDoE.png")
+                shutil.copy2(icon_src, icon_dir / "org.qingfeng.QingFeng.png")
 
-        mime_src = ROOT / "desktop" / "org.jdoe.JDoE.xml"
+        mime_src = ROOT / "desktop" / "org.qingfeng.QingFeng.xml"
         if mime_src.is_file():
-            shutil.copy2(mime_src, pkg_root / "usr" / "share" / "mime" / "packages" / "org.jdoe.JDoE.xml")
+            shutil.copy2(mime_src, pkg_root / "usr" / "share" / "mime" / "packages" / "org.qingfeng.QingFeng.xml")
 
         lic_src = ROOT / "LICENSE"
         if lic_src.is_file():
-            shutil.copy2(lic_src, pkg_root / "usr" / "share" / "licenses" / "jdoe" / "LICENSE")
+            shutil.copy2(lic_src, pkg_root / "usr" / "share" / "licenses" / "qingfeng" / "LICENSE")
 
-        (pkg_root / "usr" / "share" / "applications" / "org.jdoe.JDoE.desktop").write_text(
+        (pkg_root / "usr" / "share" / "applications" / "org.qingfeng.QingFeng.desktop").write_text(
             "[Desktop Entry]\n"
             "Type=Application\n"
             "Version=1.0\n"
-            "Name=JDoE\n"
-            "Name[zh_CN]=JDoE 实验设计\n"
+            "Name=QingFeng\n"
+            "Name[zh_CN]=QingFeng 实验设计\n"
             "Comment=Open-Source Design of Experiments & Statistical Workbench\n"
             "Comment[zh_CN]=开源实验设计与统计分析工作台\n"
-            "Exec=/usr/bin/jdoe --open %f\n"
-            "Icon=org.jdoe.JDoE\n"
+            "Exec=/usr/bin/qingfeng --open %f\n"
+            "Icon=org.qingfeng.QingFeng\n"
             "Terminal=false\n"
             "Categories=Science;Math;Education;\n"
             "StartupNotify=true\n"
-            "StartupWMClass=org.jdoe.JDoE\n"
-            "MimeType=application/x-jdoe;text/csv;text/tab-separated-values;\n"
+            "StartupWMClass=org.qingfeng.QingFeng\n"
+            "MimeType=application/x-qf;text/csv;text/tab-separated-values;\n"
             "Keywords=doe;experiment;statistics;实验设计;统计;\n",
             encoding="utf-8",
         )
@@ -501,14 +501,14 @@ def build_linux(
         pkgrel = "1"
         pkgver = f"{version}-{pkgrel}"
         (pkg_root / ".PKGINFO").write_text(
-            "# Generated by JDoE release packager\n"
-            "pkgname = jdoe\n"
-            "pkgbase = jdoe\n"
+            "# Generated by QingFeng release packager\n"
+            "pkgname = qingfeng\n"
+            "pkgbase = qingfeng\n"
             f"pkgver = {pkgver}\n"
             "pkgdesc = Open-Source Design of Experiments and Statistical Workbench\n"
             "url = https://jdoe.dpdns.org\n"
             f"builddate = {int(time.time())}\n"
-            "packager = JDoE Contributors <https://jdoe.dpdns.org>\n"
+            "packager = QingFeng Contributors <https://jdoe.dpdns.org>\n"
             f"size = {installed_size}\n"
             "arch = x86_64\n"
             "license = MIT\n"
@@ -522,10 +522,10 @@ def build_linux(
         if self_contained:
             (pkg_root / ".INSTALL").write_text(
                 "post_install() {\n"
-                "  if [ -x /opt/jdoe/bin/precompile.sh ]; then\n"
-                "    echo 'JDoE: precompiling bundled Julia engine offline (one-time setup)...'\n"
-                "    /opt/jdoe/bin/precompile.sh /opt/jdoe/depot || true\n"
-                "    chmod -R a+rX /opt/jdoe/depot/compiled 2>/dev/null || true\n"
+                "  if [ -x /opt/qingfeng/bin/precompile.sh ]; then\n"
+                "    echo 'QingFeng: precompiling bundled Julia engine offline (one-time setup)...'\n"
+                "    /opt/qingfeng/bin/precompile.sh /opt/qingfeng/depot || true\n"
+                "    chmod -R a+rX /opt/qingfeng/depot/compiled 2>/dev/null || true\n"
                 "  fi\n"
                 "  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true\n"
                 "  command -v update-mime-database >/dev/null 2>&1 && update-mime-database /usr/share/mime >/dev/null 2>&1 || true\n"
@@ -534,7 +534,7 @@ def build_linux(
                 "  post_install\n"
                 "}\n"
                 "pre_remove() {\n"
-                "  rm -rf /opt/jdoe/depot/compiled /opt/jdoe/depot/logs\n"
+                "  rm -rf /opt/qingfeng/depot/compiled /opt/qingfeng/depot/logs\n"
                 "}\n"
                 "post_remove() {\n"
                 "  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications || true\n"
@@ -568,7 +568,7 @@ def build_linux(
             check=True,
         )
 
-        pkg_path = dist / f"jdoe-{pkgver}-x86_64.pkg.tar.zst"
+        pkg_path = dist / f"qingfeng-{pkgver}-x86_64.pkg.tar.zst"
         tar_entries = [".PKGINFO", ".MTREE", *([".INSTALL"] if self_contained else []), *payload_entries]
         tar_proc = subprocess.Popen(
             [
@@ -629,7 +629,7 @@ def build_windows(
     manifest: Path | None,
 ) -> list[Path]:
     outputs: list[Path] = []
-    stage = dist / f"jdoe-{version}-windows-x86_64"
+    stage = dist / f"qingfeng-{version}-windows-x86_64"
     stage_payload(
         stage,
         binary,
@@ -642,7 +642,7 @@ def build_windows(
 
     # 1. Portable .zip (os.walk with followlinks=False avoids reparse-point errors)
     print("Building portable Windows .zip ...", flush=True)
-    zip_path = dist / f"jdoe-{version}-windows-x86_64.zip"
+    zip_path = dist / f"qingfeng-{version}-windows-x86_64.zip"
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for dirpath, _dirnames, filenames in os.walk(stage, followlinks=False):
             cur = Path(dirpath)
@@ -656,10 +656,10 @@ def build_windows(
 
     # 2. NSIS installer .exe
     makensis = find_makensis()
-    nsi_script = ROOT / "scripts" / "windows" / "jdoe.nsi"
+    nsi_script = ROOT / "scripts" / "windows" / "qingfeng.nsi"
     if makensis and nsi_script.is_file():
         print(f"Building Windows NSIS installer via {makensis} ...", flush=True)
-        exe_out = dist / f"jdoe-{version}-windows-x86_64-setup.exe"
+        exe_out = dist / f"qingfeng-{version}-windows-x86_64-setup.exe"
         subprocess.run(
             [
                 makensis,
@@ -672,8 +672,8 @@ def build_windows(
             check=True,
         )
         outputs.append(exe_out)
-    elif os.environ.get("JDOE_REQUIRE_NSIS") == "1":
-        raise SystemExit("makensis not found while JDOE_REQUIRE_NSIS=1")
+    elif os.environ.get("QF_REQUIRE_NSIS") == "1":
+        raise SystemExit("makensis not found while QF_REQUIRE_NSIS=1")
 
     rmtree_force(stage)
     return outputs
@@ -715,7 +715,7 @@ def main() -> int:
         / "desktop"
         / "target"
         / "release"
-        / ("jdoe-desktop.exe" if args.platform == "windows" else "jdoe-desktop")
+        / ("qingfeng-desktop.exe" if args.platform == "windows" else "qingfeng-desktop")
     )
     binary = Path(args.binary).resolve() if args.binary else default_bin
     if not binary.is_file():

@@ -1,6 +1,6 @@
 # Desktop backend for the 9 implemented Tables menu operations:
 # Summary, Subset, Sort, Stack, Split, Transpose, Join, Concatenate, Missing Data Pattern.
-# All computations run through JDoEData operations and preserve session script history.
+# All computations run through QFData operations and preserve session script history.
 
 const _QUERY_HISTORY = Ref{Vector{Dict{String,Any}}}(Dict{String,Any}[])
 
@@ -53,7 +53,7 @@ end
 function _tables_load_other(path::AbstractString)
     p = abspath(expanduser(url_to_path(String(strip(path)))))
     isfile(p) || throw(ArgumentError("Data file not found: $p"))
-    return lowercase(splitext(p)[2]) == ".jdoe" ? load_table(p) : read_document(p)
+    return lowercase(splitext(p)[2]) == ".qf" ? load_table(p) : read_document(p)
 end
 
 function _tables_opt_name(request::AbstractDict, key::String)

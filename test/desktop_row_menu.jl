@@ -1,7 +1,7 @@
-using Test, JDoE, JDoEData, JDoECore
+using Test, QingFeng, QFData, QFCore
 
 # Can run alone before the bridge integration is loaded, or as part of runtests.
-isdefined(JDoE, :_desktop_row_menu) || Base.include(JDoE, joinpath(@__DIR__, "..", "src", "desktop_row_menu.jl"))
+isdefined(QingFeng, :_desktop_row_menu) || Base.include(QingFeng, joinpath(@__DIR__, "..", "src", "desktop_row_menu.jl"))
 
 @testset "row triangle: selection, states, navigation and table changes" begin
     table = DataTable("row menu"; columns=[
@@ -9,10 +9,10 @@ isdefined(JDoE, :_desktop_row_menu) || Base.include(JDoE, joinpath(@__DIR__, "..
         Column("x", Union{Missing,Float64}[1, 3, 1, 2, 9, missing]),
         Column("y", [3., 1, 3, 2, 0, 9]),
     ])
-    JDoE.SESSION[] = Session(table, "", String[])
-    snapshot = JDoE._desktop_snapshot()
+    QingFeng.SESSION[] = Session(table, "", String[])
+    snapshot = QingFeng._desktop_snapshot()
     generation = snapshot["table_generation"]
-    command(action; kwargs...) = JDoE._desktop_row_menu(Dict{String,Any}(
+    command(action; kwargs...) = QingFeng._desktop_row_menu(Dict{String,Any}(
         "action"=>action,"table_generation"=>generation,(String(k)=>v for (k,v) in kwargs)...))
 
     @test command("select_all")["selected_count"] == 6
@@ -68,7 +68,7 @@ isdefined(JDoE, :_desktop_row_menu) || Base.include(JDoE, joinpath(@__DIR__, "..
     @test_throws ArgumentError command("duplicates";columns=["absent"])
     @test_throws ArgumentError command("dominant";columns=["Name"],directions=["min"])
     @test_throws ArgumentError command("random";count=7)
-    @test_throws ArgumentError JDoE._desktop_row_menu(Dict{String,Any}("action"=>"clear_states","table_generation"=>generation-1))
+    @test_throws ArgumentError QingFeng._desktop_row_menu(Dict{String,Any}("action"=>"clear_states","table_generation"=>generation-1))
     @test table.row_states == original.row_states
     @test command("move";where="end")["focus_row"]==5
     @test selected_rows(table)==[5,6]

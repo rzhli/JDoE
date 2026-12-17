@@ -94,7 +94,7 @@ impl Default for Prefs {
             landscape: false,
             print_scale_pct: 100,
             print_margin_in: 0.75,
-            print_header: "JDoE Report".into(),
+            print_header: "QingFeng Report".into(),
             print_footer: "Page 1".into(),
             window_list: crate::window_list::Settings::default(),
             recent_files: crate::recent_files::Settings::default(),
@@ -112,7 +112,7 @@ impl Prefs {
             )
             .join(".config"),
         };
-        Ok(base.join("jdoe").join("desktop.json"))
+        Ok(base.join("qingfeng").join("desktop.json"))
     }
 
     /// A missing file is the first-run case. Invalid files and read errors are
@@ -479,7 +479,7 @@ impl PrefsDialog {
                                                 "文件位置",
                                             ),
                                             (None, "", ""),
-                                            (None, "JDoE Updates", "JDoE 更新"),
+                                            (None, "QingFeng Updates", "QingFeng 更新"),
                                         ] {
                                             if !query.is_empty()
                                                 && (english.is_empty()
@@ -572,7 +572,7 @@ impl PrefsDialog {
                 // application does not act on yet are shown disabled at the
                 // reference default instead of pretending to work.
                 ui.link(tr(locale, "Version", "版本"))
-                    .on_hover_text(concat!("JDoE ", env!("CARGO_PKG_VERSION")));
+                    .on_hover_text(concat!("QingFeng ", env!("CARGO_PKG_VERSION")));
                 let fixed = |ui: &mut egui::Ui, on: bool, english: &'static str, chinese: &'static str| {
                     let mut value = on;
                     ui.add_enabled(false, egui::Checkbox::new(&mut value, tr(locale, english, chinese)));
@@ -599,9 +599,9 @@ impl PrefsDialog {
                 fixed(ui, true, "Show the Quick Start at startup", "启动时显示快速入门");
                 fixed(ui, true, "Initial Splash Window", "初始启动画面窗口");
                 ui.checkbox(&mut self.draft.start_log, tr(locale, "Initial Log Window", "初始日志窗口"));
-                choice(ui, "Initial JDoE Window", "初始 JDoE 窗口", ("Home Window", "主窗口"));
-                fixed(ui, true, "Reopen the initial JDoE window on last window close",
-                    "在最后一个窗口关闭后重新打开初始 JDoE 窗口");
+                choice(ui, "Initial QingFeng Window", "初始 QingFeng 窗口", ("Home Window", "主窗口"));
+                fixed(ui, true, "Reopen the initial QingFeng window on last window close",
+                    "在最后一个窗口关闭后重新打开初始 QingFeng 窗口");
                 fixed(ui, true, "Show menu tips", "显示菜单提示");
                 fixed(ui, true, "Report script warnings and errors interactively", "交互式报告脚本警告和错误");
                 choice(ui, "Allow Unquoted Strings in scripts", "脚本中允许字符串不带引号",
@@ -835,7 +835,7 @@ mod tests {
     fn directory() -> PathBuf {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
-            "jdoe-prefs-test-{}-{}",
+            "qingfeng-prefs-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));

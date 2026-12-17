@@ -2,7 +2,7 @@
 // visibility and icon placement follow the reference recording and built-in
 // menu tables recovered from the reference executable (see
 // docs/evidence/menu-bar-20261120.md and docs/evidence/menus-20261205.md).
-// Entries JDoE cannot perform yet carry no command and are drawn disabled.
+// Entries QingFeng cannot perform yet carry no command and are drawn disabled.
 impl Workbench {
     fn menus(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         let mut chosen = None;
@@ -78,7 +78,7 @@ impl Workbench {
                     .icon(Icon::Script)
                     .cmd(Cmd::NewScript(false))
                     .when(available),
-                item("JDoE Notebook", "JDoE 笔记本")
+                item("QingFeng Notebook", "QingFeng 笔记本")
                     .key("Ctrl+Shift+B")
                     .cmd(Cmd::Doc(crate::documents::DocKind::Notebook))
                     .when(available),
@@ -170,14 +170,14 @@ impl Workbench {
             item("Export...", "导出...").cmd(Cmd::Export).when(table),
             item("Publish", "发布").sub(nodes![
                 item(
-                    "Publish Reports to JDoE Live...",
-                    "将报表发布至 JDoE Live..."
+                    "Publish Reports to QingFeng Live...",
+                    "将报表发布至 QingFeng Live..."
                 ),
-                item("Publish Data to JDoE Live...", "将数据发布至 JDoE Live..."),
+                item("Publish Data to QingFeng Live...", "将数据发布至 QingFeng Live..."),
                 Sep,
                 item(
-                    "Publish Reports to JDoE Public...",
-                    "将报表发布至 JDoE Public..."
+                    "Publish Reports to QingFeng Public...",
+                    "将报表发布至 QingFeng Public..."
                 ),
                 item("Publish to File...", "发布至文件...")
                     .cmd(Cmd::PublishToFile)
@@ -210,7 +210,7 @@ impl Workbench {
             item("Recent Files", "最近使用的文件(E)").sub(recent),
             Sep,
             item("Save Session Script...", "保存会话脚本...").cmd(Cmd::SaveSessionScript),
-            item("Exit JDoE", "退出 JDoE(X)")
+            item("Exit QingFeng", "退出 QingFeng(X)")
                 .key("Ctrl+Q")
                 .cmd(Cmd::Quit),
         ]
@@ -1678,7 +1678,7 @@ impl Workbench {
             );
         }
         nodes.extend(nodes![
-            item("JDoE Starter", "JDoE 起始页(J)")
+            item("QingFeng Starter", "QingFeng 起始页(J)")
                 .key("Ctrl+0")
                 .cmd(Cmd::OpenStarter),
             item("Home Window", "主窗口(H)")
@@ -1882,7 +1882,7 @@ impl Workbench {
             text(format!(
                 "{} {}",
                 number + 1,
-                t("JDoE Home Window", "JDoE 主窗口")
+                t("QingFeng Home Window", "QingFeng 主窗口")
             ))
             .icon(Icon::Home)
             .checked(current.is_none())
@@ -1915,24 +1915,24 @@ impl Workbench {
             productivity_dialogs::HelpTab,
         };
         nodes![
-            item("Search JDoE", "搜索 JDoE")
+            item("Search QingFeng", "搜索 QingFeng")
                 .key(t("Ctrl+Comma", "Ctrl+逗号"))
                 .icon(Icon::Search)
                 .cmd(Cmd::OpenHelp(HelpTab::Search)),
             Sep,
-            item("JDoE Online Help", "JDoE 联机帮助"),
+            item("QingFeng Online Help", "QingFeng 联机帮助"),
             item("Help Tool", "帮助工具")
                 .icon(Icon::Help)
                 .cmd(Cmd::HelpTool),
             item("Quick Start", "快速入门")
                 .cmd(Cmd::OpenHelp(HelpTab::QuickStart)),
             Sep,
-            item("JDoE Capabilities", "JDoE 功能")
+            item("QingFeng Capabilities", "QingFeng 功能")
                 .cmd(Cmd::OpenHelp(HelpTab::Capabilities)),
-            item("Learn JDoE", "学习 JDoE"),
-            item("JDoE User Community", "JDoE 用户社区"),
-            item("JDoE Marketplace", "JDoE Marketplace"),
-            item("New in JDoE", "JDoE 中的新功能")
+            item("Learn QingFeng", "学习 QingFeng"),
+            item("QingFeng User Community", "QingFeng 用户社区"),
+            item("QingFeng Marketplace", "QingFeng Marketplace"),
+            item("New in QingFeng", "QingFeng 中的新功能")
                 .cmd(Cmd::OpenHelp(HelpTab::WhatsNew)),
             Sep,
             item("Sample Data Folder", "样本数据文件夹")
@@ -1946,10 +1946,10 @@ impl Workbench {
                 .cmd(Cmd::OpenHelp(HelpTab::ScriptingIndex))
                 .when(self.online() && !self.busy),
             Sep,
-            item("My JDoE", "My JDoE"),
+            item("My QingFeng", "My QingFeng"),
             item("Deauthorize...", "取消授权..."),
             Sep,
-            item("About JDoE", "关于 JDoE(A)")
+            item("About QingFeng", "关于 QingFeng(A)")
                 .glyph(Glyph::Info)
                 .cmd(Cmd::About),
         ]

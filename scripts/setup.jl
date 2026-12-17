@@ -1,4 +1,4 @@
-# One-time setup for the JDoE environment.
+# One-time setup for the QingFeng environment.
 #
 # Julia >= 1.11 resolves the sibling packages automatically through the
 # `[sources]` table in Project.toml. On Julia 1.10 (which ignores that table)
@@ -8,10 +8,10 @@ using Pkg
 root = normpath(joinpath(@__DIR__, ".."))
 Pkg.activate(root)
 if VERSION < v"1.11"
-    for pkg in ("JDoECore", "JDoEData", "JDoEStats", "JDoEPlatforms", "JDoEScript")
+    for pkg in ("QFCore", "QFData", "QFStats", "QFPlatforms", "QFScript")
         Pkg.develop(path = joinpath(root, "packages", pkg))
     end
 end
 Pkg.instantiate()
 Pkg.precompile()
-println("\nSetup complete. Start JDoE with:  julia scripts/run.jl")
+println("\nSetup complete. Start QingFeng with:  julia scripts/run.jl")

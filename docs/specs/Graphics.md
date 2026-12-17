@@ -1,9 +1,9 @@
-# Graphics layer (P4) — `PlotSpec` and the CairoMakie backend (`JDoEGraph`)
+# Graphics layer (P4) — `PlotSpec` and the CairoMakie backend (`QFGraph`)
 
-The platform layer (P3) records *intent to draw* as `JDoECore.PlotSpec`
+The platform layer (P3) records *intent to draw* as `QFCore.PlotSpec`
 placeholders inside the report tree: `PlotSpec(kind; data, options)` with a
 `Symbol` kind and string-keyed `Dict`s of plain numbers, strings, vectors and
-matrices. The tree itself carries no plotting dependency. `JDoEGraph` is the
+matrices. The tree itself carries no plotting dependency. `QFGraph` is the
 one package that knows a plotting library; it renders specs to figures and to
 PNG / SVG / PDF files. Per-platform plot inventories are in `Platforms.md`
 §1–§9; this document covers the rendering layer. Where the installed tree is
@@ -17,7 +17,7 @@ silent the choice is marked *Inferred*.
   the scripts embedded in its sample tables name the graphs the platforms
   emit — Outlier Box Plot, Quantile Box Plot, Normal Quantile Plot, CDF Plot,
   Mosaic Plot, Density Ellipse, Scatterplot Matrix, and control-chart titles
-  of the form `"^CHARTTYPE of ^COLNAME"`. The 41 kinds in `JDoEGraph` are
+  of the form `"^CHARTTYPE of ^COLNAME"`. The 41 kinds in `QFGraph` are
   exactly the union of the `PlotSpec`s the P3 platforms emit (census per
   platform in `Platforms.md`).
 - **Makie API facts** were read from the vendored checkout
@@ -30,8 +30,8 @@ silent the choice is marked *Inferred*.
   `save(path, fig; px_per_unit)`.
 - **CairoMakie from the registry** (`compat = "0.15"`). The root and package
   environments record their resolved versions in their respective manifests.
-- `Makie` exports its own `PlotSpec`; `JDoEGraph` imports the report types
-  explicitly (`using JDoECore: PlotSpec, PlotNode, …`) so the names resolve
+- `Makie` exports its own `PlotSpec`; `QFGraph` imports the report types
+  explicitly (`using QFCore: PlotSpec, PlotNode, …`) so the names resolve
   to the report's ones.
 
 ### Decisions (Inferred where the tree is silent)
@@ -80,7 +80,7 @@ silent the choice is marked *Inferred*.
 - **Deferred (P4 scope cut):** interactive data filters (Local / Global),
   point marking and drill-down (build plan P4 item 4) → P8, where the report
   window exists; the report tree stays data-only so a filter becomes a
-  row-state layer (like `JDoEData.RowStates`), not a graph dependency. Desktop
+  row-state layer (like `QFData.RowStates`), not a graph dependency. Desktop
   embedding of figures → P8. 3D scatter, ternary plots, parallel coordinates
   and tree maps (build plan P4 item 3) → pending until a reference platform
   that emits those specs is built (reference-only scope; no P3 platform
@@ -103,7 +103,7 @@ silent the choice is marked *Inferred*.
 
 ### Tests
 
-`packages/JDoEGraph/test/runtests.jl` (55 assertions): all 41 kinds render to
+`packages/QFGraph/test/runtests.jl` (55 assertions): all 41 kinds render to
 non-empty figures; every kind has a `_draw!` method; data-dependent kinds
 render both with a `DataTable` and as placeholders without one; unknown kinds
 do not throw; the report walk yields the outline paths; `render_report`

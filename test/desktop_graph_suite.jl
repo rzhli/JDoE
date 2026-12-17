@@ -7,14 +7,14 @@
         Column("Sz", Float64[5.0, 10.0, 8.0, 15.0, 12.0, 20.0, 18.0, 22.0, 9.0, 7.0]),
         Column("Grp", String["A", "A", "A", "A", "A", "B", "B", "B", "B", "B"]),
     ])
-    JDoE.SESSION[] = Session(dt, "GraphData", String[])
+    QingFeng.SESSION[] = Session(dt, "GraphData", String[])
 
     # 1. GraphBuilder across all elements
     for elem in ("points", "line", "smoother", "bar", "boxplot", "histogram", "heatmap", "contour")
         roles = elem in ("bar", "boxplot") ? Dict("x" => ["Grp"], "y" => ["Y"]) :
                 elem == "histogram" ? Dict("y" => ["Y"]) :
                 Dict("x" => ["X1"], "y" => ["Y"], "group" => ["Grp"])
-        r = JDoE.desktop_dispatch(Dict{String,Any}(
+        r = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "launch", "platform" => "GraphBuilder", "roles" => roles,
             "options" => Dict("element" => elem, "title" => "GB $elem", "show_legend" => true),
         ))
@@ -35,7 +35,7 @@
         ("CustomProfiler", Dict("x" => ["X1", "X2"], "y" => ["Y"]), Dict()),
     ]
     for (plat, roles, opts) in cases
-        r = JDoE.desktop_dispatch(Dict{String,Any}(
+        r = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "launch", "platform" => plat, "roles" => roles, "options" => opts,
         ))
         r["ok"] || println("FAILED $plat: ", r["error"])

@@ -1,11 +1,11 @@
-using Test, JDoE, JDoECore, JDoEData, JDoEScript, JDoEStats
+using Test, QingFeng, QFCore, QFData, QFScript, QFStats
 
 @testset "Column triangle data operations and document history" begin
     table=DataTable("Columns";columns=[Column("x",[1.0,2.0,3.0]),Column("g",["a","b","a"]),
         Column("calculated",[2.0,4.0,6.0];properties=[Formula(":x * 2")])])
-    JDoE.SESSION[]=Session(table,"columns",String[])
-    JDoE._desktop_clear_report!()
-    dispatch(op;kw...)=JDoE.desktop_dispatch(JDoE._desktop_native(Dict{String,Any}("op"=>op,(String(k)=>v for (k,v) in kw)...)))
+    QingFeng.SESSION[]=Session(table,"columns",String[])
+    QingFeng._desktop_clear_report!()
+    dispatch(op;kw...)=QingFeng.desktop_dispatch(QingFeng._desktop_native(Dict{String,Any}("op"=>op,(String(k)=>v for (k,v) in kw)...)))
     generation=dispatch("refresh")["snapshot"]["table_generation"]
     function call(action;columns=["x"],kw...)
         reply=dispatch("column_menu";table_generation=generation,action,columns,kw...)
@@ -40,9 +40,9 @@ using Test, JDoE, JDoECore, JDoEData, JDoEScript, JDoEStats
     @test table[Symbol("g Code Label")]==["a","b","a"]
     @test call("recode";columns=["g"],mappings=[Dict("from"=>"a","to"=>"A")])["ok"]
     @test table[:g]==["A","b","A"]
-    before=deepcopy(table);script=copy(JDoE.SESSION[].script)
+    before=deepcopy(table);script=copy(QingFeng.SESSION[].script)
     @test !call("attributes";columns=["g"],changes=Dict("data_type"=>"Numeric"))["ok"]
-    @test table[:g]==before[:g] && JDoE.SESSION[].script==script
+    @test table[:g]==before[:g] && QingFeng.SESSION[].script==script
     @test !call("rename";columns=["g"],mappings=[Dict("from"=>"g","to"=>"calculated")])["ok"]
     @test table[:g]==before[:g]
     @test dispatch("table_options";table_generation=generation,action="undo")["ok"]
@@ -53,10 +53,10 @@ using Test, JDoE, JDoECore, JDoEData, JDoEScript, JDoEStats
     @test !call("reorder";columns=String[],order="reverse")["ok"]
     @test dispatch("table_options";table_generation=generation,action="set",key="locked",value=false)["ok"]
     mktempdir() do dir
-        file=joinpath(dir,"columns.jdoe")
+        file=joinpath(dir,"columns.qf")
         @test dispatch("save";path=file)["ok"]
         @test dispatch("open";path=file)["ok"]
-        @test JDoE.SESSION[].table.metadata["desktop_columns"]["温度 A"]["role"]=="x"
+        @test QingFeng.SESSION[].table.metadata["desktop_columns"]["温度 A"]["role"]=="x"
     end
 end
 
@@ -67,20 +67,20 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             Column("x", [1.0, 2.0, 3.0]; properties = [Notes(""), Units(""), SpecLimits()]),
             Column("calculated", [2.0, 4.0, 6.0]; properties = [Formula(":x * 2")]),
         ], metadata = Dict("desktop_columns" => Dict("x" => Dict("format" => ""))))
-        JDoE.SESSION[] = Session(table, "column info", ["Existing script"])
-        JDoE._desktop_clear_report!()
-        dispatch(op; kw...) = JDoE.desktop_dispatch(JDoE._desktop_native(
+        QingFeng.SESSION[] = Session(table, "column info", ["Existing script"])
+        QingFeng._desktop_clear_report!()
+        dispatch(op; kw...) = QingFeng.desktop_dispatch(QingFeng._desktop_native(
             Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kw)...)))
         generation = dispatch("refresh")["snapshot"]["table_generation"]
         call(name; kw...) = dispatch("column_menu"; table_generation = generation,
             action = "attributes", columns = [name], kw...)
         report = AnalysisReport(:Distribution, Dict(), OutlineNode("Existing report", [TextNode("Keep report.")]))
-        JDoE.LAST_REPORT[] = report
-        JDoE._DESKTOP_PLOT_REPORT[] = report
-        before = JDoE._desktop_table_script(table)
+        QingFeng.LAST_REPORT[] = report
+        QingFeng._DESKTOP_PLOT_REPORT[] = report
+        before = QingFeng._desktop_table_script(table)
         columns_before = table.columns
         metadata_before = table.metadata
-        script_before = copy(JDoE.SESSION[].script)
+        script_before = copy(QingFeng.SESSION[].script)
         for (name, dtype, modeling) in (("Block", "Character", "Nominal"), ("x", "Numeric", "Continuous"))
             changes = Dict("data_type" => dtype, "modeling" => modeling, "units" => "", "notes" => "",
                 "lsl" => nothing, "usl" => nothing, "target" => nothing, "format" => "")
@@ -89,11 +89,11 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
                 @test isempty(reply["data"]["renamed"])
                 @test only(reply["data"]["columns"])["name"] == name
                 @test !reply["snapshot"]["table_options"]["can_undo"]
-                @test JDoE._desktop_table_script(table) == before
+                @test QingFeng._desktop_table_script(table) == before
                 @test table.columns === columns_before && table.metadata === metadata_before
-                @test JDoE.SESSION[].script == script_before
-                @test JDoE.LAST_REPORT[] === report && JDoE._DESKTOP_PLOT_REPORT[] === report
-                @test isempty(JDoE._DESKTOP_UNDO) && isempty(JDoE._DESKTOP_REDO)
+                @test QingFeng.SESSION[].script == script_before
+                @test QingFeng.LAST_REPORT[] === report && QingFeng._DESKTOP_PLOT_REPORT[] === report
+                @test isempty(QingFeng._DESKTOP_UNDO) && isempty(QingFeng._DESKTOP_REDO)
             end
         end
         @test column(table, "Block").data_type == :Character
@@ -103,9 +103,9 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
 
         @test call("Block"; changes = Dict("notes" => "Applied"))["ok"]
         @test dispatch("table_options"; table_generation = generation, action = "undo")["ok"]
-        @test isempty(JDoE._DESKTOP_UNDO) && length(JDoE._DESKTOP_REDO) == 1
+        @test isempty(QingFeng._DESKTOP_UNDO) && length(QingFeng._DESKTOP_REDO) == 1
         @test !call("Block"; name = "Block", changes = Dict("notes" => ""))["data"]["changed"]
-        @test isempty(JDoE._DESKTOP_UNDO) && length(JDoE._DESKTOP_REDO) == 1
+        @test isempty(QingFeng._DESKTOP_UNDO) && length(QingFeng._DESKTOP_REDO) == 1
         @test dispatch("table_options"; table_generation = generation, action = "redo")["ok"]
         @test get_property(column(table, "Block"), Notes).text == "Applied"
     end
@@ -114,7 +114,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         oldname = "温度 A"
         first_name = "温度 \"入口\" 🧪"
         final_name = "入口温度（℃）"
-        formula = "If( " * JDoEData._colref(oldname) * " > 0, " * script_string(oldname) * ", \"zero\" )"
+        formula = "If( " * QFData._colref(oldname) * " > 0, " * script_string(oldname) * ", \"zero\" )"
         table = DataTable("Column Info Apply"; columns = [
             Column(oldname, [1.0, 2.0, 3.0]),
             Column("label", fill(oldname, 3); properties = [Formula(formula)]),
@@ -123,9 +123,9 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             "desktop_columns" => Dict(oldname => Dict("role" => "x", "hidden" => true)),
             "desktop_column_original_order" => [oldname, "label", "Block"],
             "desktop_filter_views" => [Dict("name" => "Saved", "terms" => [Dict("column" => oldname)])]))
-        JDoE.SESSION[] = Session(table, "column info", String[])
-        JDoE._desktop_clear_report!()
-        dispatch(op; kw...) = JDoE.desktop_dispatch(JDoE._desktop_native(
+        QingFeng.SESSION[] = Session(table, "column info", String[])
+        QingFeng._desktop_clear_report!()
+        dispatch(op; kw...) = QingFeng.desktop_dispatch(QingFeng._desktop_native(
             Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kw)...)))
         generation = dispatch("refresh")["snapshot"]["table_generation"]
         apply(source; kw...) = dispatch("column_menu"; table_generation = generation,
@@ -141,36 +141,36 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test info["attributes"]["format"] == "Fixed Dec 2"
         @test info["attributes"]["role"] == "x" && info["attributes"]["hidden"]
         @test !has_column(table, oldname) && table[first_name] == [1, 2, 3]
-        @test length(JDoE._DESKTOP_UNDO) == 1 && length(JDoE.SESSION[].script) == 1
+        @test length(QingFeng._DESKTOP_UNDO) == 1 && length(QingFeng.SESSION[].script) == 1
         @test table.metadata["desktop_column_original_order"][1] == first_name
         @test table.metadata["desktop_filter_views"][1]["terms"][1]["column"] == first_name
         @test !haskey(table.metadata["desktop_columns"], oldname)
         renamed_formula = string(get_property(column(table, "label"), Formula).expr)
-        @test occursin(JDoEData._colref(first_name), renamed_formula)
+        @test occursin(QFData._colref(first_name), renamed_formula)
         @test occursin(script_string(oldname), renamed_formula)
         @test evaluate_formula(table, renamed_formula) == fill(oldname, 3)
         @test table["label"] == fill(oldname, 3)
 
         repeated = apply(info["name"]; name = info["name"], changes = first_changes)
         @test repeated["ok"] && !repeated["data"]["changed"]
-        @test length(JDoE._DESKTOP_UNDO) == 1 && length(JDoE.SESSION[].script) == 1
+        @test length(QingFeng._DESKTOP_UNDO) == 1 && length(QingFeng.SESSION[].script) == 1
         second = apply(only(repeated["data"]["columns"])["name"]; name = final_name,
             changes = Dict("notes" => "已复核", "modeling" => "Ordinal"))
         @test second["ok"] && second["data"]["renamed"] == Dict(first_name => final_name)
         @test only(second["data"]["columns"])["name"] == final_name
         @test column(table, final_name).modeling_type == :Ordinal
         @test get_property(column(table, final_name), Notes).text == "已复核"
-        @test length(JDoE._DESKTOP_UNDO) == 2 && length(JDoE.SESSION[].script) == 2
+        @test length(QingFeng._DESKTOP_UNDO) == 2 && length(QingFeng.SESSION[].script) == 2
         @test dispatch("table_options"; table_generation = generation, action = "undo")["ok"]
         @test has_column(table, first_name) && get_property(column(table, first_name), Notes).text == "入口测量"
         @test dispatch("table_options"; table_generation = generation, action = "redo")["ok"]
         @test has_column(table, final_name) && get_property(column(table, final_name), Notes).text == "已复核"
 
         mktempdir() do dir
-            path = joinpath(dir, "column-info.jdoe")
+            path = joinpath(dir, "column-info.qf")
             @test dispatch("save"; path)["ok"]
             @test dispatch("open"; path)["ok"]
-            restored = JDoE.SESSION[].table
+            restored = QingFeng.SESSION[].table
             @test column_names(restored) == [final_name, "label", "Block"]
             @test get_property(column(restored, final_name), Units).text == "°C"
             @test get_property(column(restored, final_name), Notes).text == "已复核"
@@ -202,9 +202,9 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             "desktop_filter_views" => [Dict("name" => "Block", "terms" => [deepcopy(criteria)])],
             "desktop_data_filter" => Dict("terms" => [deepcopy(criteria)]),
             "existing_design_evaluation" => deepcopy(setup), "unrelated" => deepcopy(unrelated)))
-        JDoE.SESSION[] = Session(table, "saved references", String[])
-        JDoE._desktop_clear_report!()
-        dispatch(op; kw...) = JDoE.desktop_dispatch(JDoE._desktop_native(
+        QingFeng.SESSION[] = Session(table, "saved references", String[])
+        QingFeng._desktop_clear_report!()
+        dispatch(op; kw...) = QingFeng.desktop_dispatch(QingFeng._desktop_native(
             Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kw)...)))
         generation = dispatch("refresh")["snapshot"]["table_generation"]
         apply(source; kw...) = dispatch("column_menu"; table_generation = generation,
@@ -214,7 +214,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         failed = apply("Temperature"; name = "温度", changes = Dict("data_type" => "Character", "modeling" => "Nominal"))
         @test !failed["ok"]
         @test table.metadata == before && column_names(table) == ["Temperature", "Block", "calculated"]
-        @test isempty(JDoE._DESKTOP_UNDO) && isempty(JDoE.SESSION[].script)
+        @test isempty(QingFeng._DESKTOP_UNDO) && isempty(QingFeng.SESSION[].script)
 
         @test apply("Block"; name = "区组")["ok"]
         @test table.metadata["desktop_data_filter"]["terms"][1] == merge(criteria, Dict("column" => "区组"))
@@ -239,11 +239,11 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test dispatch("table_options"; table_generation = generation, action = "redo")["ok"]
         @test table.metadata["existing_design_evaluation"]["factors"][1]["name"] == "温度"
         mktempdir() do dir
-            path = joinpath(dir, "saved-references.jdoe")
+            path = joinpath(dir, "saved-references.qf")
             @test dispatch("save"; path)["ok"]
             @test dispatch("open"; path)["ok"]
             generation = dispatch("refresh")["snapshot"]["table_generation"]
-            restored = JDoE.SESSION[].table
+            restored = QingFeng.SESSION[].table
             @test restored.metadata["existing_design_evaluation"] == renamed_setup
             @test restored.metadata["desktop_data_filter"]["terms"][1] == merge(criteria, Dict("column" => "区组"))
             @test restored.metadata["unrelated"] == unrelated
@@ -259,15 +259,15 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             Column("Block", ["1", "invalid", "2"]), Column("other", [1.0, 2.0, 3.0]),
             Column("calculated", [2.0, 4.0, 6.0]; properties = [Formula(":other * 2")]),
         ])
-        JDoE.SESSION[] = Session(table, "column info", ["Existing script"])
-        JDoE._desktop_clear_report!()
-        dispatch(op; kw...) = JDoE.desktop_dispatch(JDoE._desktop_native(
+        QingFeng.SESSION[] = Session(table, "column info", ["Existing script"])
+        QingFeng._desktop_clear_report!()
+        dispatch(op; kw...) = QingFeng.desktop_dispatch(QingFeng._desktop_native(
             Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kw)...)))
         generation = dispatch("refresh")["snapshot"]["table_generation"]
         report = AnalysisReport(:Distribution, Dict(), OutlineNode("Existing report", [TextNode("Keep report.")]))
-        JDoE.LAST_REPORT[] = report
-        JDoE._DESKTOP_PLOT_REPORT[] = report
-        before = JDoE._desktop_table_script(table)
+        QingFeng.LAST_REPORT[] = report
+        QingFeng._DESKTOP_PLOT_REPORT[] = report
+        before = QingFeng._desktop_table_script(table)
         invalid_requests = [
             Dict("columns" => ["Block"], "name" => "Renamed", "changes" => Dict("data_type" => "Numeric", "notes" => "Lost")),
             Dict("columns" => ["Block"], "name" => "other", "changes" => Dict("units" => "kg")),
@@ -284,19 +284,19 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             reply = dispatch("column_menu"; table_generation = generation, action = "attributes",
                 (Symbol(k) => v for (k,v) in request)...)
             @test !reply["ok"]
-            @test JDoE._desktop_table_script(table) == before
-            @test JDoE.SESSION[].script == ["Existing script"]
-            @test isempty(JDoE._DESKTOP_UNDO) && isempty(JDoE._DESKTOP_REDO)
-            @test JDoE.LAST_REPORT[] === report && JDoE._DESKTOP_PLOT_REPORT[] === report
+            @test QingFeng._desktop_table_script(table) == before
+            @test QingFeng.SESSION[].script == ["Existing script"]
+            @test isempty(QingFeng._DESKTOP_UNDO) && isempty(QingFeng._DESKTOP_REDO)
+            @test QingFeng.LAST_REPORT[] === report && QingFeng._DESKTOP_PLOT_REPORT[] === report
         end
     end
 end
 
 @testset "Table controls, compressed persistence and reproducible copies" begin
     table=DataTable("Options";columns=[Column("x",[1.0,2.0]),Column("y",[2.0,4.0];properties=[Formula(":x * 2")])])
-    JDoE.SESSION[]=Session(table,"options",String[])
-    JDoE._desktop_clear_report!()
-    dispatch(op;kw...)=JDoE.desktop_dispatch(JDoE._desktop_native(Dict{String,Any}("op"=>op,(String(k)=>v for (k,v) in kw)...)))
+    QingFeng.SESSION[]=Session(table,"options",String[])
+    QingFeng._desktop_clear_report!()
+    dispatch(op;kw...)=QingFeng.desktop_dispatch(QingFeng._desktop_native(Dict{String,Any}("op"=>op,(String(k)=>v for (k,v) in kw)...)))
     generation=dispatch("refresh")["snapshot"]["table_generation"]
     option(action;kw...)=dispatch("table_options";table_generation=generation,action,kw...)
     @test option("set";key="suppress_formulas",value=true)["ok"]
@@ -315,7 +315,7 @@ end
         @test copied.metadata==table.metadata
     end
     mktempdir() do dir
-        path=joinpath(dir,"compressed.jdoe")
+        path=joinpath(dir,"compressed.qf")
         @test dispatch("save";path)["ok"]
         restored=load_table(path)
         @test restored[:y]==[10,4] && restored.metadata["compress"]
@@ -335,9 +335,9 @@ end
         Column("g", ["b", "a", "c", "a", "b", "c", "a", "b"]),
         Column("x", [10.0, 20, 10, 20, 15, 15, 10, 20]),
         Column("y", [1.0, 2.1, 2.9, 4.2, 2.4, 3.6, 1.2, 2.2])])
-    JDoE.SESSION[] = Session(dt, "props", String[])
-    send(columns, changes) = JDoE._desktop_column_menu(Dict{String,Any}("action" => "attributes",
-        "columns" => columns, "changes" => changes, "table_generation" => JDoE._desktop_snapshot()["table_generation"]))
+    QingFeng.SESSION[] = Session(dt, "props", String[])
+    send(columns, changes) = QingFeng._desktop_column_menu(Dict{String,Any}("action" => "attributes",
+        "columns" => columns, "changes" => changes, "table_generation" => QingFeng._desktop_snapshot()["table_generation"]))
     r = send(["g"], Dict{String,Any}("value_order" => ["c", "b", "a"], "value_labels" => Dict("a" => "Alpha", "b" => " "),
         "value_colors" => Dict("a" => "#FF0000"), "design_role" => "Blocking"))
     @test r["changed"]
@@ -355,22 +355,22 @@ end
     @test_throws ArgumentError send(["g"], Dict{String,Any}("design_role" => "Factor"))
     @test_throws ArgumentError send(["g"], Dict{String,Any}("value_colors" => Dict("a" => "red")))
     @test_throws ArgumentError send(["y"], Dict{String,Any}("response_limits" => Dict("goal" => "Maximize", "lower" => 5, "upper" => 4)))
-    @test all(JDoEData.property_to_dict.(a.properties) == JDoEData.property_to_dict.(b.properties) for (a, b) in zip(dt.columns, before.columns))
+    @test all(QFData.property_to_dict.(a.properties) == QFData.property_to_dict.(b.properties) for (a, b) in zip(dt.columns, before.columns))
 
     # Value Order sets the nominal level order (last level is the dropped one);
     # Coding puts the continuous column on its -1..+1 scale and labels the term.
-    fit = JDoEStats.fit_model(dt, :y, ["g", "x"])
+    fit = QFStats.fit_model(dt, :y, ["g", "x"])
     @test fit.terms == ["Intercept", "g[c]", "g[b]", "x(10,20)"]
     plain = deepcopy(dt)
     for c in plain.columns; empty!(c.properties); end
-    reference = JDoEStats.fit_model(plain, :y, ["g", "x"])
+    reference = QFStats.fit_model(plain, :y, ["g", "x"])
     @test reference.terms == ["Intercept", "g[a]", "g[b]", "x"]
     @test fit.rsquare ≈ reference.rsquare
     @test fit.estimate[4] ≈ 5 * reference.estimate[4]        # half-range 5 per coded unit
-    @test JDoEStats.predict(fit, dt) ≈ JDoEStats.predict(reference, plain)
+    @test QFStats.predict(fit, dt) ≈ QFStats.predict(reference, plain)
 
     # Properties survive the native file and removal clears them.
-    path = joinpath(mktempdir(), "props.jdoe")
+    path = joinpath(mktempdir(), "props.qf")
     save_table(dt, path)
     back = load_table(path)
     @test get_property(column(back, "x"), Coding) == Coding(10, 20)

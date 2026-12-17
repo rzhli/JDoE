@@ -1,6 +1,15 @@
-# JDoE
-
-**开源实验设计（DOE）与交互式统计分析工作台**
+<table>
+  <tr>
+    <td width="116" align="center" valign="middle">
+      <img src="desktop/assets/qingfeng-128.png" alt="清风 QingFeng 图标" width="96" />
+    </td>
+    <td valign="middle">
+      <h1>清风 · QingFeng</h1>
+      <p><strong>清风拂来，洞见自生</strong> · <em>Let patterns emerge.</em></p>
+      <p>开源交互式统计发现与实验设计（DOE）工作台</p>
+    </td>
+  </tr>
+</table>
 
 [官方网站](https://jdoe.dpdns.org) · [English README](README.md) · [路线图](docs/ROADMAP_CN.md) · [开源协议 (MIT)](LICENSE)
 
@@ -9,7 +18,7 @@
 [![Julia](https://img.shields.io/badge/Julia-1.11%2B%20(1.13.5)-9558B2.svg)](https://julialang.org/)
 [![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20jlrs-DEA584.svg)](https://www.rust-lang.org/)
 
-> **J for Julia，DoE for Design of Experiments（实验设计）**（当前版本：`v0.0.1` 早期预览版）。  
+> **清风（QingFeng）**——清风拂来，洞见自生（当前版本：`v0.0.1` 早期预览版，原代号 JDoE）。  
 > 采用原生 **Rust / egui** 多窗口桌面前端与进程内嵌入的 **Julia** 统计计算引擎，通过 **jlrs** 直接连接通信。
 
 ---
@@ -29,10 +38,10 @@
     - 两层紧凑 `Whole Model` 排布、平铺不截断的 `Parameter Estimates` / `Effect Tests`、外部学生化残差、未编码估计值、`FDR PValue`、内联分离式 **`Add`** 与 **`Edit Model`**（`Add / Cross / Nest / Macros / Degree / Transform`）、保存列、一键 **`Save Report...`** HTML 导出，以及跨重启秒开的**内容寻址磁盘图表缓存**
   - **预测建模与专业分析**：神经网络、分割树、Bootstrap 森林、提升树、KNN、朴素贝叶斯、支持向量机 SVM、函数数据分析、高斯过程、**贝叶斯优化**（按需加载 `Turing.jl` MAP/NUTS 扩展 + 内置 **Bayes 优化模拟器**）、时间序列与预测、结构方程模型 SEM、多元分析与聚类、质量与过程控制图、可靠性与生存分析、消费者研究与生命科学分析
 - **多窗口交互式数据表与工作区**
-  - 原生 Apache Arrow IPC（`.jdoe`）数据表格式，单文件完整保存列属性（`Coding`、`DesignRole`、`ResponseLimits`、`Units`、`SpecLimits`、`Formula`、`Notes`）、表变量（`Design`、`Source`、`Notes`）、分组脚本与行状态
-  - 完整 13 项**表操作**（含可视化 **JDoE 查询生成器** `SELECT/WHERE/GROUP BY/ORDER BY/LIMIT` 与 SQL 预览）、**Excel 导入向导**、**批量导入多个文件**，支持 SQLite / PostgreSQL / ODBC / HDF5 / Parquet 连接器
-  - 原生系统剪贴板多行多列复制/粘贴（`Ctrl+V` / `Ctrl+Shift+V` 带列名粘贴）与全输入框右键菜单、**列分布迷你直方图点击刷选并自动重算 `Σ` 统计量**、交互式绘图工具、自包含 HTML 报告发布、12 页首选项，以及完整 QbD 深度过滤案例 **[`examples/depth-filtration.jdoe`](examples/README.md)**
-  - 内置 **JDoE 脚本** 与 **Julia 脚本** 编辑器，配备实时脚本索引、代码段库、括号匹配、代码块折叠与逐句脚本调试器
+  - 原生 Apache Arrow IPC（`.qf`）数据表格式，单文件完整保存列属性（`Coding`、`DesignRole`、`ResponseLimits`、`Units`、`SpecLimits`、`Formula`、`Notes`）、表变量（`Design`、`Source`、`Notes`）、分组脚本与行状态
+  - 完整 13 项**表操作**（含可视化 **QingFeng 查询生成器** `SELECT/WHERE/GROUP BY/ORDER BY/LIMIT` 与 SQL 预览）、**Excel 导入向导**、**批量导入多个文件**，支持 SQLite / PostgreSQL / ODBC / HDF5 / Parquet 连接器
+  - 原生系统剪贴板多行多列复制/粘贴（`Ctrl+V` / `Ctrl+Shift+V` 带列名粘贴）与全输入框右键菜单、**列分布迷你直方图点击刷选并自动重算 `Σ` 统计量**、交互式绘图工具、自包含 HTML 报告发布、12 页首选项，以及完整 QbD 深度过滤案例 **[`examples/depth-filtration.qf`](examples/README.md)**
+  - 内置 **QingFeng 脚本** 与 **Julia 脚本** 编辑器，配备实时脚本索引、代码段库、括号匹配、代码块折叠与逐句脚本调试器
 
 ---
 
@@ -46,23 +55,23 @@ flowchart TB
         UI <--> Bridge
     end
 
-    subgraph Root["根 Julia 服务包 (src/JDoE.jl)"]
+    subgraph Root["根 Julia 服务包 (src/QingFeng.jl)"]
         Dispatch["desktop_dispatch() — 表驱动操作路由器"]
         Services["会话管理 · 表/行/列服务 · 拟合模型 · DOE · 工作区操作"]
-        LazyExt["按需懒加载扩展: JDoEGraphExt · JDoEExcelExt · JDoEStatsTuringExt"]
+        LazyExt["按需懒加载扩展: QFGraphExt · QFExcelExt · QFStatsTuringExt"]
         Dispatch --> Services
         Services -. 按需 require .-> LazyExt
     end
 
     subgraph Headless["无头 Julia 核心计算栈 (packages/)"]
-        Core["JDoECore\n报告树契约 · AnalysisReport · Session"]
-        Data["JDoEData\nDataTable · .jdoe Arrow IPC · 公式引擎 · 13 项表操作"]
-        Stats["JDoEStats\n基于 StatsBase/Distributions/Optim/GLM/MultivariateStats/Clustering/[weakdep: Turing]"]
-        Platforms["JDoEPlatforms\n102 个分析、图形与 DOE 平台"]
-        Graph["JDoEGraph\n60 种 CairoMakie 2D/3D/三元图渲染器"]
-        Script["JDoEScript\n脚本词法/语法解析 · 解释执行 · 平台回放"]
-        Doc["JDoEDoc\n记录 · 项目 · 工作流 · 笔记本 · 应用/仪表板 · 插件"]
-        Conn["JDoEConnectors\nCSV · XLSX · SQLite · PostgreSQL · ODBC · HDF5 · Parquet"]
+        Core["QFCore\n报告树契约 · AnalysisReport · Session"]
+        Data["QFData\nDataTable · .qf Arrow IPC · 公式引擎 · 13 项表操作"]
+        Stats["QFStats\n基于 StatsBase/Distributions/Optim/GLM/MultivariateStats/Clustering/[weakdep: Turing]"]
+        Platforms["QFPlatforms\n102 个分析、图形与 DOE 平台"]
+        Graph["QFGraph\n60 种 CairoMakie 2D/3D/三元图渲染器"]
+        Script["QFScript\n脚本词法/语法解析 · 解释执行 · 平台回放"]
+        Doc["QFDoc\n记录 · 项目 · 工作流 · 笔记本 · 应用/仪表板 · 插件"]
+        Conn["QFConnectors\nCSV · XLSX · SQLite · PostgreSQL · ODBC · HDF5 · Parquet"]
     end
 
     Bridge <--> Dispatch
@@ -82,19 +91,19 @@ flowchart TB
 ### 目录结构
 
 ```text
-JDoE/
+QingFeng/
 ├── desktop/                 Rust egui/eframe 多窗口桌面外壳（通过 jlrs 嵌入 Julia）
-├── src/                     根 Julia 包 `JDoE`（桌面服务层与启动预编译）
+├── src/                     根 Julia 包 `QingFeng`（桌面服务层与启动预编译）
 ├── ext/                     按需加载的 Julia 扩展（CairoMakie 绘图、Excel 等）
 ├── packages/                8 个可独立无头使用的核心 Julia 子包
-│   ├── JDoECore/            报告树契约（`ReportNode` / `AnalysisReport`）与 `Session`
-│   ├── JDoEData/            `DataTable`、`.jdoe` Arrow I/O、公式求值与 13 项表操作
-│   ├── JDoEStats/           统计与实验设计数值内核 + 按需加载 `JDoEStatsTuringExt`
-│   ├── JDoEPlatforms/       102 个统计、质量、可靠性、预测与 DOE 平台
-│   ├── JDoEGraph/           60 种 CairoMakie 图形渲染器（PNG / SVG / PDF）
-│   ├── JDoEScript/          脚本解析器、解释器与平台脚本回放
-│   ├── JDoEDoc/             记录、项目、工作流、笔记本、仪表板与插件包
-│   └── JDoEConnectors/      Excel、SQLite、PostgreSQL、ODBC、HDF5 与 Parquet 连接器
+│   ├── QFCore/            报告树契约（`ReportNode` / `AnalysisReport`）与 `Session`
+│   ├── QFData/            `DataTable`、`.qf` Arrow I/O、公式求值与 13 项表操作
+│   ├── QFStats/           统计与实验设计数值内核 + 按需加载 `QFStatsTuringExt`
+│   ├── QFPlatforms/       102 个统计、质量、可靠性、预测与 DOE 平台
+│   ├── QFGraph/           60 种 CairoMakie 图形渲染器（PNG / SVG / PDF）
+│   ├── QFScript/          脚本解析器、解释器与平台脚本回放
+│   ├── QFDoc/             记录、项目、工作流、笔记本、仪表板与插件包
+│   └── QFConnectors/      Excel、SQLite、PostgreSQL、ODBC、HDF5 与 Parquet 连接器
 ├── scripts/                 构建、启动、测试、sysimage 与跨平台安装包打包脚本
 ├── test/                    根包集成测试与桌面桥接单测
 ├── examples/                示例数据集与生物工艺案例
@@ -106,7 +115,7 @@ JDoE/
 - **结构化报告树**：每个平台均返回纯数据 `AnalysisReport` 树与可复现脚本，计算与渲染彻底解耦。
 - **零 JSON 原生通信**：Rust 与 Julia 通过 `jlrs` 直接交换原生字典、字符串与数值数组。
 - **无头优先与单向依赖**：`packages/` 下全部计算层可脱离 GUI 直接用于 Julia 脚本、笔记本或 CI 流水线。
-- **快速冷启动**：重型组件（`CairoMakie`、`JDoEDoc`、`JDoEConnectors`、`Turing`）均按需懒加载。
+- **快速冷启动**：重型组件（`CairoMakie`、`QFDoc`、`QFConnectors`、`Turing`）均按需懒加载。
 
 ---
 
@@ -114,9 +123,9 @@ JDoE/
 
 ### 直接下载安装包（推荐，全自包含离线即用）
 
-前往 [GitHub Releases](https://github.com/rzhli/JDoE/releases) 下载对应平台安装包：
-- **Windows**：`jdoe-*-windows-x86_64-setup.exe`（安装向导，安装末尾自动离线预编译）或便携 `.zip`
-- **Linux**：`jdoe-*-1-x86_64.pkg.tar.zst`（Arch Linux / CachyOS / Manjaro，使用 `sudo pacman -U` 安装）、`jdoe_*_amd64.deb`（Debian/Ubuntu）或便携 `.tar.gz`（安装包均在安装时自动离线预编译）
+前往 [GitHub Releases](https://github.com/rzhli/QingFeng/releases) 下载对应平台安装包：
+- **Windows**：`qingfeng-*-windows-x86_64-setup.exe`（安装向导，安装末尾自动离线预编译）或便携 `.zip`
+- **Linux**：`qingfeng-*-1-x86_64.pkg.tar.zst`（Arch Linux / CachyOS / Manjaro，使用 `sudo pacman -U` 安装）、`qf_*_amd64.deb`（Debian/Ubuntu）或便携 `.tar.gz`（安装包均在安装时自动离线预编译）
 
 发行版安装包均已内置匹配的 **Julia 1.13 运行时**与**全部统计/绘图依赖包**，无需提前安装 Julia，也无需联网下载依赖。
 
@@ -135,7 +144,7 @@ JDoE/
 # 1. 首次初始化环境（实例化 Julia 依赖并拉取 Cargo 依赖）
 python3 scripts/run_egui.py --setup --release
 
-# 2. 启动 JDoE 桌面工作台
+# 2. 启动 QingFeng 桌面工作台
 python3 scripts/run_egui.py --offline --release
 ```
 
@@ -155,9 +164,9 @@ python3 scripts/run_egui.py --prepare --release
 ### 无头 Julia 调用示例
 
 ```julia
-using JDoEData, JDoEStats, JDoEPlatforms
+using QFData, QFStats, QFPlatforms
 
-dt = load_table("examples/depth-filtration.jdoe")
+dt = load_table("examples/depth-filtration.qf")
 rep = run_platform(:Distribution, dt, RoleSpec(y = [:Capacity]))
 println(render_text(rep))
 ```
@@ -174,4 +183,4 @@ println(render_text(rep))
 
 - 本项目基于 **[MIT License](LICENSE)** 开源。
 - 官方网站：**[https://jdoe.dpdns.org](https://jdoe.dpdns.org)**
-- **独立开源声明**：JDoE 是一个完全独立的开源实验设计与统计分析工作台项目，与任何商业统计软件厂商无任何从属、背书或赞助关系。仓库内全部源码、矢量图标与文档均基于开源 Julia 与 Rust 生态独立编写。
+- **独立开源声明**：QingFeng 是一个完全独立的开源实验设计与统计分析工作台项目，与任何商业统计软件厂商无任何从属、背书或赞助关系。仓库内全部源码、矢量图标与文档均基于开源 Julia 与 Rust 生态独立编写。

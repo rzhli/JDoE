@@ -1,13 +1,13 @@
 using Test
-using JDoE
-using JDoECore
-using JDoEData
-import JDoEScript
-import JDoEConnectors
+using QingFeng
+using QFCore
+using QFData
+import QFScript
+import QFConnectors
 import JlrsCore
 
-dispatch(op; kwargs...) = JDoE.desktop_dispatch(
-    JDoE._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k, v) in kwargs)...)))
+dispatch(op; kwargs...) = QingFeng.desktop_dispatch(
+    QingFeng._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k, v) in kwargs)...)))
 
 # Keep the user's recent files and UI preferences untouched, including when
 # this file is included by a wider test runner.
@@ -15,8 +15,8 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
     @testset "egui desktop bridge" begin
         # Ensure JlrsCore API version stays aligned with pinned jlrs 0.25.x (API v6).
         @test JlrsCore.JLRS_API_VERSION == 6
-        JDoE.SESSION[] = Session()
-        JDoE._desktop_clear_report!()
+        QingFeng.SESSION[] = Session()
+        QingFeng._desktop_clear_report!()
 
         @testset "protocol and error containment" begin
             init = dispatch("init")
@@ -27,7 +27,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test !isempty(snapshot["platforms"])
             @test !isempty(snapshot["samples"])
             for text in ("{", nothing, Any[], 1, Dict(), Dict("op" => 1), "{\"op\":\"init\"}")
-                response = JDoE.desktop_dispatch(text)
+                response = QingFeng.desktop_dispatch(text)
                 @test !response["ok"]
                 @test !isempty(response["error"])
             end
@@ -36,7 +36,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test !dispatch("page"; offset = 1.5)["ok"]
             @test !dispatch("page"; offset = true)["ok"]
             @test !dispatch("page"; limit = 501)["ok"]
-            @test !dispatch("save"; path = joinpath(mktempdir(), "empty.jdoe"))["ok"]
+            @test !dispatch("save"; path = joinpath(mktempdir(), "empty.qf"))["ok"]
             @test !dispatch("open"; path = "/no/such/desktop-table.csv")["ok"]
             @test dispatch("refresh")["ok"]
         end
@@ -114,7 +114,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test dispatch("delete_columns"; columns = ["Lot, Name"])["snapshot"]["page"]["columns"] == ["Yield, %"]
             @test !dispatch("delete_columns"; columns = "Yield, %")["ok"]
             dir = mktempdir()
-            path = joinpath(dir, "desktop.jdoe")
+            path = joinpath(dir, "desktop.qf")
             @test dispatch("save"; path)["ok"]
             @test isfile(path)
             @test dispatch("sample")["snapshot"]["page"]["total"] == 8
@@ -123,12 +123,12 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test reopened["snapshot"]["page"]["total"] == 6
             @test dispatch("refresh")["snapshot"]["recent_files"][1] == path
             @test dispatch("run_script"; source = ":Name( \"Yield, %\" )[1] = 42;")["snapshot"]["page"]["rows"][1][1] == "42.0"
-            table = JDoE.SESSION[].table
+            table = QingFeng.SESSION[].table
             push!(table.table_scripts, TableScript("Change", ":Name( \"Yield, %\" )[1] = 45;"))
             @test dispatch("run_table_script"; name = "Change")["snapshot"]["page"]["rows"][1][1] == "45.0"
             @test !dispatch("run_table_script"; name = "missing")["ok"]
             @test !dispatch("run_script"; source = "Unknown Function();")["ok"]
-            @test dispatch("new")["snapshot"]["script"] == JDoEScript.to_script(JDoEScript.ScriptRecorder(String[]))
+            @test dispatch("new")["snapshot"]["script"] == QFScript.to_script(QFScript.ScriptRecorder(String[]))
         end
 
         @testset "close active document" begin
@@ -139,7 +139,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test !closed["snapshot"]["loaded"]
             @test closed["snapshot"]["title"] == ""
             @test closed["snapshot"]["page"]["offset"] == 0
-            @test closed["snapshot"]["script"] == JDoEScript.to_script(JDoEScript.ScriptRecorder(String[]))
+            @test closed["snapshot"]["script"] == QFScript.to_script(QFScript.ScriptRecorder(String[]))
             @test !closed["snapshot"]["report"]["ok"]
             @test isempty(closed["snapshot"]["plot_paths"])
         end
@@ -188,7 +188,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test entered["ok"]
             @test entered["snapshot"]["page"]["rows"] == [["12.5", ""], ["", ""], ["", "批次 A"]]
             @test entered["snapshot"]["table_generation"] == generation
-            native = joinpath(mktempdir(), "entry.jdoe")
+            native = joinpath(mktempdir(), "entry.qf")
             @test dispatch("save"; path = native)["ok"]
             @test dispatch("close")["ok"]
             @test dispatch("open"; path = native)["snapshot"]["page"]["rows"] == entered["snapshot"]["page"]["rows"]
@@ -208,36 +208,36 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @testset "export formats and rejected extensions" begin
             dispatch("sample")
             dir = mktempdir()
-            native = joinpath(dir, "saved.jdoe")
+            native = joinpath(dir, "saved.qf")
             @test dispatch("save"; path = native)["ok"]
             @test dispatch("open"; path = native)["ok"]
-            table = JDoE.SESSION[].table
-            source = JDoE.SESSION[].source
-            script = copy(JDoE.SESSION[].script)
+            table = QingFeng.SESSION[].table
+            source = QingFeng.SESSION[].source
+            script = copy(QingFeng.SESSION[].script)
             before = dispatch("refresh")["snapshot"]
-            for ext in (".jdoe", ".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".parquet")
+            for ext in (".qf", ".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".parquet")
                 path = joinpath(dir, "export" * ext)
                 exported = dispatch("export"; path)
                 @test exported["ok"]
                 @test isfile(path) && filesize(path) > 0
-                @test JDoE.SESSION[].table === table
-                @test JDoE.SESSION[].source == source
-                @test JDoE.SESSION[].script == script
+                @test QingFeng.SESSION[].table === table
+                @test QingFeng.SESSION[].source == source
+                @test QingFeng.SESSION[].script == script
                 @test exported["snapshot"]["table_generation"] == before["table_generation"]
-                if ext == ".jdoe"
+                if ext == ".qf"
                     @test table_preview(load_table(path)).rows == table_preview(table).rows
                 elseif ext in (".csv", ".tsv", ".txt")
                     @test table_preview(read_table(path)).rows == table_preview(table).rows
                 elseif ext in (".xlsx", ".xlsm")
-                    imported = JDoEConnectors.read_excel(path)
+                    imported = QFConnectors.read_excel(path)
                     @test column_names(imported) == column_names(table)
                     # Excel numeric cells need not preserve Julia's integer
                     # display type; compare the actual values, including NULLs.
                     @test all(isequal(column(imported, name).data, column(table, name).data)
                               for name in column_names(table))
                 else
-                    dataset = JDoEConnectors.Parquet2.Dataset(path)
-                    @test length(JDoEConnectors.Tables.columntable(dataset).Yield) == n_rows(table)
+                    dataset = QFConnectors.Parquet2.Dataset(path)
+                    @test length(QFConnectors.Tables.columntable(dataset).Yield) == n_rows(table)
                 end
             end
             for ext in (".jmp", ".h5", ".sqlite", ".unknown"), op in ("save", "export")
@@ -251,26 +251,26 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             absent = joinpath(dir, "no-output.jmp")
             @test !dispatch("save"; path = absent)["ok"]
             @test !isfile(absent)
-            @test JDoE.SESSION[].source == source
+            @test QingFeng.SESSION[].source == source
         end
 
         @testset "revert saved native table" begin
             dispatch("sample")
             dir = mktempdir()
-            native = joinpath(dir, "saved.jdoe")
+            native = joinpath(dir, "saved.qf")
             @test dispatch("save"; path = native)["ok"]
             @test dispatch("set_cell"; row = 1, column = "Yield", value = "91.5")["ok"]
             report = dispatch("launch"; platform = "Distribution", roles = Dict("y" => ["Yield"]))
             @test report["ok"]
             @test report["snapshot"]["report"]["ok"]
             before = dispatch("page"; offset = 2)["snapshot"]
-            table = JDoE.SESSION[].table
-            bad = joinpath(dir, "broken.jdoe")
+            table = QingFeng.SESSION[].table
+            bad = joinpath(dir, "broken.qf")
             write(bad, "not an Arrow table")
-            for path in (joinpath(dir, "missing.jdoe"), bad, joinpath(dir, "saved.csv"))
+            for path in (joinpath(dir, "missing.qf"), bad, joinpath(dir, "saved.csv"))
                 rejected = dispatch("revert"; path)
                 @test !rejected["ok"]
-                @test JDoE.SESSION[].table === table
+                @test QingFeng.SESSION[].table === table
                 @test rejected["snapshot"]["table_generation"] == before["table_generation"]
                 @test rejected["snapshot"]["page"]["offset"] == 2
                 @test rejected["snapshot"]["plot_paths"] == before["plot_paths"]
@@ -282,7 +282,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test reverted["snapshot"]["table_generation"] != before["table_generation"]
             @test !reverted["snapshot"]["report"]["ok"]
             @test isempty(reverted["snapshot"]["plot_paths"])
-            @test JDoE.SESSION[].source == native
+            @test QingFeng.SESSION[].source == native
         end
 
         @testset "local SQLite table selection" begin
@@ -290,22 +290,22 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             path = joinpath(dir, "tables.sqlite")
             name = "测量 \"A\"; --"
             rows = DataTable(name; columns = [Column("value", [1.5, missing, 3.5]), Column("group", ["a", "b", "c"])])
-            JDoEConnectors.write_sqlite(rows, path; table = name)
-            JDoEConnectors.write_sqlite(sample_table(), path; table = "Other")
+            QFConnectors.write_sqlite(rows, path; table = name)
+            QFConnectors.write_sqlite(sample_table(), path; table = "Other")
             bytes = read(path)
             before = dispatch("page"; offset = 2)["snapshot"]
-            table = JDoE.SESSION[].table
+            table = QingFeng.SESSION[].table
             listed = dispatch("database_tables"; path)
             @test listed["ok"]
             @test listed["data"]["path"] == path
             @test listed["data"]["tables"] == sort(["Other", name])
             @test listed["snapshot"]["table_generation"] == before["table_generation"]
-            @test JDoE.SESSION[].table === table
+            @test QingFeng.SESSION[].table === table
             missing_path = joinpath(dir, "absent.sqlite")
             @test !dispatch("database_tables"; path = missing_path)["ok"]
             @test !isfile(missing_path)
             @test !dispatch("database_open"; path, table = "not a table")["ok"]
-            @test JDoE.SESSION[].table === table
+            @test QingFeng.SESSION[].table === table
             @test read(path) == bytes
             opened = dispatch("database_open"; path, table = name)
             @test opened["ok"]
@@ -315,7 +315,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test opened["snapshot"]["table_generation"] != before["table_generation"]
             @test opened["snapshot"]["page"]["rows"][2] == ["", "b"]
             @test !opened["snapshot"]["report"]["ok"]
-            @test JDoE.SESSION[].table.metadata["source_table"] == name
+            @test QingFeng.SESSION[].table.metadata["source_table"] == name
             @test read(path) == bytes
         end
 
@@ -335,11 +335,11 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test occursin("script failure", failed["error"])
             @test failed["data"]["output"] == "before error\n"
             @test dispatch("run_julia_script"; source = "2 + 3")["data"]["result"] == "5"
-            independent = dispatch("run_julia_script"; source = "using JDoEData; DataTable(\"Independent\")")
+            independent = dispatch("run_julia_script"; source = "using QFData; DataTable(\"Independent\")")
             @test independent["ok"]
             @test occursin("Independent", independent["data"]["result"])
             @test independent["snapshot"]["table_generation"] == before
-            changed = dispatch("run_julia_script"; source = "using JDoE; JDoE.jdoe_use_sample(); nothing")
+            changed = dispatch("run_julia_script"; source = "using QingFeng; QingFeng.qf_use_sample(); nothing")
             @test changed["ok"]
             @test changed["snapshot"]["table_generation"] != before
             @test !dispatch("run_julia_script"; source = 42)["ok"]
@@ -348,7 +348,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             initial = dispatch("new")
             @test dispatch("ensure_columns"; count = 2)["ok"]
             @test dispatch("set_cell"; row = 5, column = "Column 1", value = "11", grow = true)["ok"]
-            table = JDoE.SESSION[].table
+            table = QingFeng.SESSION[].table
             grown = dispatch("ensure_columns"; count = 8)
             @test grown["ok"]
             @test length(grown["snapshot"]["columns"]) == 8
@@ -391,17 +391,17 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
                 @test !dispatch("delete_rows"; kwargs...)["ok"]
                 @test table["Column 9"] == [3, 5]
             end
-            path = joinpath(mktempdir(), "deleted.jdoe")
+            path = joinpath(mktempdir(), "deleted.qf")
             @test dispatch("save"; path)["ok"]
             @test dispatch("open"; path)["ok"]
-            @test JDoE.SESSION[].table["Column 9"] == [3, 5]
+            @test QingFeng.SESSION[].table["Column 9"] == [3, 5]
             @test dispatch("delete_rows"; rows = [1, 2])["snapshot"]["page"]["total"] == 0
             @test dispatch("set_cell"; row = 3, column = "Column 9", value = "77", grow = true)["ok"]
 
             @test dispatch("new")["ok"]
             @test dispatch("add_rows"; count = 205)["ok"]
             @test dispatch("page"; offset = 200, limit = 100)["ok"]
-            select_rows!(JDoE.SESSION[].table, [1, 201, 202, 203, 204, 205])
+            select_rows!(QingFeng.SESSION[].table, [1, 201, 202, 203, 204, 205])
             result = dispatch("delete_rows"; selected = true)
             @test result["ok"]
             @test result["data"]["deleted_rows"] == [1, 201, 202, 203, 204, 205]

@@ -15,10 +15,10 @@ import run_egui
 
 class DesktopLauncherTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory(prefix='jdoe launcher 中文 ')
+        self.directory = tempfile.TemporaryDirectory(prefix='qingfeng launcher 中文 ')
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
-        self.binary = self.root / 'desktop/target/debug/jdoe-desktop'
+        self.binary = self.root / 'desktop/target/debug/qingfeng-desktop'
         self.source = self.root / 'desktop/src/main.rs'
         self.manifest = self.root / 'desktop/Cargo.toml'
         self.julia = self.root / 'julia'
@@ -55,10 +55,10 @@ class DesktopLauncherTests(unittest.TestCase):
             return command.call_args_list, execute.call_args
 
     def test_first_launch_builds_then_different_path_reuses_executable(self):
-        commands, execute = self.launch('--open', '/tmp/研究 数据.jdoe')
+        commands, execute = self.launch('--open', '/tmp/研究 数据.qf')
         self.assertEqual(len(commands), 1)
         self.assertIn('build', commands[0].args[0])
-        self.assertEqual(execute.args[1][-1], '/tmp/研究 数据.jdoe')
+        self.assertEqual(execute.args[1][-1], '/tmp/研究 数据.qf')
         self.env['PATH'] = '/a/different/shell/bin'
         commands, _ = self.launch()
         self.assertEqual(commands, [])
@@ -178,7 +178,7 @@ class DesktopLauncherTests(unittest.TestCase):
         self.assertNotEqual(k3, k4)
 
     def test_system_image_is_named_only_while_current_and_prepare_refreshes_it(self):
-        image = self.root / '.runtime/sysimage/jdoe-deps.so'
+        image = self.root / '.runtime/sysimage/qingfeng-deps.so'
         manifest = self.root / 'Manifest.toml'
         manifest.write_text('julia_version = "1.13.4"')
         (self.julia / 'lib/julia').mkdir()
@@ -191,7 +191,7 @@ class DesktopLauncherTests(unittest.TestCase):
                 image.parent.mkdir(parents=True, exist_ok=True)
                 image.write_text(f'image {len(builds)}')
         self.run_effect = run
-        named = lambda call: call.args[2].get('JDOE_SYSIMAGE')
+        named = lambda call: call.args[2].get('QF_SYSIMAGE')
 
         _, execute = self.launch()
         self.assertEqual((named(execute), builds), (None, []))
@@ -201,17 +201,17 @@ class DesktopLauncherTests(unittest.TestCase):
         self.assertEqual(len(builds), 1)
         self.assertIn('build.jl', builds[0][-3])
         self.assertEqual(commands[-1].args[0], [str(self.binary), '--startup-check'])
-        self.assertEqual(commands[-1].kwargs['env']['JDOE_SYSIMAGE'], str(image))
+        self.assertEqual(commands[-1].kwargs['env']['QF_SYSIMAGE'], str(image))
         self.assertIsNone(execute)
         _, execute = self.launch()
         self.assertEqual(named(execute), str(image))
         self.source.write_text('fn main() { /* desktop change */ }')
         _, execute = self.launch()
-        self.assertEqual(named(execute), str(image))                 # JDoE sources are not in the image
-        self.env['JDOE_NO_SYSIMAGE'] = '1'
+        self.assertEqual(named(execute), str(image))                 # QingFeng sources are not in the image
+        self.env['QF_NO_SYSIMAGE'] = '1'
         _, execute = self.launch()
         self.assertIsNone(named(execute))
-        self.env.pop('JDOE_NO_SYSIMAGE')
+        self.env.pop('QF_NO_SYSIMAGE')
         for stale in (lambda: manifest.write_text('julia_version = "1.13.5"'),
                       lambda: (self.julia / 'lib/julia/sys.so').write_text('another base image'),
                       lambda: image.write_text('replaced')):
@@ -230,7 +230,7 @@ class DesktopLauncherTests(unittest.TestCase):
         self.assertIsNone(named(execute))
 
     def test_an_image_the_runtime_cannot_start_from_is_withdrawn(self):
-        image = self.root / '.runtime/sysimage/jdoe-deps.so'
+        image = self.root / '.runtime/sysimage/qingfeng-deps.so'
 
         def run(command, **options):
             if str(command[-1]) == str(image):
@@ -243,7 +243,7 @@ class DesktopLauncherTests(unittest.TestCase):
             self.launch('--sysimage')
         self.run_effect = None
         _, execute = self.launch()
-        self.assertIsNone(execute.args[2].get('JDOE_SYSIMAGE'))
+        self.assertIsNone(execute.args[2].get('QF_SYSIMAGE'))
 
     def test_corrupt_stamp_rebuilds(self):
         self.stamp.parent.mkdir(parents=True)

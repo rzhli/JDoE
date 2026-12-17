@@ -1,0 +1,30 @@
+name = "QFPlatforms"
+uuid = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1004"
+version = "0.0.1"
+authors = ["QingFeng contributors"]
+
+[deps]
+Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
+QFCore = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1001"
+QFData = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1002"
+QFStats = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1003"
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
+
+[sources]
+QFCore = {path = "../QFCore"}
+QFData = {path = "../QFData"}
+QFStats = {path = "../QFStats"}
+
+[compat]
+Distributions = "0.25"
+Random = "1.11.0"
+Statistics = "1.11.5"
+julia = "1.11"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

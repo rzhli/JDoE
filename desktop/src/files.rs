@@ -36,13 +36,13 @@ impl FilePicker {
             error: String::new(),
             overwrite: None,
             script: false,
-            extension: "jdoe".into(),
-            extensions: vec!["jdoe"],
+            extension: "qf".into(),
+            extensions: vec!["qf"],
             export: false,
             table_command: None,
             augment: false,
             easy_title: None,
-            native: if cfg!(test) || std::env::var("JDOE_FILE_DIALOG").as_deref() == Ok("embedded")
+            native: if cfg!(test) || std::env::var("QF_FILE_DIALOG").as_deref() == Ok("embedded")
             {
                 None
             } else {
@@ -80,7 +80,7 @@ impl FilePicker {
             return path
                 .extension()
                 .and_then(|ext| ext.to_str())
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("jdoe"));
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("qf"));
         }
         (self.table_command.is_none() && !self.augment)
             || path
@@ -89,7 +89,7 @@ impl FilePicker {
                 .is_some_and(|ext| {
                     matches!(
                         ext.to_ascii_lowercase().as_str(),
-                        "jdoe"
+                        "qf"
                             | "jmp"
                             | "csv"
                             | "txt"
@@ -194,7 +194,7 @@ impl FilePicker {
             let mut filters: Vec<(String, Vec<String>)> = vec![(
                 t("Data files", "数据文件").into(),
                 [
-                    "jdoe", "jmp", "csv", "txt", "tsv", "xlsx", "xlsm", "parquet", "h5", "hdf5",
+                    "qf", "jmp", "csv", "txt", "tsv", "xlsx", "xlsm", "parquet", "h5", "hdf5",
                     "sqlite", "sqlite3", "db",
                 ]
                 .iter()
@@ -423,13 +423,13 @@ impl FilePicker {
                         });
                 } else if self.table_command.is_some() || self.augment {
                     ui.weak(t(
-                        "Data files: .jdoe, .jmp, .csv, .txt, .tsv, .xlsx, .xlsm, .parquet, .h5, .hdf5, .sqlite",
-                        "数据文件：.jdoe, .jmp, .csv, .txt, .tsv, .xlsx, .xlsm, .parquet, .h5, .hdf5, .sqlite",
+                        "Data files: .qf, .jmp, .csv, .txt, .tsv, .xlsx, .xlsm, .parquet, .h5, .hdf5, .sqlite",
+                        "数据文件：.qf, .jmp, .csv, .txt, .tsv, .xlsx, .xlsm, .parquet, .h5, .hdf5, .sqlite",
                     ));
                 } else {
                     ui.weak(t(
-                        "Tables: .jdoe, .jmp, .csv, .txt, .tsv, .xlsx, .sqlite, .h5 · Scripts: .jl, .jsl",
-                        "数据表：.jdoe, .jmp, .csv, .txt, .tsv, .xlsx, .sqlite, .h5 · 脚本：.jl, .jsl",
+                        "Tables: .qf, .jmp, .csv, .txt, .tsv, .xlsx, .sqlite, .h5 · Scripts: .jl, .jsl",
+                        "数据表：.qf, .jmp, .csv, .txt, .tsv, .xlsx, .sqlite, .h5 · 脚本：.jl, .jsl",
                     ));
                 }
                 if !self.error.is_empty() {
@@ -578,9 +578,9 @@ mod tests {
                 confirm,
             );
             let base = std::env::temp_dir().join(format!("native-save-{}", std::process::id()));
-            let destination = base.with_extension("jdoe");
+            let destination = base.with_extension("qf");
             std::fs::write(&destination, "original data").unwrap();
-            let mut picker = FilePicker::new(true, &fixture, "table.jdoe");
+            let mut picker = FilePicker::new(true, &fixture, "table.qf");
             picker.native = Some(helper);
             let (open, chosen) = run(&mut picker);
             assert!(!open);
@@ -602,8 +602,8 @@ mod tests {
     #[test]
     fn changing_directory_revokes_the_old_overwrite_confirmation() {
         let dir = std::env::temp_dir();
-        let mut picker = FilePicker::new(true, &dir, "result.jdoe");
-        picker.overwrite = Some(dir.join("result.jdoe"));
+        let mut picker = FilePicker::new(true, &dir, "result.qf");
+        picker.overwrite = Some(dir.join("result.qf"));
         picker.navigate(dir.join("another-directory"));
         assert!(picker.overwrite.is_none());
         assert!(picker.path.is_empty());

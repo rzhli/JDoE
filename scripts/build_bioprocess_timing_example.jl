@@ -1,15 +1,15 @@
 #!/usr/bin/env julia
-# Reproducible builder for examples/bioprocess-timing.jdoe
+# Reproducible builder for examples/bioprocess-timing.qf
 # Case study: S. Kienzle et al., "Multivariate phase-dependent optimization of
 # bioprocesses boosts performance and quality — Why timing (of exposure) matters",
 # Biotechnology Progress (2026), DOI: 10.1002/btpr.88508.
 
-using JDoEData, JDoEStats, JDoEPlatforms, JDoEScript, JDoECore
+using QFData, QFStats, QFPlatforms, QFScript, QFCore
 
 src_root = "/home/custompkgs/JMP案例"
 src_dir = only(filter(d -> occursin("Multivariate", d), readdir(src_root; join = true)))
 jmp_path = only(filter(f -> endswith(f, ".jmp"), readdir(src_dir; join = true)))
-out_path = joinpath(dirname(@__DIR__), "examples", "bioprocess-timing.jdoe")
+out_path = joinpath(dirname(@__DIR__), "examples", "bioprocess-timing.qf")
 
 raw = read_table(jmp_path)
 
@@ -131,7 +131,7 @@ Dataset Structure (78 Bioreactors, Day 14 Harvest):
 • 8 process parameters split across 3 growth phases: Phase 1 Exponential Growth (T1, DO1), Phase 2 Transition (T2, DO2), Phase 3 Production (T3, DO3), plus Seeding Cell Density (SCD) and Feed rate (Feed).
 • Bioreactors 1, 17, and 30 are lactate-accumulating outliers. Default row state excludes those 3 outliers + 4 Validation runs (71 active runs, matching Table S4).
 
-Key Paper Findings Reproduced in JDoE:
+Key Paper Findings Reproduced in QingFeng:
 1. Table S3 (WITH outliers, n=74): Run "Data Filter: -Validation" then "Model: WITH Outliers + Log[Lactate]" -> Log[Lactate] R²=0.910, RMSE=0.515, PRESS RMSE=0.556.
 2. Table S4 (WITHOUT outliers, n=71/68): Run "Model: Phase-Dependent WITHOUT Outliers" -> Titer R²=0.984 (RMSE=187.73, PRESS=243.33), APG R²=0.969 (RMSE=0.762), Viability R²=0.948 (RMSE=2.337), BPG R²=0.924, LMW R²=0.934, HMW R²=0.921, Oligo R²=0.941.
 3. Variable Importance (Table S8): Open Prediction Profiler and enable "Variable Importance" -> T1 dominates Titer (~0.64/0.71) while T3 dominates APG (~0.41/0.45) and BPG (~0.33/0.38).
@@ -166,13 +166,13 @@ println("Saved & verified: ", dt2.name, " (", n_rows(dt2), " x ", n_cols(dt2), "
 env = ScriptEnv()
 results = run_script(fg_without; env = env, table = dt2)
 # Check Variable Importance and Maximize Desirability on the 7 Table S4 fits
-fits = JDoEStats.FitModelResult[]
+fits = QFStats.FitModelResult[]
 rep = last(results)
 for y in Symbol.(rep.input[:Y])
     ri = rep.input[:response_models][String(y)]
-    push!(fits, JDoEStats.fit_model(dt2, y, String.(ri[:effects]); center_polynomials = true))
+    push!(fits, QFStats.fit_model(dt2, y, String.(ri[:effects]); center_polynomials = true))
 end
-vi = JDoEStats.variable_importance(fits; dt = dt2, n_samples = 2048)
+vi = QFStats.variable_importance(fits; dt = dt2, n_samples = 2048)
 println("\n=== Variable Importance Check (Table S8) ===")
 println("Factors: ", vi.factors)
 println("Overall Main : ", round.(vi.overall_main; digits=2))
@@ -187,10 +187,10 @@ end
 lims = [begin
     rl = get_property(column(dt2, f.response), ResponseLimits)
     g = Symbol(replace(lowercase(rl.goal), " " => "_"))
-    JDoEStats.response_limits(g; lower = rl.lower, middle = rl.middle, upper = rl.upper,
+    QFStats.response_limits(g; lower = rl.lower, middle = rl.middle, upper = rl.upper,
                               importance = rl.importance, low_d = rl.low_d, mid_d = rl.mid_d, high_d = rl.high_d)
 end for f in fits]
-opt = JDoEStats.maximize_desirability(fits, lims; dt = dt2, trips = 20)
+opt = QFStats.maximize_desirability(fits, lims; dt = dt2, trips = 20)
 println("\n=== Phase-Dependent Optimization (Table S7 Desirabilities) ===")
 println("Overall Desirability = ", round(opt.overall; digits=4))
 println("Optimal Factors: ", Dict(k => (v isa Real ? round(v; digits=3) : v) for (k, v) in opt.settings))

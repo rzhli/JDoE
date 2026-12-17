@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=QingFeng
+Name[zh_CN]=清风 · QingFeng
+Comment=Interactive statistical discovery and DOE workbench — Let patterns emerge.
+Comment[zh_CN]=清风拂来，洞见自生 — 开源交互式统计发现与实验设计工作台
+Exec=/usr/bin/python3 /home/custompkgs/JDoE/scripts/run_egui.py --offline --release --open %f
+TryExec=/usr/bin/python3
+Icon=org.qingfeng.QingFeng
+Path=/home/custompkgs/JDoE
+Terminal=false
+Categories=Science;Math;
+StartupNotify=true
+StartupWMClass=org.qingfeng.QingFeng
+MimeType=application/x-qf;text/csv;text/tab-separated-values;
+Keywords=doe;experiment;statistics;实验设计;统计;

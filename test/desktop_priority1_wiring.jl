@@ -11,19 +11,19 @@
             Column("ID", Int64[1, 2, 3, 7]),
             Column("Extra", Float64[100.0, 200.0, 300.0, 700.0]),
         ])
-        other_path = joinpath(dir, "other.jdoe")
+        other_path = joinpath(dir, "other.qf")
         save_table(other, other_path)
 
         function reset_main!()
-            JDoE.SESSION[] = Session(deepcopy(dt), "Main", String[])
-            ref = JDoE.desktop_dispatch(Dict{String,Any}("op" => "refresh"))
+            QingFeng.SESSION[] = Session(deepcopy(dt), "Main", String[])
+            ref = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "refresh"))
             return ref["snapshot"]["table_generation"]
         end
 
         @testset "Tables 9 operations" begin
             # 1. Summary
             gen = reset_main!()
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "summary", "table_generation" => gen,
                 "group" => ["Grp"], "stats" => [Dict("stat" => "mean", "column" => "Val1"), Dict("stat" => "n", "column" => "Val1")],
                 "output_name" => "SumOut",
@@ -32,7 +32,7 @@
 
             # 2. Subset
             gen = reset_main!()
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "subset", "table_generation" => gen,
                 "rows_mode" => "all", "columns_mode" => "selected", "columns" => ["ID", "Val1"],
             ))
@@ -40,13 +40,13 @@
 
             # 3. Sort (replace and new copy)
             gen = reset_main!()
-            r_in = JDoE.desktop_dispatch(Dict{String,Any}(
+            r_in = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "sort", "table_generation" => gen,
                 "by" => ["ID"], "descending" => true, "replace" => true,
             ))
             @test r_in["ok"] && !r_in["data"]["created_table"]
-            @test JDoE.SESSION[].table[:ID][1] == 6
-            r_cp = JDoE.desktop_dispatch(Dict{String,Any}(
+            @test QingFeng.SESSION[].table[:ID][1] == 6
+            r_cp = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "sort", "table_generation" => gen,
                 "by" => ["ID"], "descending" => false, "replace" => false, "output_name" => "SortedMain",
             ))
@@ -54,7 +54,7 @@
 
             # 4. Stack
             gen = reset_main!()
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "stack", "table_generation" => gen,
                 "columns" => ["Val1", "Val2"], "source_label" => "Metric", "stacked_data" => "Value",
                 "drop_other_columns" => true,
@@ -63,7 +63,7 @@
 
             # 5. Split
             gen = reset_main!()
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "split", "table_generation" => gen,
                 "split_by" => "Var", "split" => "Val1", "group" => ["Grp"], "remaining" => "drop_all",
             ))
@@ -71,17 +71,17 @@
 
             # 6. Transpose
             gen = reset_main!()
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "transpose", "table_generation" => gen,
                 "columns" => ["Val1", "Val2"], "label" => "ID",
             ))
             @test r["ok"] && r["data"]["rows"] == 2 && r["data"]["cols"] == 7
 
             # 7. Join + inspect
-            insp = JDoE.desktop_dispatch(Dict{String,Any}("op" => "table_op_inspect", "path" => other_path))
+            insp = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "table_op_inspect", "path" => other_path))
             @test insp["ok"] && insp["data"]["columns"] == ["ID", "Extra"]
             gen = reset_main!()
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "join", "table_generation" => gen,
                 "other_path" => other_path, "join_kind" => "matching",
                 "on" => [Dict("left" => "ID", "right" => "ID")],
@@ -91,13 +91,13 @@
 
             # 8. Concatenate (new table and append)
             gen = reset_main!()
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "concatenate", "table_generation" => gen,
                 "other_path" => other_path, "append" => false,
             ))
             @test r["ok"] && r["data"]["rows"] == 10
             gen = reset_main!()
-            r2 = JDoE.desktop_dispatch(Dict{String,Any}(
+            r2 = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "concatenate", "table_generation" => gen,
                 "other_path" => other_path, "append" => true,
             ))
@@ -105,7 +105,7 @@
 
             # 9. Missing Data Pattern
             gen = reset_main!()
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "missing_pattern", "table_generation" => gen,
                 "columns" => ["Val1", "Val2"],
             ))
@@ -113,7 +113,7 @@
         end
 
         @testset "Classical & Space Filling DOE 4 designs" begin
-            ch = JDoE.desktop_dispatch(Dict{String,Any}("op" => "classical_doe_choices", "k" => 5))
+            ch = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "classical_doe_choices", "k" => 5))
             @test ch["ok"] && !isempty(ch["data"]["choices"])
             f3 = [Dict("name" => "X1", "low" => -1.0, "high" => 1.0),
                   Dict("name" => "X2", "low" => -1.0, "high" => 1.0),
@@ -125,15 +125,15 @@
                 ("space_filling", Dict("sf_type" => "latin_hypercube", "runs" => 12, "factors" => f3)),
             ]
                 req = merge(Dict{String,Any}("op" => "classical_doe_preview", "kind" => kind, "seed" => "42"), extra)
-                pv = JDoE.desktop_dispatch(req)
+                pv = QingFeng.desktop_dispatch(req)
                 @test pv["ok"] && pv["data"]["rows"] > 0
-                mk = JDoE.desktop_dispatch(Dict{String,Any}("op" => "classical_doe_table"))
-                @test mk["ok"] && mk["data"]["created_table"] && n_rows(JDoE.SESSION[].table) == pv["data"]["rows"]
+                mk = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "classical_doe_table"))
+                @test mk["ok"] && mk["data"]["created_table"] && n_rows(QingFeng.SESSION[].table) == pv["data"]["rows"]
             end
         end
 
         @testset "All 27 Sample Size Explorers" begin
-            JDoE.SESSION[] = Session()
+            QingFeng.SESSION[] = Session()
             all_27 = [
                 "power_one_mean", "power_one_proportion", "power_one_variance",
                 "power_equivalence_one_mean", "power_counts_per_unit",
@@ -147,74 +147,74 @@
             ]
             @test length(all_27) == 27
             for calc in all_27
-                r = JDoE.desktop_dispatch(Dict{String,Any}("op" => "sample_size_explorer", "calculator" => calc, "solve_for" => "metric"))
+                r = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "sample_size_explorer", "calculator" => calc, "solve_for" => "metric"))
                 r["ok"] || println("FAILED metric $calc: ", r["error"])
                 @test r["ok"] && !isempty(r["data"]["summary"])
                 if !(calc in ("rel_param_ti", "qual_accept_single", "qual_sigma_level"))
-                    r2 = JDoE.desktop_dispatch(Dict{String,Any}("op" => "sample_size_explorer", "calculator" => calc, "solve_for" => "n"))
+                    r2 = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "sample_size_explorer", "calculator" => calc, "solve_for" => "n"))
                     r2["ok"] || println("FAILED solve_n $calc: ", r2["error"])
                     @test r2["ok"]
                 end
             end
-            r_rep = JDoE.desktop_dispatch(Dict{String,Any}("op" => "sample_size_explorer", "calculator" => "power_one_mean", "open_report" => true))
+            r_rep = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "sample_size_explorer", "calculator" => "power_one_mean", "open_report" => true))
             @test r_rep["ok"] && r_rep["snapshot"]["report"]["platform"] == "SampleSizeExplorer"
         end
 
-        @testset "Documents (JDoEDoc) and SQLite DB connector round-trip" begin
+        @testset "Documents (QFDoc) and SQLite DB connector round-trip" begin
             # Journal
-            JDoE.SESSION[] = Session(deepcopy(dt), "Main", String[])
-            JDoE._desktop_clear_report!()
-            cap = JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_journal", "action" => "capture_current"))
+            QingFeng.SESSION[] = Session(deepcopy(dt), "Main", String[])
+            QingFeng._desktop_clear_report!()
+            cap = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_journal", "action" => "capture_current"))
             @test cap["ok"] && occursin("Main", cap["data"]["section_title"])
-            jpath = joinpath(dir, "notes.jdoejrn")
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_journal", "action" => "save", "path" => jpath, "title" => "J",
+            jpath = joinpath(dir, "notes.qfjrn")
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_journal", "action" => "save", "path" => jpath, "title" => "J",
                 "items" => [Dict("title" => "S1", "text" => "hello")]))["ok"]
-            jl = JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_journal", "action" => "load", "path" => jpath))
+            jl = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_journal", "action" => "load", "path" => jpath))
             @test jl["ok"] && length(jl["data"]["items"]) == 1
 
             # Notebook
-            nbpath = joinpath(dir, "book.jdoenb")
+            nbpath = joinpath(dir, "book.qfnb")
             blocks = [Dict("kind" => "text", "source" => "Intro"), Dict("kind" => "script", "source" => "x = 2 + 3;")]
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_notebook", "action" => "run_all", "title" => "NB", "blocks" => blocks))["ok"]
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_notebook", "action" => "export_script", "title" => "NB", "blocks" => blocks))["ok"]
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_notebook", "action" => "save", "path" => nbpath, "title" => "NB", "blocks" => blocks))["ok"]
-            nbl = JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_notebook", "action" => "load", "path" => nbpath))
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_notebook", "action" => "run_all", "title" => "NB", "blocks" => blocks))["ok"]
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_notebook", "action" => "export_script", "title" => "NB", "blocks" => blocks))["ok"]
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_notebook", "action" => "save", "path" => nbpath, "title" => "NB", "blocks" => blocks))["ok"]
+            nbl = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_notebook", "action" => "load", "path" => nbpath))
             @test nbl["ok"] && length(nbl["data"]["blocks"]) == 2
 
             # Workflow
-            wfpath = joinpath(dir, "pipe.jdoeflow")
+            wfpath = joinpath(dir, "pipe.qfflow")
             steps = [Dict("name" => "Calc", "script" => "a = 10;")]
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_workflow", "action" => "run", "steps" => steps))["ok"]
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_workflow", "action" => "save", "path" => wfpath, "steps" => steps))["ok"]
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_workflow", "action" => "load", "path" => wfpath))["ok"]
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_workflow", "action" => "run", "steps" => steps))["ok"]
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_workflow", "action" => "save", "path" => wfpath, "steps" => steps))["ok"]
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_workflow", "action" => "load", "path" => wfpath))["ok"]
 
             # Project
-            prpath = joinpath(dir, "work.jdoeprj")
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_project", "action" => "save", "path" => prpath, "name" => "P",
+            prpath = joinpath(dir, "work.qfprj")
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_project", "action" => "save", "path" => prpath, "name" => "P",
                 "tables" => [Dict("name" => "Other", "path" => other_path)]))["ok"]
-            prl = JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_project", "action" => "load", "path" => prpath))
+            prl = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_project", "action" => "load", "path" => prpath))
             @test prl["ok"] && length(prl["data"]["tables"]) == 1
 
             # App & Dashboard templates
-            tmpls = JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_app", "action" => "templates"))
+            tmpls = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_app", "action" => "templates"))
             @test tmpls["ok"] && length(tmpls["data"]["templates"]) == 7
-            apppath = joinpath(dir, "dash.jdoeapp")
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_app", "action" => "save", "path" => apppath, "name" => "D", "template" => "2x2"))["ok"]
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_app", "action" => "load", "path" => apppath))["ok"]
+            apppath = joinpath(dir, "dash.qfapp")
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_app", "action" => "save", "path" => apppath, "name" => "D", "template" => "2x2"))["ok"]
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_app", "action" => "load", "path" => apppath))["ok"]
 
             # Add-In
-            aipath = joinpath(dir, "plug.jdoeaddin")
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_addin", "action" => "save", "path" => aipath, "id" => "org.jdoe.demo", "name" => "Demo", "script" => "x = 1;"))["ok"]
-            ail = JDoE.desktop_dispatch(Dict{String,Any}("op" => "doc_addin", "action" => "load", "path" => aipath))
-            @test ail["ok"] && ail["data"]["id"] == "org.jdoe.demo"
+            aipath = joinpath(dir, "plug.qfaddin")
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_addin", "action" => "save", "path" => aipath, "id" => "org.qingfeng.demo", "name" => "Demo", "script" => "x = 1;"))["ok"]
+            ail = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "doc_addin", "action" => "load", "path" => aipath))
+            @test ail["ok"] && ail["data"]["id"] == "org.qingfeng.demo"
 
             # DB connector (SQLite write -> tables -> open)
             dbpath = joinpath(dir, "store.sqlite")
-            JDoE.SESSION[] = Session(deepcopy(other), "Other", String[])
-            @test JDoE.desktop_dispatch(Dict{String,Any}("op" => "db_conn_save", "driver" => "sqlite", "spec" => dbpath, "table" => "tbl_out"))["ok"]
-            dbt = JDoE.desktop_dispatch(Dict{String,Any}("op" => "db_conn_tables", "driver" => "sqlite", "spec" => dbpath))
+            QingFeng.SESSION[] = Session(deepcopy(other), "Other", String[])
+            @test QingFeng.desktop_dispatch(Dict{String,Any}("op" => "db_conn_save", "driver" => "sqlite", "spec" => dbpath, "table" => "tbl_out"))["ok"]
+            dbt = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "db_conn_tables", "driver" => "sqlite", "spec" => dbpath))
             @test dbt["ok"] && "tbl_out" in dbt["data"]["tables"]
-            dbo = JDoE.desktop_dispatch(Dict{String,Any}("op" => "db_conn_open", "driver" => "sqlite", "spec" => dbpath, "table" => "tbl_out"))
+            dbo = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "db_conn_open", "driver" => "sqlite", "spec" => dbpath, "table" => "tbl_out"))
             @test dbo["ok"] && dbo["data"]["rows"] == 4
         end
     end

@@ -182,7 +182,7 @@ fn bold_font(ui: &Ui, size: f32) -> egui::FontId {
     }
 }
 
-/// Evaluate one response's 3-point desirability function `d(v)` matching `JDoEStats.desirability`.
+/// Evaluate one response's 3-point desirability function `d(v)` matching `QFStats.desirability`.
 fn eval_desirability(resp: &ProfilerResponse, v: f64) -> f64 {
     if !v.is_finite() || resp.goal == "none" {
         return 1.0;
@@ -2574,6 +2574,9 @@ mod tests {
             lower: 88.0,
             middle: 91.5,
             upper: 95.0,
+            low_d: 0.066,
+            mid_d: 0.5,
+            high_d: 0.9819,
             importance: 1.0,
             desirability: 0.5,
             show: true,

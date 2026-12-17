@@ -1,6 +1,15 @@
-# JDoE
-
-**An Open-Source Design of Experiments (DOE) and Interactive Statistical Workbench**
+<table>
+  <tr>
+    <td width="116" align="center" valign="middle">
+      <img src="desktop/assets/qingfeng-128.png" alt="QingFeng Logo" width="96" />
+    </td>
+    <td valign="middle">
+      <h1>QingFeng · 清风</h1>
+      <p><strong>Let patterns emerge.</strong> · <em>清风拂来，洞见自生</em></p>
+      <p>An Open-Source Interactive Statistical Discovery &amp; Design of Experiments (DOE) Workbench</p>
+    </td>
+  </tr>
+</table>
 
 [Website](https://jdoe.dpdns.org) · [中文文档](README_CN.md) · [Roadmap](docs/ROADMAP.md) · [License (MIT)](LICENSE)
 
@@ -9,7 +18,7 @@
 [![Julia](https://img.shields.io/badge/Julia-1.11%2B%20(1.13.5)-9558B2.svg)](https://julialang.org/)
 [![Rust](https://img.shields.io/badge/Rust-egui%20%2B%20jlrs-DEA584.svg)](https://www.rust-lang.org/)
 
-> **J for Julia, DoE for Design of Experiments** (`v0.0.1` Early Preview).  
+> **QingFeng (清风)** — *Let patterns emerge.* (`v0.0.1` Early Preview; formerly known as JDoE).  
 > Built with a native **Rust / egui** multi-window desktop front end and an embedded **Julia** statistical engine connected in-process via **jlrs**.
 
 ---
@@ -29,10 +38,10 @@
     - Compact two-tier `Whole Model` layout, flat unclipped `Parameter Estimates` & `Effect Tests`, Externally Studentized Residuals, Uncoded Estimates, `FDR PValue`, inline **`Add`** & **`Edit Model`** (`Add / Cross / Nest / Macros / Degree / Transform`), Save Columns, one-click **`Save Report...`** HTML export, and a **content-addressed persistent plot cache** for instant re-opening across restarts
   - **Predictive & Specialized Modeling**: Neural Networks, Partition, Bootstrap Forest, Boosted Tree, KNN, Naive Bayes, SVM, Functional Data Explorer, Gaussian Process, **Bayesian Optimization** (lazy `Turing.jl` MAP/NUTS GP extension + built-in **Bayes Opt Simulator**), Time Series & Forecasting, Structural Equation Models, Multivariate & Clustering, Quality & Control Charts, Reliability & Survival, Consumer Research, and Life Sciences
 - **Interactive Multi-Window Data Table & Workspace**
-  - Native Apache Arrow IPC (`.jdoe`) table format with embedded schema, column properties (`Coding`, `DesignRole`, `ResponseLimits`, `Units`, `SpecLimits`, `Formula`, `Notes`), table variables (`Design`, `Source`, `Notes`), grouped scripts, and row states
-  - Full **Tables** suite including visual **JDoE Query Builder** (`SELECT` / `WHERE` / `GROUP BY` / `ORDER BY` / `LIMIT` + SQL preview), **Excel Import Wizard**, **Import Multiple Files**, SQLite / PostgreSQL / ODBC / HDF5 / Parquet connectors
-  - Direct OS clipboard copy/paste (`Ctrl+V` / `Ctrl+Shift+V` with column names) and right-click context menus across inputs, interactive **Header Graphs** bar-click row brushing with **automatic `Σ` summary recalculation**, interactive plot tools, self-contained HTML publishing, 12-page Preferences, and worked QbD example **[`examples/depth-filtration.jdoe`](examples/README.md)**
-  - Built-in **JDoE Script** & **Julia Script** editors with live Scripting Index, Code Snippets, Bracket Balance, Block Folding, and Step-by-Step Script Debugger
+  - Native Apache Arrow IPC (`.qf`) table format with embedded schema, column properties (`Coding`, `DesignRole`, `ResponseLimits`, `Units`, `SpecLimits`, `Formula`, `Notes`), table variables (`Design`, `Source`, `Notes`), grouped scripts, and row states
+  - Full **Tables** suite including visual **QingFeng Query Builder** (`SELECT` / `WHERE` / `GROUP BY` / `ORDER BY` / `LIMIT` + SQL preview), **Excel Import Wizard**, **Import Multiple Files**, SQLite / PostgreSQL / ODBC / HDF5 / Parquet connectors
+  - Direct OS clipboard copy/paste (`Ctrl+V` / `Ctrl+Shift+V` with column names) and right-click context menus across inputs, interactive **Header Graphs** bar-click row brushing with **automatic `Σ` summary recalculation**, interactive plot tools, self-contained HTML publishing, 12-page Preferences, and worked QbD example **[`examples/depth-filtration.qf`](examples/README.md)**
+  - Built-in **QingFeng Script** & **Julia Script** editors with live Scripting Index, Code Snippets, Bracket Balance, Block Folding, and Step-by-Step Script Debugger
 
 ---
 
@@ -46,23 +55,23 @@ flowchart TB
         UI <--> Bridge
     end
 
-    subgraph Root["Root Julia Service Package (src/JDoE.jl)"]
+    subgraph Root["Root Julia Service Package (src/QingFeng.jl)"]
         Dispatch["desktop_dispatch() — Table-Driven Operation Router"]
         Services["Session · Table/Row/Col Services · Fit Model · DOE · Workspace"]
-        LazyExt["On-Demand Extensions: JDoEGraphExt · JDoEExcelExt · JDoEStatsTuringExt"]
+        LazyExt["On-Demand Extensions: QFGraphExt · QFExcelExt · QFStatsTuringExt"]
         Dispatch --> Services
         Services -. lazy require .-> LazyExt
     end
 
     subgraph Headless["Headless Julia Stack (packages/)"]
-        Core["JDoECore\nReportNode · AnalysisReport · Session"]
-        Data["JDoEData\nDataTable · .jdoe Arrow IPC · Formulas · 13 Table Ops"]
-        Stats["JDoEStats\nStatsBase · Distributions · Optim · GLM · MultivariateStats · Clustering · [weakdep: Turing]"]
-        Platforms["JDoEPlatforms\n102 Analysis, Graph & DOE Platforms"]
-        Graph["JDoEGraph\n60 CairoMakie 2D/3D/Ternary Plot Renderers"]
-        Script["JDoEScript\nParser · Interpreter · Platform Replay"]
-        Doc["JDoEDoc\nJournals · Projects · Workflows · Notebooks · Apps · Add-Ins"]
-        Conn["JDoEConnectors\nCSV · XLSX · SQLite · PostgreSQL · ODBC · HDF5 · Parquet"]
+        Core["QFCore\nReportNode · AnalysisReport · Session"]
+        Data["QFData\nDataTable · .qf Arrow IPC · Formulas · 13 Table Ops"]
+        Stats["QFStats\nStatsBase · Distributions · Optim · GLM · MultivariateStats · Clustering · [weakdep: Turing]"]
+        Platforms["QFPlatforms\n102 Analysis, Graph & DOE Platforms"]
+        Graph["QFGraph\n60 CairoMakie 2D/3D/Ternary Plot Renderers"]
+        Script["QFScript\nParser · Interpreter · Platform Replay"]
+        Doc["QFDoc\nJournals · Projects · Workflows · Notebooks · Apps · Add-Ins"]
+        Conn["QFConnectors\nCSV · XLSX · SQLite · PostgreSQL · ODBC · HDF5 · Parquet"]
     end
 
     Bridge <--> Dispatch
@@ -82,19 +91,19 @@ flowchart TB
 ### Repository Layout
 
 ```text
-JDoE/
+QingFeng/
 ├── desktop/                 Rust egui/eframe multi-window desktop shell (embeds Julia via jlrs)
-├── src/                     Root Julia package `JDoE` (desktop service handlers & precompile)
+├── src/                     Root Julia package `QingFeng` (desktop service handlers & precompile)
 ├── ext/                     Lazy Julia package extensions (CairoMakie graphics, Excel, etc.)
 ├── packages/                8 independent headless Julia packages (usable without the GUI)
-│   ├── JDoECore/            Report tree contract (`ReportNode`, `AnalysisReport`) & `Session`
-│   ├── JDoEData/            `DataTable`, Arrow `.jdoe` I/O, formula engine, 13 table ops
-│   ├── JDoEStats/           Statistical & DOE numerical kernels + lazy `JDoEStatsTuringExt`
-│   ├── JDoEPlatforms/       102 statistical, quality, reliability, predictive & DOE platforms
-│   ├── JDoEGraph/           60 CairoMakie plot renderers (PNG / SVG / PDF)
-│   ├── JDoEScript/          Script parser, interpreter & platform replay
-│   ├── JDoEDoc/             Journals, projects, workflows, notebooks, dashboards & add-ins
-│   └── JDoEConnectors/      Excel, SQLite, PostgreSQL, ODBC, HDF5 & Parquet connectors
+│   ├── QFCore/            Report tree contract (`ReportNode`, `AnalysisReport`) & `Session`
+│   ├── QFData/            `DataTable`, Arrow `.qf` I/O, formula engine, 13 table ops
+│   ├── QFStats/           Statistical & DOE numerical kernels + lazy `QFStatsTuringExt`
+│   ├── QFPlatforms/       102 statistical, quality, reliability, predictive & DOE platforms
+│   ├── QFGraph/           60 CairoMakie plot renderers (PNG / SVG / PDF)
+│   ├── QFScript/          Script parser, interpreter & platform replay
+│   ├── QFDoc/             Journals, projects, workflows, notebooks, dashboards & add-ins
+│   └── QFConnectors/      Excel, SQLite, PostgreSQL, ODBC, HDF5 & Parquet connectors
 ├── scripts/                 Build, launch, test, sysimage & release packaging scripts
 ├── test/                    Root integration & desktop bridge tests
 ├── examples/                Sample tables and bioprocess case studies
@@ -106,7 +115,7 @@ JDoE/
 - **Structured reports everywhere**: Every platform returns a data-only `AnalysisReport` tree plus a reproducible script—never preformatted prose strings.
 - **Zero-JSON native FFI**: Rust and Julia exchange native dictionaries, strings, and numeric arrays directly over `jlrs`.
 - **Headless-first & one-way dependencies**: Every computational layer under `packages/` runs standalone in Julia scripts, notebooks, or CI without opening a GUI.
-- **Fast startup**: Heavy packages (`CairoMakie`, `JDoEDoc`, `JDoEConnectors`, `Turing`) load lazily on demand.
+- **Fast startup**: Heavy packages (`CairoMakie`, `QFDoc`, `QFConnectors`, `Turing`) load lazily on demand.
 
 ---
 
@@ -114,9 +123,9 @@ JDoE/
 
 ### Install Prebuilt Packages (Recommended, Self-Contained)
 
-Download the latest release from [GitHub Releases](https://github.com/rzhli/JDoE/releases):
-- **Windows**: `jdoe-*-windows-x86_64-setup.exe` (installer; precompiles offline during setup) or portable `.zip`
-- **Linux**: `jdoe-*-1-x86_64.pkg.tar.zst` (Arch Linux / CachyOS / Manjaro via `sudo pacman -U`), `jdoe_*_amd64.deb` (Debian/Ubuntu), or portable `.tar.gz` (installers precompile offline automatically)
+Download the latest release from [GitHub Releases](https://github.com/rzhli/QingFeng/releases):
+- **Windows**: `qingfeng-*-windows-x86_64-setup.exe` (installer; precompiles offline during setup) or portable `.zip`
+- **Linux**: `qingfeng-*-1-x86_64.pkg.tar.zst` (Arch Linux / CachyOS / Manjaro via `sudo pacman -U`), `qf_*_amd64.deb` (Debian/Ubuntu), or portable `.tar.gz` (installers precompile offline automatically)
 
 All release packages bundle the matched **Julia 1.13 runtime** and **all required packages**—no separate Julia installation or internet access is required.
 
@@ -135,7 +144,7 @@ All release packages bundle the matched **Julia 1.13 runtime** and **all require
 # 1. First-time setup (instantiate Julia packages & fetch Cargo crates)
 python3 scripts/run_egui.py --setup --release
 
-# 2. Launch JDoE Desktop
+# 2. Launch QingFeng Desktop
 python3 scripts/run_egui.py --offline --release
 ```
 
@@ -155,9 +164,9 @@ python3 scripts/run_egui.py --prepare --release
 ### Headless Julia Usage
 
 ```julia
-using JDoEData, JDoEStats, JDoEPlatforms
+using QFData, QFStats, QFPlatforms
 
-dt = load_table("examples/depth-filtration.jdoe")
+dt = load_table("examples/depth-filtration.qf")
 rep = run_platform(:Distribution, dt, RoleSpec(y = [:Capacity]))
 println(render_text(rep))
 ```
@@ -174,4 +183,4 @@ See the full bilingual roadmap in **[docs/ROADMAP.md](docs/ROADMAP.md)** / **[do
 
 - Released under the **[MIT License](LICENSE)**.
 - Official website: **[https://jdoe.dpdns.org](https://jdoe.dpdns.org)**
-- **Independent project notice**: JDoE is an independent open-source statistical and experimental-design workbench. It is not affiliated with, endorsed by, or sponsored by any commercial statistical software vendor. All code, icons, and documentation in this repository are independently authored using open-source Julia and Rust ecosystems.
+- **Independent project notice**: QingFeng is an independent open-source statistical and experimental-design workbench. It is not affiliated with, endorsed by, or sponsored by any commercial statistical software vendor. All code, icons, and documentation in this repository are independently authored using open-source Julia and Rust ecosystems.

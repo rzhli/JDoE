@@ -1,10 +1,10 @@
-# Script layer (P5) — `JDoEScript`: the script language and platform replay
+# Script layer (P5) — `QFScript`: the script language and platform replay
 
 The reference workbench is script-driven ("script everything"): every
 operation can be recorded as script text (`AnalysisReport.script`, table
 `"Source"` scripts) and the recorded text runs back to the same result. P0
-shipped the recorder; P5 ships the other half in `JDoEScript` —
-`parse_script` (the statement grammar, built on the JDoEData formula lexer)
+shipped the recorder; P5 ships the other half in `QFScript` —
+`parse_script` (the statement grammar, built on the QFData formula lexer)
 and `run_script` (the tree-walking interpreter), plus the platform command
 dispatch that parses the recorded launch grammar back into `run_platform`.
 The reference's *own* script corpora (`Samples/Scripts`,
@@ -61,7 +61,7 @@ the installed tree is silent the choice is marked *Inferred*.
 
 ### Decisions (Inferred where the tree is silent)
 
-- **Lexing.** The formula lexer is reused (`JDoEData.tokenize(src; newlines)`)
+- **Lexing.** The formula lexer is reused (`QFData.tokenize(src; newlines)`)
   with a script mode that adds: line breaks as statement separators
   (equivalent to `;`; runs collapse), the `<<` operator, and the name
   characters above (`'`, `%`, hyphens between letters, digit-starting
@@ -116,7 +116,7 @@ the installed tree is silent the choice is marked *Inferred*.
 
 ### Tests
 
-`packages/JDoEScript/test/runtests.jl`, 141 assertions: parser forms
+`packages/QFScript/test/runtests.jl`, 141 assertions: parser forms
 (assignments, `<<` and `<<message` arguments, increment, trailing commas,
 blocks over newlines); interpreter (arithmetic, strings, lists, matrices,
 indexing, closures with recursion and `Return`, `Expr`/`Eval`/`Eval List`,
@@ -127,13 +127,13 @@ distribution functions against Distributions.jl; table messages including
 `render_text` trees of the direct run and the replayed script; DOE replay —
 full factorial (center points, replicates, seed), screening, custom,
 definitive screening, mixture, space filling, Evaluate Design, and the
-model-script guard. `JDoEData` (484) and `JDoEPlatforms` (409) confirm the
+model-script guard. `QFData` (484) and `QFPlatforms` (409) confirm the
 formula lexer and the emitters are unchanged.
 
 ### P6 additions (2026-11-03)
 
 The document layer exercises a few lexical / syntactic forms P5 had not met;
-all of them are additive (`JDoEData` 484 and this suite stay green, formula
+all of them are additive (`QFData` 484 and this suite stay green, formula
 mode unchanged):
 
 - `\[ ... ]\` literal strings (`JSL( "\[ ... ]\" )` step bodies); the value

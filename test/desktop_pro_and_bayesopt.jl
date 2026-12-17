@@ -1,17 +1,17 @@
 using Test
-using JDoE
-using JDoEData
+using QingFeng
+using QFData
 
 @testset "All 22 Pro Platforms + Turing.jl Bayesian Optimization + Bayes Opt Simulator" begin
     # 1. DOE > Special Purpose > Covering Array (51/51 DOE!)
-    ca = JDoE.desktop_dispatch(Dict(
+    ca = QingFeng.desktop_dispatch(Dict(
         "op" => "classical_doe_preview", "kind" => "covering_array",
         "factors" => [Dict("name" => "F$i", "low" => -1, "high" => 1) for i in 1:4],
         "strength" => 2, "levels" => 3, "seed" => 7,
     ))
     @test ca["ok"] == true
     @test ca["data"]["rows"] >= 9
-    @test JDoE.desktop_dispatch(Dict("op" => "classical_doe_table"))["ok"] == true
+    @test QingFeng.desktop_dispatch(Dict("op" => "classical_doe_table"))["ok"] == true
 
     # 2. All 21 Pro Analyze platforms
     n = 24
@@ -38,14 +38,14 @@ using JDoEData
         Column("M1", m1), Column("M2", m2), Column("M3", m3),
     ])
     add_formula_column!(dt, "PredY", "5 + 1.8 * :X1 - 0.9 * :X2")
-    JDoE.SESSION[] = JDoE.Session()
-    JDoE.SESSION[].table = dt
-    JDoE.desktop_dispatch(Dict("op" => "refresh"))
+    QingFeng.SESSION[] = QingFeng.Session()
+    QingFeng.SESSION[].table = dt
+    QingFeng.desktop_dispatch(Dict("op" => "refresh"))
 
     function check_pro(platform::String, roles::Dict; options = nothing, expect_plot::Bool = true)
         req = Dict{String,Any}("op" => "launch", "platform" => platform, "roles" => roles)
         options === nothing || (req["options"] = options)
-        r = JDoE.desktop_dispatch(req)
+        r = QingFeng.desktop_dispatch(req)
         @test r["ok"] == true
         @test r["snapshot"]["report"]["ok"] == true
         expect_plot && @test !isempty(r["snapshot"]["plot_paths"])
@@ -58,7 +58,7 @@ using JDoEData
     check_pro("SupportVectorMachines", Dict("y" => ["Cls"], "x" => ["X1", "X2", "X3"]))
     check_pro("ModelScreening", Dict("y" => ["Y"], "x" => ["X1", "X2", "X3"]))
     check_pro("MakeValidationColumn", Dict("x" => ["Cls"]))
-    @test any(c -> startswith(c.name, "Validation"), JDoE.SESSION[].table.columns)
+    @test any(c -> startswith(c.name, "Validation"), QingFeng.SESSION[].table.columns)
     check_pro("FormulaDepot", Dict(); expect_plot = false)
 
     # Bayesian Optimization using real Turing.jl MAP backend!
@@ -81,11 +81,11 @@ using JDoEData
     check_pro("DistanceMatrix", Dict("y" => ["X1", "X2", "X3"]))
 
     # 3. Bayes Opt Simulator: Example Dataset -> Run Simulation -> Multi-Run -> Reset -> Compare Approaches
-    ex = JDoE.desktop_dispatch(Dict("op" => "bayesopt_sim_example"))
+    ex = QingFeng.desktop_dispatch(Dict("op" => "bayesopt_sim_example"))
     @test ex["ok"] == true
     @test ex["data"]["rows"] == 6
 
-    sim = JDoE.desktop_dispatch(Dict(
+    sim = QingFeng.desktop_dispatch(Dict(
         "op" => "bayesopt_sim_run",
         "responses" => ["Abrasion", "Modulus"],
         "predictors" => ["Pred Abrasion", "Pred Modulus"],
@@ -96,18 +96,18 @@ using JDoEData
     @test sim["ok"] == true
     @test sim["data"]["rows"] == 12
     @test occursin("Turing.jl", sim["data"]["backend"])
-    @test has_column(JDoE.SESSION[].table, "Purpose")
-    @test has_column(JDoE.SESSION[].table, "Observed Joint Desirability")
-    @test has_column(JDoE.SESSION[].table, "LOO RSq - Abrasion")
-    @test has_column(JDoE.SESSION[].table, "Meas Error - Abrasion")
+    @test has_column(QingFeng.SESSION[].table, "Purpose")
+    @test has_column(QingFeng.SESSION[].table, "Observed Joint Desirability")
+    @test has_column(QingFeng.SESSION[].table, "LOO RSq - Abrasion")
+    @test has_column(QingFeng.SESSION[].table, "Meas Error - Abrasion")
     @test sim["snapshot"]["report"]["ok"] == true
     @test !isempty(sim["snapshot"]["plot_paths"])
 
-    rst = JDoE.desktop_dispatch(Dict("op" => "bayesopt_sim_reset"))
+    rst = QingFeng.desktop_dispatch(Dict("op" => "bayesopt_sim_reset"))
     @test rst["ok"] == true
     @test rst["data"]["rows"] == 6
 
-    mr = JDoE.desktop_dispatch(Dict(
+    mr = QingFeng.desktop_dispatch(Dict(
         "op" => "bayesopt_sim_multirun",
         "responses" => ["Abrasion", "Modulus"],
         "predictors" => ["Pred Abrasion", "Pred Modulus"],
@@ -118,7 +118,7 @@ using JDoEData
     @test mr["data"]["runs"] == 3
     @test mr["snapshot"]["report"]["ok"] == true
 
-    cmp = JDoE.desktop_dispatch(Dict(
+    cmp = QingFeng.desktop_dispatch(Dict(
         "op" => "bayesopt_sim_compare",
         "responses" => ["Abrasion", "Modulus"],
         "predictors" => ["Pred Abrasion", "Pred Modulus"],
@@ -127,7 +127,7 @@ using JDoEData
     ))
     @test cmp["ok"] == true
     @test cmp["data"]["approaches"] == 2
-    @test has_column(JDoE.SESSION[].table, "Source Table")
-    @test has_column(JDoE.SESSION[].table, "Source Batch Size")
+    @test has_column(QingFeng.SESSION[].table, "Source Table")
+    @test has_column(QingFeng.SESSION[].table, "Source Batch Size")
     @test cmp["snapshot"]["report"]["ok"] == true
 end

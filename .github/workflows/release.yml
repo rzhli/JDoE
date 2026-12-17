@@ -37,7 +37,7 @@ jobs:
       - name: Populate isolated offline Julia depot
         shell: bash
         run: |
-          BUNDLE_DEPOT="${RUNNER_TEMP}/jdoe-bundle-depot"
+          BUNDLE_DEPOT="${RUNNER_TEMP}/qingfeng-bundle-depot"
           rm -rf "$BUNDLE_DEPOT"
           mkdir -p "$BUNDLE_DEPOT"
           JULIA_PKG_PRECOMPILE_AUTO=0 JULIA_DEPOT_PATH="$BUNDLE_DEPOT:" JULIA_LOAD_PATH="@:@v#.#:@stdlib" \
@@ -64,14 +64,14 @@ jobs:
             --platform linux \
             --version "$VER" \
             --julia-dir "$JDIR" \
-            --depot-dir "${RUNNER_TEMP}/jdoe-bundle-depot"
-          rm -rf "${RUNNER_TEMP}/jdoe-bundle-depot"
+            --depot-dir "${RUNNER_TEMP}/qingfeng-bundle-depot"
+          rm -rf "${RUNNER_TEMP}/qingfeng-bundle-depot"
           ls -lh dist/
           # Verify Arch Linux .pkg.tar.zst metadata and layout
-          ARCH_PKG="dist/jdoe-${VER}-1-x86_64.pkg.tar.zst"
+          ARCH_PKG="dist/qingfeng-${VER}-1-x86_64.pkg.tar.zst"
           test -f "$ARCH_PKG"
           ENTRIES="$(zstd -dc "$ARCH_PKG" | bsdtar -tf -)"
-          for req in ".PKGINFO" ".MTREE" ".INSTALL" "opt/jdoe/jdoe" "usr/bin/jdoe" "usr/share/applications/org.jdoe.JDoE.desktop"; do
+          for req in ".PKGINFO" ".MTREE" ".INSTALL" "opt/qingfeng/qingfeng" "usr/bin/qingfeng" "usr/share/applications/org.qingfeng.QingFeng.desktop"; do
             grep -qx "$req" <<<"$ENTRIES" || { echo "Missing $req in $ARCH_PKG"; exit 1; }
           done
 
@@ -82,19 +82,19 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
             VER="${{ inputs.version }}"
           fi
-          SMOKE="${RUNNER_TEMP}/jdoe-smoke"
+          SMOKE="${RUNNER_TEMP}/qingfeng-smoke"
           rm -rf "$SMOKE"
           mkdir -p "$SMOKE/data" "$SMOKE/config"
-          tar -xzf "dist/jdoe-${VER}-linux-x86_64.tar.gz" -C "$SMOKE"
-          APP="$SMOKE/jdoe-${VER}-linux-x86_64"
+          tar -xzf "dist/qingfeng-${VER}-linux-x86_64.tar.gz" -C "$SMOKE"
+          APP="$SMOKE/qingfeng-${VER}-linux-x86_64"
           # Strip system Julia from PATH to prove the bundle is truly self-contained
           CLEAN_PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
           env -i HOME="$SMOKE" PATH="$CLEAN_PATH" \
             XDG_DATA_HOME="$SMOKE/data" XDG_CONFIG_HOME="$SMOKE/config" \
-            "$APP/bin/precompile.sh" "$SMOKE/data/jdoe/depot"
+            "$APP/bin/precompile.sh" "$SMOKE/data/qingfeng/depot"
           env -i HOME="$SMOKE" PATH="$CLEAN_PATH" \
             XDG_DATA_HOME="$SMOKE/data" XDG_CONFIG_HOME="$SMOKE/config" \
-            "$APP/jdoe" --startup-check
+            "$APP/qingfeng" --startup-check
           rm -rf "$SMOKE"
 
       - name: Upload Linux artifacts
@@ -120,7 +120,7 @@ jobs:
       - name: Populate isolated offline Julia depot
         shell: pwsh
         run: |
-          $BUNDLE_DEPOT = Join-Path $env:RUNNER_TEMP "jdoe-bundle-depot"
+          $BUNDLE_DEPOT = Join-Path $env:RUNNER_TEMP "qingfeng-bundle-depot"
           if (Test-Path $BUNDLE_DEPOT) { Remove-Item -Recurse -Force $BUNDLE_DEPOT }
           New-Item -ItemType Directory -Force -Path $BUNDLE_DEPOT | Out-Null
           $env:JULIA_PKG_PRECOMPILE_AUTO = "0"
@@ -148,12 +148,12 @@ jobs:
       - name: Package self-contained Windows .zip and NSIS .exe
         shell: pwsh
         env:
-          JDOE_REQUIRE_NSIS: "1"
+          QF_REQUIRE_NSIS: "1"
         run: |
           $VER = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.version }}") { "${{ inputs.version }}" } else { "${{ github.ref_name }}".TrimStart("v") }
           if (-not $VER) { $VER = "0.0.1" }
           $JDIR = (julia --startup-file=no -e 'print(dirname(Sys.BINDIR))').Trim()
-          $BUNDLE_DEPOT = Join-Path $env:RUNNER_TEMP "jdoe-bundle-depot"
+          $BUNDLE_DEPOT = Join-Path $env:RUNNER_TEMP "qingfeng-bundle-depot"
           python scripts/package_release.py `
             --platform windows `
             --version "$VER" `
@@ -166,11 +166,11 @@ jobs:
         run: |
           $VER = if ("${{ github.event_name }}" -eq "workflow_dispatch" -and "${{ inputs.version }}") { "${{ inputs.version }}" } else { "${{ github.ref_name }}".TrimStart("v") }
           if (-not $VER) { $VER = "0.0.1" }
-          $SMOKE = Join-Path $env:RUNNER_TEMP "jdoe-smoke"
+          $SMOKE = Join-Path $env:RUNNER_TEMP "qingfeng-smoke"
           if (Test-Path $SMOKE) { Remove-Item -Recurse -Force $SMOKE }
           New-Item -ItemType Directory -Force -Path "$SMOKE\localappdata", "$SMOKE\appdata" | Out-Null
-          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "dist\jdoe-$VER-windows-x86_64.zip" "$SMOKE"
-          $APP = Join-Path $SMOKE "jdoe-$VER-windows-x86_64"
+          python -c "import zipfile, sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "dist\qingfeng-$VER-windows-x86_64.zip" "$SMOKE"
+          $APP = Join-Path $SMOKE "qingfeng-$VER-windows-x86_64"
           # Strip system Julia from PATH to prove the bundle is truly self-contained
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem"
           $env:LOCALAPPDATA = "$SMOKE\localappdata"
@@ -180,7 +180,7 @@ jobs:
           $env:JLRS_JULIA_DIR = ""
           & "$APP\bin\precompile.bat"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$APP\jdoe.bat" --startup-check
+          & "$APP\qingfeng.bat" --startup-check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $SMOKE
 
@@ -212,13 +212,13 @@ jobs:
         with:
           generate_release_notes: true
           body: |
-            ## JDoE ${{ github.ref_name }}
+            ## QingFeng ${{ github.ref_name }}
 
             Official website: https://jdoe.dpdns.org
 
             ### Self-Contained Offline Installers & Portable Archives
             Every package below bundles the matched **Julia 1.13 runtime** and **all required statistical & graphics packages**. **No separate Julia installation or internet connection is required.**
 
-            - **Windows**: `jdoe-*-windows-x86_64-setup.exe` (NSIS installer with offline precompilation during setup) and portable `jdoe-*-windows-x86_64.zip`
-            - **Linux**: `jdoe-*-1-x86_64.pkg.tar.zst` (Arch Linux / CachyOS / Manjaro via `sudo pacman -U`), `jdoe_*_amd64.deb` (Debian/Ubuntu), and portable `jdoe-*-linux-x86_64.tar.gz` (installers run offline precompilation automatically)
+            - **Windows**: `qingfeng-*-windows-x86_64-setup.exe` (NSIS installer with offline precompilation during setup) and portable `qingfeng-*-windows-x86_64.zip`
+            - **Linux**: `qingfeng-*-1-x86_64.pkg.tar.zst` (Arch Linux / CachyOS / Manjaro via `sudo pacman -U`), `qf_*_amd64.deb` (Debian/Ubuntu), and portable `qingfeng-*-linux-x86_64.tar.gz` (installers run offline precompilation automatically)
           files: release-assets/*

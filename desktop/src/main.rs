@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help") {
         println!(
-            "JDoE desktop\n  --demo        Open built-in data after startup\n  --startup-check  Measure actual engine startup, New and first input\n  --smoke-test  Exercise the actual jlrs / Julia bridge without a window\n  --render-check DIR  Render the actual egui UI with Julia data to PNGs\n  --render-table-check DIR  Check a new empty table at multiple window sizes\nUse scripts/run_egui.py to locate Julia and configure the project."
+            "QingFeng desktop\n  --demo        Open built-in data after startup\n  --startup-check  Measure actual engine startup, New and first input\n  --smoke-test  Exercise the actual jlrs / Julia bridge without a window\n  --render-check DIR  Render the actual egui UI with Julia data to PNGs\n  --render-table-check DIR  Check a new empty table at multiple window sizes\nUse scripts/run_egui.py to locate Julia and configure the project."
         );
         return Ok(());
     }
@@ -94,15 +94,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         vsync,
         viewport: eframe::egui::ViewportBuilder::default()
             .with_icon(icons::application_icon())
-            .with_app_id("org.jdoe.JDoE")
-            .with_title("JDoE Home")
+            .with_app_id("org.qingfeng.QingFeng")
+            .with_title("QingFeng Home")
             .with_inner_size([1360.0, 850.0])
             .with_min_inner_size([820.0, 500.0])
             .with_maximized(true),
         ..Default::default()
     };
     let result = eframe::run_native(
-        "JDoE",
+        "QingFeng",
         options,
         Box::new(move |creation| {
             app::configure(&creation.egui_ctx);
@@ -213,9 +213,9 @@ fn smoke(engine: &engine::Engine) -> Result<(), Box<dyn std::error::Error>> {
             .ok
     );
     call(native!({"op":"refresh"}))?;
-    let temporary = std::env::temp_dir().join(format!("jdoe-smoke-{}", std::process::id()));
+    let temporary = std::env::temp_dir().join(format!("qingfeng-smoke-{}", std::process::id()));
     std::fs::create_dir_all(&temporary)?;
-    let native = temporary.join("sample.jdoe");
+    let native = temporary.join("sample.qf");
     let csv = temporary.join("export.csv");
     call(native!({"op":"save", "path":native}))?;
     call(native!({"op":"set_cell","row":1,"column":"Yield","value":"17"}))?;

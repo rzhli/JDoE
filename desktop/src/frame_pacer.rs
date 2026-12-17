@@ -2,7 +2,7 @@
 //!
 //! A Wayland compositor sends no frame callbacks to a surface it does not show
 //! (minimized, or on another virtual desktop). A buffer swap that waits for
-//! vertical sync then never returns, and because every JDoE window is painted
+//! vertical sync then never returns, and because every QingFeng window is painted
 //! from the one UI thread, all of them stop answering. On Wayland the swap is
 //! therefore not allowed to wait, and this limiter bounds the frame rate instead.
 use std::time::{Duration, Instant};

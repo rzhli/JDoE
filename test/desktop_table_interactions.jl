@@ -1,4 +1,4 @@
-using Test, JDoE, JDoECore, JDoEData
+using Test, QingFeng, QFCore, QFData
 
 @testset "Table filter views preserve source rows and analysis state" begin
     mktempdir() do directory
@@ -7,12 +7,12 @@ using Test, JDoE, JDoECore, JDoEData
             append!(block, fill("2",23)); append!(block,fill("0",3)); append!(block,fill("Validation",4))
             table=DataTable("Rows";columns=[Column("Block",block),Column("Value",Union{Missing,Float64}[1:78;]),Column("Text",Union{Missing,String}["a" for _ in 1:78])])
             table.row_states.selected[16]=true; table.row_states.excluded[2]=true
-            JDoE.SESSION[]=Session(table,"",String[])
-            JDoE._DESKTOP_OFFSET[]=0  # an earlier suite in the same process may have paged
-            call(req)=JDoE.desktop_dispatch(JDoE._desktop_native(req))
+            QingFeng.SESSION[]=Session(table,"",String[])
+            QingFeng._DESKTOP_OFFSET[]=0  # an earlier suite in the same process may have paged
+            call(req)=QingFeng.desktop_dispatch(QingFeng._desktop_native(req))
             gen=call(Dict("op"=>"refresh"))["snapshot"]["table_generation"]
             report=AnalysisReport(:Distribution,Dict(),OutlineNode("Existing",[TextNode("Preserve while viewing.")]))
-            JDoE.LAST_REPORT[]=report
+            QingFeng.LAST_REPORT[]=report
             base=Dict{String,Any}("op"=>"table_filter","table_generation"=>gen,"terms"=>[Dict("column"=>"Block","values"=>String[])])
             initial=call(base)
             @test initial["ok"] && !haskey(initial,"snapshot")
@@ -25,31 +25,31 @@ using Test, JDoE, JDoECore, JDoEData
             @test call(combined)["data"]["page"]["total"]==0
             @test call(merge(combined,Dict("join"=>"or")))["data"]["page"]["total"]==5
             @test call(merge(selected,Dict("offset"=>2,"limit"=>2)))["data"]["row_ids"]==[77,78]
-            @test JDoE._DESKTOP_OFFSET[]==0 && count(table.row_states.excluded)==1 && count(table.row_states.selected)==1
-            @test isempty(JDoE.SESSION[].script) && JDoE.LAST_REPORT[] === report
+            @test QingFeng._DESKTOP_OFFSET[]==0 && count(table.row_states.excluded)==1 && count(table.row_states.selected)==1
+            @test isempty(QingFeng.SESSION[].script) && QingFeng.LAST_REPORT[] === report
             @test call(merge(selected,Dict("op"=>"table_filter_save","name"=>"Validation view")))["ok"]
-            @test JDoE.LAST_REPORT[] === report
-            path=joinpath(directory,"view.jdoe")
+            @test QingFeng.LAST_REPORT[] === report
+            path=joinpath(directory,"view.qf")
             @test call(Dict("op"=>"save","path"=>path))["ok"]
             reopened=call(Dict("op"=>"open","path"=>path))
             @test reopened["snapshot"]["filter_views"][1]["name"]=="Validation view"
             @test reopened["snapshot"]["page"]["total"]==78 && reopened["snapshot"]["rows_panel"]["excluded"]==1
             @test !call(selected)["ok"] # stale table version
             gen=reopened["snapshot"]["table_generation"]
-            table=JDoE.SESSION[].table
+            table=QingFeng.SESSION[].table
             editor=Dict{String,Any}("op"=>"row_editor","table_generation"=>gen,"row"=>16)
             data=call(editor)["data"]
             @test data["cells"]==["1","16.0","a"] && data["selected_rows"]==[16]
-            JDoE.LAST_REPORT[]=report
-            script=copy(JDoE.SESSION[].script)
+            QingFeng.LAST_REPORT[]=report
+            script=copy(QingFeng.SESSION[].script)
             changes=[Dict("column"=>"Text","before"=>"a","value"=>"edited"),Dict("column"=>"Value","before"=>"16.0","value"=>"not numeric")]
             @test !call(merge(editor,Dict("action"=>"save","changes"=>changes)))["ok"]
-            @test table["Text"][16]=="a" && table["Value"][16]==16.0 && JDoE.SESSION[].script==script
-            @test JDoE.LAST_REPORT[] === report
+            @test table["Text"][16]=="a" && table["Value"][16]==16.0 && QingFeng.SESSION[].script==script
+            @test QingFeng.LAST_REPORT[] === report
             changes[2]["value"]="23.5"
             edited=call(merge(editor,Dict("action"=>"save","changes"=>changes,"target"=>17)))
             @test edited["ok"] && edited["data"]["changed"] && edited["data"]["row"]==17
-            @test table["Text"][16]=="edited" && table["Value"][16]==23.5 && JDoE.LAST_REPORT[] === nothing
+            @test table["Text"][16]=="edited" && table["Value"][16]==23.5 && QingFeng.LAST_REPORT[] === nothing
             @test !call(merge(editor,Dict("action"=>"save","changes"=>changes)))["ok"] # conflict
             @test call(merge(editor,Dict("action"=>"add")))["data"]["row"]==79
             @test n_rows(table)==79 && ismissing(table["Value"][79])
@@ -65,16 +65,16 @@ using Test, JDoE, JDoECore, JDoEData
             end
             @test call(Dict("op"=>"save","path"=>path))["ok"]
             @test call(Dict("op"=>"open","path"=>path))["ok"]
-            @test JDoE.SESSION[].table["Value"][16]==23.5 && JDoE.SESSION[].table["Text"][16]=="edited"
-            table=JDoE.SESSION[].table
-            gen=JDoE._DESKTOP_TABLE_GENERATION[]
+            @test QingFeng.SESSION[].table["Value"][16]==23.5 && QingFeng.SESSION[].table["Text"][16]=="edited"
+            table=QingFeng.SESSION[].table
+            gen=QingFeng._DESKTOP_TABLE_GENERATION[]
             set_property!(table,"Value",Formula(":missing_column + 1"))
             request=Dict{String,Any}("op"=>"row_editor","table_generation"=>gen,"row"=>16,"action"=>"save",
                 "changes"=>[Dict("column"=>"Value","before"=>"23.5","value"=>"8")])
             @test !call(request)["ok"] && table["Value"][16]==23.5
             request["changes"]=[Dict("column"=>"Text","before"=>"edited","value"=>"must not commit")]
-            script=copy(JDoE.SESSION[].script)
-            @test !call(request)["ok"] && table["Text"][16]=="edited" && JDoE.SESSION[].script==script
+            script=copy(QingFeng.SESSION[].script)
+            @test !call(request)["ok"] && table["Text"][16]=="edited" && QingFeng.SESSION[].script==script
         end
     end
 end

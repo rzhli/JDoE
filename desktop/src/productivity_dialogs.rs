@@ -2,7 +2,7 @@
 //! - Edit > Balance / Toggle Folding / Insert Snippet / New Snippet / Debug Script / Stop Script
 //! - View > Running Queries / Customize > Menus and Toolbars
 //! - Window > Combine Windows... / Move to/from Project...
-//! - Help > Search JDoE / Scripting Index / Sample Data Folder / Quick Start / Capabilities / New in JDoE
+//! - Help > Search QingFeng / Scripting Index / Sample Data Folder / Quick Start / Capabilities / New in QingFeng
 use crate::{i18n::t, native, payload::Value};
 use eframe::egui;
 use std::path::PathBuf;
@@ -152,7 +152,7 @@ pub enum SnippetAction {
 
 impl SnippetsDialog {
     fn config_path() -> Option<PathBuf> {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/jdoe/snippets.json"))
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/qingfeng/snippets.json"))
     }
 
     fn builtin_snippets() -> Vec<Snippet> {
@@ -202,7 +202,7 @@ impl SnippetsDialog {
             Snippet {
                 name: "Julia Summary Snippet".into(),
                 category: "Julia".into(),
-                body: "using Statistics\ndt = JDoE.SESSION[].table\nprintln(\"Rows: \", JDoEData.n_rows(dt), \" Cols: \", JDoEData.n_cols(dt))".into(),
+                body: "using Statistics\ndt = QingFeng.SESSION[].table\nprintln(\"Rows: \", QFData.n_rows(dt), \" Cols: \", QFData.n_cols(dt))".into(),
                 custom: false,
             },
         ]
@@ -269,7 +269,7 @@ impl SnippetsDialog {
             t("Insert Code Snippet", "插入代码段")
         };
         egui::Window::new(title)
-            .id(egui::Id::new("jdoe_snippets_dialog"))
+            .id(egui::Id::new("qf_snippets_dialog"))
             .open(&mut open)
             .default_width(580.0)
             .resizable(true)
@@ -454,7 +454,7 @@ impl ScriptDebugDialog {
         let mut close = false;
         let mut req = None;
         egui::Window::new(t("Script Debugger", "脚本调试器"))
-            .id(egui::Id::new("jdoe_script_debugger"))
+            .id(egui::Id::new("qf_script_debugger"))
             .open(&mut open)
             .default_width(640.0)
             .resizable(true)
@@ -591,7 +591,7 @@ impl RunningQueriesDialog {
         let mut close = false;
         let mut req = None;
         egui::Window::new(t("Running & Recent Queries", "正在运行与历史查询"))
-            .id(egui::Id::new("jdoe_running_queries"))
+            .id(egui::Id::new("qf_running_queries"))
             .open(&mut open)
             .default_width(600.0)
             .resizable(true)
@@ -611,8 +611,8 @@ impl RunningQueriesDialog {
                 egui::ScrollArea::vertical().id_salt("rq_list").max_height(260.0).show(ui, |ui| {
                     if self.queries.is_empty() {
                         ui.weak(t(
-                            "No queries recorded yet. Run Tables > JDoE Query Builder to inspect SQL and timings here.",
-                            "暂无查询记录。运行“表 > JDoE 查询生成器”后可在此查看 SQL 与耗时。",
+                            "No queries recorded yet. Run Tables > QingFeng Query Builder to inspect SQL and timings here.",
+                            "暂无查询记录。运行“表 > QingFeng 查询生成器”后可在此查看 SQL 与耗时。",
                         ));
                     }
                     for q in &self.queries {
@@ -677,7 +677,7 @@ impl CustomizeMenusDialog {
         let mut close = false;
         let mut revert = false;
         egui::Window::new(t("Customize Menus and Toolbars", "定制菜单和工具栏"))
-            .id(egui::Id::new("jdoe_customize_menus"))
+            .id(egui::Id::new("qf_customize_menus"))
             .open(&mut open)
             .default_width(420.0)
             .resizable(true)
@@ -732,7 +732,7 @@ impl CombineWindowsDialog {
             format!("{}/combined.jrn", default_dir.trim_end_matches('/'))
         };
         Self {
-            title: "Combined JDoE View".into(),
+            title: "Combined QingFeng View".into(),
             path: base,
             include_data: true,
             include_report: true,
@@ -760,7 +760,7 @@ impl CombineWindowsDialog {
         let mut close = false;
         let mut req = None;
         egui::Window::new(t("Combine Windows", "组合窗口"))
-            .id(egui::Id::new("jdoe_combine_windows"))
+            .id(egui::Id::new("qf_combine_windows"))
             .open(&mut open)
             .default_width(520.0)
             .resizable(true)
@@ -830,13 +830,13 @@ pub struct MoveToProjectDialog {
 impl MoveToProjectDialog {
     pub fn new(default_dir: &str) -> Self {
         let base = if default_dir.is_empty() {
-            "workspace.jdoeproj".to_string()
+            "workspace.qfprj".to_string()
         } else {
-            format!("{}/workspace.jdoeproj", default_dir.trim_end_matches('/'))
+            format!("{}/workspace.qfprj", default_dir.trim_end_matches('/'))
         };
         Self {
             path: base,
-            name: "JDoE Project".into(),
+            name: "QingFeng Project".into(),
             include_table: true,
             include_script: true,
             status: String::new(),
@@ -856,13 +856,13 @@ impl MoveToProjectDialog {
         let mut close = false;
         let mut req = None;
         egui::Window::new(t("Move to/from Project", "移至项目/从项目移动"))
-            .id(egui::Id::new("jdoe_move_to_project"))
+            .id(egui::Id::new("qf_move_to_project"))
             .open(&mut open)
             .default_width(480.0)
             .resizable(true)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(t("Project File (.jdoeproj):", "项目文件 (.jdoeproj):"));
+                    ui.label(t("Project File (.qfprj):", "项目文件 (.qfprj):"));
                     ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(260.0));
                 });
                 ui.horizontal(|ui| {
@@ -909,7 +909,7 @@ impl MoveToProjectDialog {
 }
 
 // ---------------------------------------------------------------------------
-// Help > Search JDoE / Scripting Index / Sample Data Folder / Quick Start / Capabilities / New
+// Help > Search QingFeng / Scripting Index / Sample Data Folder / Quick Start / Capabilities / New
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -987,7 +987,7 @@ const SEARCH_COMMANDS: &[(&str, &str, &str, &str)] = &[
     ("Surface Plot", "曲面图", "Graph", "SurfacePlot"),
     ("Custom Design", "定制设计", "DOE", "__custom_design"),
     ("Easy DOE", "轻松实验设计", "DOE", "__easy_doe"),
-    ("JDoE Query Builder", "JDoE 查询生成器", "Tables", "__query_builder"),
+    ("QingFeng Query Builder", "QingFeng 查询生成器", "Tables", "__query_builder"),
     ("Bayes Opt Simulator", "Bayes 优化模拟器", "Add-In", "__bayesopt_sim"),
 ];
 
@@ -1053,15 +1053,15 @@ impl HelpPaletteDialog {
         let mut open = true;
         let mut close = false;
         let mut action = None;
-        egui::Window::new(t("JDoE Help & Reference", "JDoE 帮助与索引"))
-            .id(egui::Id::new("jdoe_help_palette"))
+        egui::Window::new(t("QingFeng Help & Reference", "QingFeng 帮助与索引"))
+            .id(egui::Id::new("qf_help_palette"))
             .open(&mut open)
             .default_width(680.0)
             .default_height(420.0)
             .resizable(true)
             .show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut self.tab, HelpTab::Search, t("Search JDoE", "搜索 JDoE"));
+                    ui.selectable_value(&mut self.tab, HelpTab::Search, t("Search QingFeng", "搜索 QingFeng"));
                     if ui.selectable_value(&mut self.tab, HelpTab::ScriptingIndex, t("Scripting Index", "脚本索引")).clicked()
                         && self.index_items.is_empty()
                     {
@@ -1078,7 +1078,7 @@ impl HelpPaletteDialog {
                     }
                     ui.selectable_value(&mut self.tab, HelpTab::QuickStart, t("Quick Start", "快速入门"));
                     ui.selectable_value(&mut self.tab, HelpTab::Capabilities, t("Capabilities", "功能总览"));
-                    ui.selectable_value(&mut self.tab, HelpTab::WhatsNew, t("New in JDoE", "新功能"));
+                    ui.selectable_value(&mut self.tab, HelpTab::WhatsNew, t("New in QingFeng", "新功能"));
                 });
                 ui.separator();
 
@@ -1205,45 +1205,45 @@ impl HelpPaletteDialog {
                         });
                     }
                     HelpTab::QuickStart => {
-                        ui.strong(t("JDoE Quick Start", "JDoE 快速入门"));
+                        ui.strong(t("QingFeng Quick Start", "QingFeng 快速入门"));
                         ui.label(t(
                             "1. Open or create a data table via File > Open / New > Data Table, or import multiple CSV/XLSX files at once.\n\
-                             2. Transform data with Tables (13/13 incl. JDoE Query Builder), Rows (29/29), and Cols (46/46).\n\
+                             2. Transform data with Tables (13/13 incl. QingFeng Query Builder), Rows (29/29), and Cols (46/46).\n\
                              3. Design experiments via DOE (51/51: Custom Design, Easy DOE, Screening, Classical, Mixture, Covering Array).\n\
                              4. Run any of the 102 statistical, quality, reliability, predictive, and Pro platforms under Analyze (111/111) or Graph (13/14).\n\
                              5. Use Tools > Bayes Opt Simulator or Analyze > Specialized Modeling > Bayesian Optimization for Turing.jl GP optimization.\n\
-                             6. Key shortcuts: Ctrl+N New Table · Ctrl+O Open · Ctrl+F Find · Ctrl+H Replace · Ctrl+K Preferences · Ctrl+Comma Search JDoE.",
+                             6. Key shortcuts: Ctrl+N New Table · Ctrl+O Open · Ctrl+F Find · Ctrl+H Replace · Ctrl+K Preferences · Ctrl+Comma Search QingFeng.",
                             "1. 通过“文件 > 打开 / 新建 > 数据表”或“导入多个文件”载入数据。\n\
-                             2. 使用“表”（13/13 含 JDoE 查询生成器）、“行”（29/29）与“列”（46/46）整理数据与公式。\n\
+                             2. 使用“表”（13/13 含 QingFeng 查询生成器）、“行”（29/29）与“列”（46/46）整理数据与公式。\n\
                              3. 在“实验设计”（51/51）构建定制设计、轻松实验设计、筛选设计、混料设计与覆盖阵列。\n\
                              4. 在“分析”（111/111）与“图形”（13/14）运行 102 个统计、质量、可靠性、预测与 Pro 平台。\n\
                              5. 使用 Bayes 优化模拟器或 Bayesian Optimization 调用 Turing.jl 高斯过程贝叶斯优化。\n\
-                             6. 常用快捷键：Ctrl+N 新建 · Ctrl+O 打开 · Ctrl+F 查找 · Ctrl+H 替换 · Ctrl+K 首选项 · Ctrl+, 搜索 JDoE。",
+                             6. 常用快捷键：Ctrl+N 新建 · Ctrl+O 打开 · Ctrl+F 查找 · Ctrl+H 替换 · Ctrl+K 首选项 · Ctrl+, 搜索 QingFeng。",
                         ));
                     }
                     HelpTab::Capabilities => {
-                        ui.strong(t("JDoE Capabilities", "JDoE 功能总览"));
+                        ui.strong(t("QingFeng Capabilities", "QingFeng 功能总览"));
                         ui.label(t(
                             "• 100% Analyze (111/111), DOE (51/51), Cols (46/46), Rows (29/29), Tables (13/13), Tools (13/13), Platform (6/6).\n\
                              • 102 registered analytical & graphical platforms backed by Julia (StatsBase, Distributions, Optim, GLM, MultivariateStats, Clustering, HypothesisTests, CairoMakie, lazy Turing.jl v0.49).\n\
-                             • Native Apache Arrow IPC (.jdoe) tables, CSV/Excel/SQLite/PostgreSQL/ODBC connectors, 6 document formats (.jrn, .jdoeproj, .jdoeflow, .jdoenb, .jdoeapp, .jdoeaddin).\n\
-                             • Full local script engine (JDoEScript + Julia Script) with live Scripting Index, Snippets, Bracket Balance, Block Folding, and Step Debugger.",
+                             • Native Apache Arrow IPC (.qf) tables, CSV/Excel/SQLite/PostgreSQL/ODBC connectors, 6 document formats (.jrn, .qfprj, .qfflow, .qfnb, .qfapp, .qfaddin).\n\
+                             • Full local script engine (QFScript + Julia Script) with live Scripting Index, Snippets, Bracket Balance, Block Folding, and Step Debugger.",
                             "• 完整覆盖分析（111/111）、实验设计（51/51）、列（46/46）、行（29/29）、表（13/13）、工具（13/13）、平台（6/6）。\n\
                              • 102 个内置统计/图形平台，基于 Julia 生态（StatsBase、Distributions、Optim、GLM、MultivariateStats、Clustering、HypothesisTests、CairoMakie 与按需加载的 Turing.jl v0.49）。\n\
-                             • 原生 Apache Arrow IPC (.jdoe) 数据表、CSV/Excel/SQLite/PostgreSQL/ODBC 连接器与 6 种文档格式。\n\
-                             • 内置本地脚本引擎（JDoEScript 与 Julia 脚本），支持脚本索引、代码段库、括号匹配、代码块折叠与逐句调试。",
+                             • 原生 Apache Arrow IPC (.qf) 数据表、CSV/Excel/SQLite/PostgreSQL/ODBC 连接器与 6 种文档格式。\n\
+                             • 内置本地脚本引擎（QFScript 与 Julia 脚本），支持脚本索引、代码段库、括号匹配、代码块折叠与逐句调试。",
                         ));
                     }
                     HelpTab::WhatsNew => {
-                        ui.strong(t("New in JDoE", "JDoE 新功能"));
+                        ui.strong(t("New in QingFeng", "QingFeng 新功能"));
                         ui.label(t(
                             "• All 22 Pro platforms + lazy Turing.jl v0.49 Bayesian Optimization extension + native Bayes Opt Simulator add-in.\n\
-                             • Tables > JDoE Query Builder with visual SELECT / WHERE / GROUP BY / ORDER BY / LIMIT, SQL preview, and View > Running Queries monitor.\n\
+                             • Tables > QingFeng Query Builder with visual SELECT / WHERE / GROUP BY / ORDER BY / LIMIT, SQL preview, and View > Running Queries monitor.\n\
                              • File > Import Multiple Files, Publish to self-contained HTML, Print Preview / Page Setup, and 12-page Preferences.\n\
                              • Script Editor productivity suite: Balance, Toggle Folding, Insert/New Snippets, and Step-by-Step Script Debugger.\n\
-                             • Help > Search JDoE palette (Ctrl+,), live Scripting Index, Sample Data Folder, Window > Combine Windows & Move to/from Project.",
+                             • Help > Search QingFeng palette (Ctrl+,), live Scripting Index, Sample Data Folder, Window > Combine Windows & Move to/from Project.",
                             "• 新增全部 22 项 Pro 平台、按需加载的 Turing.jl v0.49 贝叶斯优化扩展与原生 Bayes 优化模拟器插件。\n\
-                             • 新增“表 > JDoE 查询生成器”（可视化 SELECT/WHERE/GROUP BY/ORDER BY/LIMIT、SQL 预览）与“视图 > 正在运行的查询”监视器。\n\
+                             • 新增“表 > QingFeng 查询生成器”（可视化 SELECT/WHERE/GROUP BY/ORDER BY/LIMIT、SQL 预览）与“视图 > 正在运行的查询”监视器。\n\
                              • 新增“导入多个文件”、自包含 HTML 发布、打印预览/页面设置与 12 页首选项。\n\
                              • 新增脚本编辑器工具链：括号匹配、代码块折叠、代码段库与逐句调试器。\n\
                              • 新增全局搜索启动器（Ctrl+,）、实时脚本索引、样本目录浏览器、组合窗口与项目移入/移出。",

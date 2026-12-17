@@ -1,6 +1,6 @@
 using Test
-using JDoE
-using JDoEData
+using QingFeng
+using QFData
 
 @testset "Complete Non-Pro DOE (50/51) & Analyze (90/111)" begin
     # 1. All 7 Special Purpose & Consumer Studies DOE designers
@@ -21,21 +21,21 @@ using JDoEData
                         "group_size" => 3)),
     ]
         req = merge(Dict{String,Any}("op" => "classical_doe_preview", "kind" => kind), extra)
-        pv = JDoE.desktop_dispatch(req)
+        pv = QingFeng.desktop_dispatch(req)
         @test pv["ok"] == true
         @test pv["data"]["rows"] >= 3
-        mk = JDoE.desktop_dispatch(Dict("op" => "classical_doe_table"))
+        mk = QingFeng.desktop_dispatch(Dict("op" => "classical_doe_table"))
         @test mk["ok"] == true
     end
 
     # 2. Fit Group Orthogonal Supersaturated on the generated GO-SSD table
-    dt_go = JDoE.SESSION[].table
+    dt_go = QingFeng.SESSION[].table
     for i in 1:n_rows(dt_go)
         x1 = Float64(column(dt_go, :X1).data[i]); x2 = Float64(column(dt_go, :X2).data[i])
         column(dt_go, :Y).data[i] = 10.0 + 4.5 * x1 - 3.0 * x2 + 0.1 * sin(i)
     end
-    JDoE.desktop_dispatch(Dict("op" => "refresh"))
-    res_go = JDoE.desktop_dispatch(Dict("op" => "launch", "platform" => "FitGroupOrthogonal",
+    QingFeng.desktop_dispatch(Dict("op" => "refresh"))
+    res_go = QingFeng.desktop_dispatch(Dict("op" => "launch", "platform" => "FitGroupOrthogonal",
         "roles" => Dict("y" => ["Y"], "x" => ["X1", "X2", "X3", "X4", "X5", "X6"])))
     @test res_go["ok"] == true
     @test res_go["snapshot"]["report"]["ok"] == true
@@ -79,11 +79,11 @@ using JDoEData
         Column("Item", item; data_type = :Character, modeling_type = :Nominal),
         Column("ChoiceSet", ch_set), Column("Chosen", ch_y), Column("MaxDiffScore", md_y),
     ])
-    JDoE.SESSION[].table = dt
-    JDoE.desktop_dispatch(Dict("op" => "refresh"))
+    QingFeng.SESSION[].table = dt
+    QingFeng.desktop_dispatch(Dict("op" => "refresh"))
 
     function check_plat(platform::String, roles::Dict)
-        r = JDoE.desktop_dispatch(Dict("op" => "launch", "platform" => platform, "roles" => roles))
+        r = QingFeng.desktop_dispatch(Dict("op" => "launch", "platform" => platform, "roles" => roles))
         @test r["ok"] == true
         @test r["snapshot"]["report"]["ok"] == true
         @test !isempty(r["snapshot"]["plot_paths"])

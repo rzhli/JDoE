@@ -1,8 +1,8 @@
-using Test, JDoE, JDoEData, JDoECore, JDoEStats
-using JDoEScript, JDoEPlatforms
+using Test, QingFeng, QFData, QFCore, QFStats
+using QFScript, QFPlatforms
 
-augment_call(op; kwargs...) = JDoE.desktop_dispatch(
-    JDoE._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kwargs)...)))
+augment_call(op; kwargs...) = QingFeng.desktop_dispatch(
+    QingFeng._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kwargs)...)))
 
 withenv("XDG_CONFIG_HOME" => mktempdir()) do
     @testset "Fixed-run augmentation kernel" begin
@@ -30,7 +30,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         corners = DataTable("Corners"; columns = [Column("A", [-1,-1,1,1]), Column("B", [-1,1,-1,1])])
         rsm = augment_design(corners, f2, rsm_model(f2); runs = 4, starts = 2, seed = 9)
         X, _ = model_matrix(rsm.rows, f2, rsm_model(f2))
-        @test JDoEStats.LinearAlgebra.rank(X) == 6
+        @test QFStats.LinearAlgebra.rank(X) == 6
         @test rsm.rows[1:4] == [[-1.,-1.], [-1.,1.], [1.,-1.], [1.,1.]]
         @test rsm.rows == augment_design(corners, f2, rsm_model(f2); runs = 4, starts = 2, seed = 9).rows
         # Excluded rows may have missing/out-of-range settings; retain them without using them.
@@ -59,8 +59,8 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test opened["ok"]
         source_id = opened["data"]["source_id"]
         @test opened["snapshot"]["page"]["total"] == 4
-        source = deepcopy(JDoE.SESSION[].table)
-        active = JDoE.SESSION[].table
+        source = deepcopy(QingFeng.SESSION[].table)
+        active = QingFeng.SESSION[].table
         factors = [Dict("name"=>"温度", "kind"=>"continuous", "low"=>-1,"high"=>1),
             Dict("name"=>"Batch", "kind"=>"categorical", "levels"=>["A","B"]),
             Dict("name"=>"Dose", "kind"=>"discrete_numeric", "levels"=>["1","3"])]
@@ -68,17 +68,17 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         request = (; source_id, factors, responses, model="main", added_runs=4, starts=2, seed=19)
         preview = augment_call("augment_design_preview"; request...)
         @test preview["ok"]
-        @test JDoE.SESSION[].table === active
+        @test QingFeng.SESSION[].table === active
         @test preview["data"]["before"]["rank"] == 3
         @test preview["data"]["after"]["rank"] == 4
         preview_id = preview["data"]["preview_id"]
         @test !augment_call("augment_design_table"; source_id, preview_id=preview_id+1)["ok"]
         @test !augment_call("augment_design_preview"; request..., criterion="invalid")["ok"]
         @test !augment_call("augment_design_open"; path=joinpath(dir,"absent.csv"))["ok"]
-        @test JDoE.SESSION[].table === active
+        @test QingFeng.SESSION[].table === active
         made = augment_call("augment_design_table"; source_id, preview_id)
         @test made["ok"]
-        table = JDoE.SESSION[].table
+        table = QingFeng.SESSION[].table
         @test n_rows(table) == 8
         for c in source.columns
             @test isequal(column(table,c.name).data[1:4], c.data)
@@ -89,11 +89,11 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test column(table,"Dose").modeling_type == :Nominal
         @test column(table,"Design Stage").data == vcat(fill("Original",4),fill("Added",4))
         @test any(s->s.name=="Augmented Model", table.table_scripts)
-        savepath = joinpath(dir,"augmented.jdoe")
+        savepath = joinpath(dir,"augmented.qf")
         saved = augment_call("save"; path=savepath)
         @test saved["ok"]
         @test augment_call("open"; path=savepath)["ok"]
-        reopened = JDoE.SESSION[].table
+        reopened = QingFeng.SESSION[].table
         @test isequal(column(reopened,"Y").data,column(table,"Y").data)
         opened2 = augment_call("augment_design_open"; path=savepath)
         @test opened2["ok"]
@@ -103,11 +103,11 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test count(c->c["role"]=="factor", opened2["data"]["columns"]) == 3
         @test only(filter(c->c["name"]=="Y", opened2["data"]["columns"]))["role"] == "response"
     end
-    if haskey(ENV, "JDOE_CASE_JMP")
+    if haskey(ENV, "QF_CASE_JMP")
         @testset "Original bioprocess JMP case" begin
-            opened = augment_call("augment_design_open"; path=ENV["JDOE_CASE_JMP"])
+            opened = augment_call("augment_design_open"; path=ENV["QF_CASE_JMP"])
             @test opened["ok"]
-            original = deepcopy(JDoE.SESSION[].table)
+            original = deepcopy(QingFeng.SESSION[].table)
             @test n_rows(original) == 78 && n_cols(original) == 99
             source_id = opened["data"]["source_id"]
             values = Float64.(column(original,"T1").data)
@@ -116,7 +116,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             preview = augment_call("augment_design_preview"; source_id, factors, responses, added_runs=4, starts=1, seed=1)
             @test preview["ok"]
             @test augment_call("augment_design_table"; source_id, preview_id=preview["data"]["preview_id"])["ok"]
-            result = JDoE.SESSION[].table
+            result = QingFeng.SESSION[].table
             @test n_rows(result) == 82
             for c in original.columns
                 @test isequal(column(result,c.name).data[1:78],c.data)

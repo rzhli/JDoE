@@ -19,7 +19,7 @@ pub struct ImportMultipleDialog {
 impl ImportMultipleDialog {
     pub fn new(default_dir: &str) -> Self {
         let dir = if default_dir.trim().is_empty() {
-            std::env::var("JDOE_ROOT")
+            std::env::var("QF_ROOT")
                 .map(|r| format!("{r}/examples"))
                 .unwrap_or_else(|_| "examples".into())
         } else {
@@ -27,7 +27,7 @@ impl ImportMultipleDialog {
         };
         Self {
             directory: dir,
-            pattern: "*.csv,*.txt,*.xlsx,*.jdoe".into(),
+            pattern: "*.csv,*.txt,*.xlsx,*.qf".into(),
             include_subfolders: false,
             stack_files: true,
             add_filename: true,
@@ -151,7 +151,7 @@ impl PublishFileDialog {
         } else if snapshot.loaded && !snapshot.title.is_empty() {
             snapshot.title.clone()
         } else {
-            "JDoE Report".into()
+            "QingFeng Report".into()
         };
         let safe: String = base
             .chars()

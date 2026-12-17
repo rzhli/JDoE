@@ -428,7 +428,7 @@ mod tests {
         ));
         output.textures_delta.free.push(id);
         let path =
-            std::env::temp_dir().join(format!("jdoe-offscreen-test-{}.png", std::process::id()));
+            std::env::temp_dir().join(format!("qingfeng-offscreen-test-{}.png", std::process::id()));
         let mut textures = HashMap::new();
         render(&ctx, output, &mut textures, &path, 8, 8).unwrap();
         let image = image::open(&path).unwrap().into_rgba8();

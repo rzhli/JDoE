@@ -1,9 +1,9 @@
-# Desktop backend for P6 JDoEDoc documents (Journal, Notebook, Workflow, Project,
-# App/Dashboard, Add-In) and P7 JDoEConnectors PostgreSQL/ODBC/SQLite database open/save.
-# Loads JDoEDoc and JDoEConnectors lazily on demand so startup latency stays unchanged.
+# Desktop backend for P6 QFDoc documents (Journal, Notebook, Workflow, Project,
+# App/Dashboard, Add-In) and P7 QFConnectors PostgreSQL/ODBC/SQLite database open/save.
+# Loads QFDoc and QFConnectors lazily on demand so startup latency stays unchanged.
 
 function _doc_call(name::Symbol, args...; kwargs...)
-    return _optional_call(:JDoEDoc, name, args...; kwargs...)
+    return _optional_call(:QFDoc, name, args...; kwargs...)
 end
 
 function _desktop_documents(request::AbstractDict, operation::String)
@@ -177,7 +177,7 @@ function _desktop_documents(request::AbstractDict, operation::String)
     elseif operation == "doc_addin"
         if action == "save"
             path = abspath(expanduser(url_to_path(_desktop_string(request, "path"))))
-            id = _desktop_string(request, "id"; default = "org.jdoe.custom")
+            id = _desktop_string(request, "id"; default = "org.qingfeng.custom")
             name = _desktop_string(request, "name"; default = "Custom Add-In")
             script = _desktop_string(request, "script"; default = "", empty = true)
             files = Dict{String,Vector{UInt8}}()
@@ -211,13 +211,13 @@ function _desktop_db_connector(request::AbstractDict, operation::String)
         if driver == "sqlite"
             path = abspath(expanduser(url_to_path(spec)))
             isfile(path) || throw(ArgumentError("SQLite database file not found: $path"))
-            return Dict{String,Any}("tables" => _optional_call(:JDoEConnectors, :list_sqlite_tables, path))
+            return Dict{String,Any}("tables" => _optional_call(:QFConnectors, :list_sqlite_tables, path))
         else
-            conn = _optional_call(:JDoEConnectors, :db_connect, Symbol(driver), spec; user = u, password = p)
+            conn = _optional_call(:QFConnectors, :db_connect, Symbol(driver), spec; user = u, password = p)
             try
-                return Dict{String,Any}("tables" => _optional_call(:JDoEConnectors, :db_tables, conn))
+                return Dict{String,Any}("tables" => _optional_call(:QFConnectors, :db_tables, conn))
             finally
-                _optional_call(:JDoEConnectors, :db_close, conn)
+                _optional_call(:QFConnectors, :db_close, conn)
             end
         end
     elseif operation == "db_conn_open"
@@ -227,17 +227,17 @@ function _desktop_db_connector(request::AbstractDict, operation::String)
             path = abspath(expanduser(url_to_path(spec)))
             isfile(path) || throw(ArgumentError("SQLite database file not found: $path"))
             isempty(table_name) && throw(ArgumentError("Choose a SQLite table to open."))
-            _optional_call(:JDoEConnectors, :read_sqlite, path; table = table_name)
+            _optional_call(:QFConnectors, :read_sqlite, path; table = table_name)
         else
             query = !isempty(sql) ? sql :
                     (!isempty(table_name) ? "SELECT * FROM $(table_name)" :
                      throw(ArgumentError("Specify a table name or SQL query.")))
-            conn = _optional_call(:JDoEConnectors, :db_connect, Symbol(driver), spec; user = u, password = p)
+            conn = _optional_call(:QFConnectors, :db_connect, Symbol(driver), spec; user = u, password = p)
             try
-                _optional_call(:JDoEConnectors, :db_readtable, conn, query;
+                _optional_call(:QFConnectors, :db_readtable, conn, query;
                                name = isempty(table_name) ? "Query" : table_name)
             finally
-                _optional_call(:JDoEConnectors, :db_close, conn)
+                _optional_call(:QFConnectors, :db_close, conn)
             end
         end
         SESSION[] = Session(dt, dt.name, ["// Opened database table $(dt.name) via $(driver)"])
@@ -250,14 +250,14 @@ function _desktop_db_connector(request::AbstractDict, operation::String)
         isempty(table_name) && throw(ArgumentError("Target database table name cannot be empty."))
         if driver == "sqlite"
             path = abspath(expanduser(url_to_path(spec)))
-            _optional_call(:JDoEConnectors, :write_sqlite, dt, path; table = table_name)
+            _optional_call(:QFConnectors, :write_sqlite, dt, path; table = table_name)
             return Dict{String,Any}("path" => path, "table" => table_name, "rows" => n_rows(dt))
         else
-            conn = _optional_call(:JDoEConnectors, :db_connect, Symbol(driver), spec; user = u, password = p)
+            conn = _optional_call(:QFConnectors, :db_connect, Symbol(driver), spec; user = u, password = p)
             try
-                _optional_call(:JDoEConnectors, :db_write_table, conn, table_name, dt)
+                _optional_call(:QFConnectors, :db_write_table, conn, table_name, dt)
             finally
-                _optional_call(:JDoEConnectors, :db_close, conn)
+                _optional_call(:QFConnectors, :db_close, conn)
             end
             return Dict{String,Any}("table" => table_name, "rows" => n_rows(dt))
         end

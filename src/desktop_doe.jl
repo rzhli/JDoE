@@ -15,7 +15,7 @@ end
 function _desktop_design_spec(request)
     rawf = get(request, "factors", nothing)
     rawf isa AbstractVector && 1 <= length(rawf) <= 30 || throw(ArgumentError("Specify 1–30 factors."))
-    factors = JDoEStats.DOEFactor[]
+    factors = QFStats.DOEFactor[]
     for raw in rawf
         raw isa AbstractDict || throw(ArgumentError("Each factor must be an object."))
         name = _desktop_string(raw, "name")
@@ -25,16 +25,16 @@ function _desktop_design_spec(request)
         if kind == "continuous"
             lo = _doe_number(raw, "low"); hi = _doe_number(raw, "high")
             lo < hi || throw(ArgumentError("$name: low must be less than high."))
-            push!(factors, JDoEStats.continuous_factor(name, lo, hi))
+            push!(factors, QFStats.continuous_factor(name, lo, hi))
         elseif kind in ("categorical", "discrete_numeric")
             lv = _desktop_names(raw, "levels")
             2 <= length(lv) <= 20 || throw(ArgumentError("$name needs 2–20 distinct levels."))
             if kind == "categorical"
-                push!(factors, JDoEStats.categorical_factor(name, lv))
+                push!(factors, QFStats.categorical_factor(name, lv))
             else
                 values = [_doe_number(Dict("level" => s), "level") for s in lv]
                 allunique(values) || throw(ArgumentError("$name has repeated numeric levels."))
-                push!(factors, JDoEStats.discrete_numeric_factor(name, values))
+                push!(factors, QFStats.discrete_numeric_factor(name, values))
             end
         else
             throw(ArgumentError("Unsupported factor kind '$kind'."))
@@ -42,7 +42,7 @@ function _desktop_design_spec(request)
     end
     rawr = get(request, "responses", Any[])
     rawr isa AbstractVector && length(rawr) <= 50 || throw(ArgumentError("Specify at most 50 responses."))
-    responses = JDoEStats.DOEResponse[]
+    responses = QFStats.DOEResponse[]
     for raw in rawr
         raw isa AbstractDict || throw(ArgumentError("Each response must be an object."))
         name = _desktop_string(raw, "name")
@@ -54,7 +54,7 @@ function _desktop_design_spec(request)
         for key in ("detection_lower", "detection_upper")
             _doe_number(raw, key; optional = true)
         end
-        push!(responses, JDoEStats.doe_response(name; goal, lower = lo, upper = hi, importance = imp))
+        push!(responses, QFStats.doe_response(name; goal, lower = lo, upper = hi, importance = imp))
     end
     names = vcat([f.name for f in factors], [r.name for r in responses])
     allunique(names) || throw(ArgumentError("Factor and response names must be unique."))
@@ -62,7 +62,7 @@ function _desktop_design_spec(request)
     function terms_from(key, fallback)
         rawterms = get(request, key, fallback)
         rawterms isa AbstractVector && length(rawterms) <= 100 || throw(ArgumentError("$key must contain at most 100 terms."))
-        parsed_terms = JDoEStats.ModelTerm[]
+        parsed_terms = QFStats.ModelTerm[]
         for raw in rawterms
             raw isa AbstractVector && length(raw) == length(factors) || throw(ArgumentError("Each term must have one power per factor."))
             all(v -> v isa Integer && !(v isa Bool) && 0 <= v <= 4, raw) || throw(ArgumentError("Term powers must be integers from 0 to 4."))
@@ -70,7 +70,7 @@ function _desktop_design_spec(request)
             for i in idx
                 factors[i].kind == :continuous || raw[i] == 1 || throw(ArgumentError("Only continuous factors support polynomial powers."))
             end
-            term = isempty(idx) ? JDoEStats.intercept_term() : JDoEStats.ModelTerm(idx, Int.(raw[idx]))
+            term = isempty(idx) ? QFStats.intercept_term() : QFStats.ModelTerm(idx, Int.(raw[idx]))
             any(t -> t.factors == term.factors && t.powers == term.powers, parsed_terms) || push!(parsed_terms, term)
         end
         return parsed_terms
@@ -81,7 +81,7 @@ function _desktop_design_spec(request)
     isempty(terms) && throw(ArgumentError("Include at least an intercept in the model."))
     any(t -> all(==(0), t.powers), terms) || throw(ArgumentError("The model requires an intercept."))
     aliases = terms_from("alias_terms", Any[])
-    parameters = sum(length(JDoEStats._term_names(t, factors)) for t in terms)
+    parameters = sum(length(QFStats._term_names(t, factors)) for t in terms)
     parameters <= 100 || throw(ArgumentError("This desktop builder currently supports at most 100 model parameters."))
     return (; factors, responses, terms, aliases, parameters)
 end
@@ -132,7 +132,7 @@ function _desktop_design_constraints(request, factors)
                 number = _doe_number(Dict("forbidden level" => value), "forbidden level")
                 if f.kind == :continuous
                     f.low <= number <= f.high || throw(ArgumentError("$(f.name): forbidden setting is outside the factor range."))
-                    push!(coded, JDoEStats._code_cont(f, number))
+                    push!(coded, QFStats._code_cont(f, number))
                 else
                     idx = findfirst(==(number), parse.(Float64, f.levels))
                     idx === nothing && throw(ArgumentError("$(f.name): unknown forbidden numeric level '$value'."))
@@ -143,7 +143,7 @@ function _desktop_design_constraints(request, factors)
         any(!isnothing, coded) || throw(ArgumentError("A forbidden combination must specify at least one factor setting."))
         push!(forbidden, coded)
     end
-    natural(row, i) = Float64(JDoEStats._natural(factors[i], row[i]))
+    natural(row, i) = Float64(QFStats._natural(factors[i], row[i]))
     total(c, row) = sum(c.coefficients[i] * natural(row, i) for i in 1:k if !iszero(c.coefficients[i]); init = 0.0)
     function feasible(row)
         all(c -> total(c, row) <= c.bound + c.tolerance, linear) || return false
@@ -173,7 +173,7 @@ function _desktop_constrained_region(factors, constraints)
     # Rejection sampling of the independent uniform factor region gives equal
     # density on the feasible region, including mixed nominal/numeric designs.
     # A very narrow region fails explicitly instead of evaluating the box.
-    rng = JDoEStats.Random.MersenneTwister(321)
+    rng = QFStats.Random.MersenneTwister(321)
     region = Vector{Float64}[]
     attempts = 0
     while length(region) < 2048 && attempts < 500_000
@@ -182,11 +182,11 @@ function _desktop_constrained_region(factors, constraints)
         attempts += 1
     end
     length(region) == 2048 || throw(ArgumentError("The feasible region is empty or too narrow for the supported uniform-region sampler. Relax the constraints or use tighter factor ranges."))
-    candidates = filter(constraints.feasible, JDoEStats._region_rows(factors))
+    candidates = filter(constraints.feasible, QFStats._region_rows(factors))
     append!(candidates, deepcopy(region[1:256]))
     # Walk to each coordinate's extrema from feasible interior rows. Every
     # candidate and every subsequent coordinate-exchange step is checked.
-    defaults = [JDoEStats._candidates(f) for f in factors]
+    defaults = [QFStats._candidates(f) for f in factors]
     for initial in region[1:64], reversed in (false, true)
         row = copy(initial)
         indices = reversed ? reverse(eachindex(factors)) : eachindex(factors)
@@ -206,12 +206,12 @@ end
 
 function _desktop_design_extend(res, runs, center_points, replicates, region)
     rows = reduce(vcat, [deepcopy(res.rows) for _ in 0:replicates])
-    patterns = [JDoEStats._pattern(res.factors, r) for r in rows]
+    patterns = [QFStats._pattern(res.factors, r) for r in rows]
     script = replace(res.script, "Set Sample Size($(runs + center_points))" => "Set Sample Size($runs)")
     if center_points > 0 || replicates > 0
         script = replace(script, "Make Design, " => "Center Points($center_points), Replicates($replicates), Make Design, ")
     end
-    table = JDoEStats._design_table(res.table.name, res.factors, res.responses, rows, patterns, script, res.model_script)
+    table = QFStats._design_table(res.table.name, res.factors, res.responses, rows, patterns, script, res.model_script)
     info = copy(res.info)
     merge!(info, Dict(:runs => length(rows), :base_runs => runs, :center_points => center_points, :replicates => replicates))
     if region !== nothing
@@ -219,7 +219,7 @@ function _desktop_design_extend(res, runs, center_points, replicates, region)
         info[:g_region_rows] = vcat(region.rows, region.candidates)
         info[:region_method] = "uniform feasible-region sample (2048 points); G efficiency uses feasible boundary candidates too"
     end
-    return JDoEStats.DesignResult(; kind = res.kind, label = res.label, factors = res.factors,
+    return QFStats.DesignResult(; kind = res.kind, label = res.label, factors = res.factors,
         responses = res.responses, terms = res.terms, rows, patterns, table, script,
         model_script = res.model_script, info)
 end
@@ -229,7 +229,7 @@ function _desktop_design_simulate!(table, rows, saved, request)
     simulate || return Dict{String,Any}("simulate_responses" => false)
     res = saved.result
     isempty(res.responses) && throw(ArgumentError("Add at least one response before simulating responses."))
-    X, labels = JDoEStats.model_matrix(rows, res.factors, res.terms)
+    X, labels = QFStats.model_matrix(rows, res.factors, res.terms)
     raw = get(request, "simulation_coefficients", nothing)
     raw isa AbstractVector && length(raw) == length(labels) || throw(ArgumentError("Simulation needs $(length(labels)) coefficients, in the displayed model-parameter order."))
     coefficients = [_doe_number(Dict("simulation coefficient" => v), "simulation coefficient") for v in raw]
@@ -240,7 +240,7 @@ function _desktop_design_simulate!(table, rows, saved, request)
     distribution in ("normal", "binomial", "poisson") ||
         throw(ArgumentError("Simulation distribution must be normal, binomial or poisson."))
     trials = _desktop_integer(request, "simulation_trials"; default = 1, min = 1, max = 1_000_000)
-    rng = JDoEStats.Random.MersenneTwister(seed)
+    rng = QFStats.Random.MersenneTwister(seed)
     linear = X * coefficients
     all(isfinite, linear) || throw(ArgumentError("Simulation produced non-finite model values. Reduce the coefficients."))
     # Inferred: the reference's formula builder is not readable, so the
@@ -250,9 +250,9 @@ function _desktop_design_simulate!(table, rows, saved, request)
     all(isfinite, means) || throw(ArgumentError("Simulation produced non-finite model values. Reduce the coefficients."))
     for response in res.responses
         values = if distribution == "binomial"
-            Float64[rand(rng, JDoEStats.Distributions.Binomial(trials, m / trials)) for m in means]
+            Float64[rand(rng, QFStats.Distributions.Binomial(trials, m / trials)) for m in means]
         elseif distribution == "poisson"
-            Float64[m == 0 ? 0.0 : rand(rng, JDoEStats.Distributions.Poisson(m)) for m in means]
+            Float64[m == 0 ? 0.0 : rand(rng, QFStats.Distributions.Poisson(m)) for m in means]
         else
             means + rmse * randn(rng, length(rows))
         end
@@ -279,9 +279,9 @@ function _desktop_custom_design(request, operation; state = _DESKTOP_DESIGN, idr
         save_x = _desktop_boolean(request, "save_x"; default = false)
         include_order = _desktop_boolean(request, "include_order"; default = false)
         res = saved.result
-        rows, patterns = JDoEStats._run_order!(res.rows, res.patterns, order, saved.seed)
-        script = replace(res.script, "Set Run Order(Keep the Same)" => "Set Run Order($(JDoEStats._order_name(order)))")
-        table = JDoEStats._design_table(res.table.name, res.factors, res.responses, rows, patterns, script, res.model_script)
+        rows, patterns = QFStats._run_order!(res.rows, res.patterns, order, saved.seed)
+        script = replace(res.script, "Set Run Order(Keep the Same)" => "Set Run Order($(QFStats._order_name(order)))")
+        table = QFStats._design_table(res.table.name, res.factors, res.responses, rows, patterns, script, res.model_script)
         # Kernel responses use NaN for unspecified limits; native metadata is
         # strict JSON. Preserve absence as null so the generated table saves.
         for response in table.metadata["doe"]["responses"], key in ("lower", "upper", "importance")
@@ -291,7 +291,7 @@ function _desktop_custom_design(request, operation; state = _DESKTOP_DESIGN, idr
             f.kind == :discrete_numeric && set_modeling_type!(table, f.name, :Nominal)
         end
         if save_x
-            X, labels = JDoEStats.model_matrix(rows, res.factors, res.terms)
+            X, labels = QFStats.model_matrix(rows, res.factors, res.terms)
             for j in eachindex(labels)
                 base = "X Matrix: " * labels[j]; name = base; suffix = 2
                 while has_column(table, name)
@@ -361,7 +361,7 @@ function _desktop_custom_design(request, operation; state = _DESKTOP_DESIGN, idr
         previous.result
     else
         region = _desktop_constrained_region(spec.factors, constraints)
-        base = JDoEStats.custom_design(spec.factors, spec.terms; runs = runs + center_points, responses = spec.responses,
+        base = QFStats.custom_design(spec.factors, spec.terms; runs = runs + center_points, responses = spec.responses,
             criterion, starts, seed, alias_terms = spec.aliases, run_order = :keep_the_same,
             fixed_rows = [zeros(length(spec.factors)) for _ in 1:center_points],
             candidate_rows = region === nothing ? nothing : region.candidates,
@@ -370,7 +370,7 @@ function _desktop_custom_design(request, operation; state = _DESKTOP_DESIGN, idr
             coordinate_candidates = constraints.active ? constraints.coordinate_candidates : nothing)
         _desktop_design_extend(base, runs, center_points, replicates, region)
     end
-    X, _ = JDoEStats.model_matrix(res.rows, res.factors, res.terms)
+    X, _ = QFStats.model_matrix(res.rows, res.factors, res.terms)
     if expected_supplied
         raw_expected isa AbstractVector && length(raw_expected) == length(res.rows) ||
             throw(ArgumentError("Supply one expected response per design run ($(length(res.rows)) values)."))
@@ -382,7 +382,7 @@ function _desktop_custom_design(request, operation; state = _DESKTOP_DESIGN, idr
     end
     expected_responses = X * coefficients
     all(isfinite, expected_responses) || throw(ArgumentError("The anticipated model produced non-finite expected responses. Reduce the coefficients."))
-    ev = JDoEStats.evaluate_design(res; alias_terms = spec.aliases, coefficient, coefficients, rmse, alpha)
+    ev = QFStats.evaluate_design(res; alias_terms = spec.aliases, coefficient, coefficients, rmse, alpha)
     variance = _desktop_design_variance(res; feasible = constraints.active ? constraints.feasible : nothing,
         coordinate_candidates = constraints.active ? constraints.coordinate_candidates : nothing,
         profile_values = get(request, "profile_values", nothing))
@@ -403,7 +403,7 @@ function _desktop_design_preview(res, id, seconds, ev, variance)
         "center_points" => get(res.info, :center_points, 0), "replicates" => get(res.info, :replicates, 0),
         "region_method" => get(res.info, :region_method, "exact independent uniform-region moments"),
         "columns" => [f.name for f in res.factors],
-        "rows" => [[string(JDoEStats._natural(f, row[j])) for (j,f) in enumerate(res.factors)] for row in res.rows],
+        "rows" => [[string(QFStats._natural(f, row[j])) for (j,f) in enumerate(res.factors)] for row in res.rows],
         "diagnostics" => Dict("d_efficiency" => ev.d_efficiency, "a_efficiency" => ev.a_efficiency,
             "g_efficiency" => ev.g_efficiency, "average_variance" => variance["average"],
             "seconds" => seconds),
@@ -447,11 +447,11 @@ function _desktop_design_variance(res; feasible = nothing, profile_values = noth
         end
         moments[a,b] *= moment
     end
-    X, _ = JDoEStats.model_matrix(res.rows, factors, res.terms)
-    V = JDoEStats.LinearAlgebra.inv(JDoEStats.LinearAlgebra.Symmetric(X'X))
+    X, _ = QFStats.model_matrix(res.rows, factors, res.terms)
+    V = QFStats.LinearAlgebra.inv(QFStats.LinearAlgebra.Symmetric(X'X))
     variance(row) = begin
-        x = reduce(vcat, (JDoEStats._term_value(term, factors, row) for term in res.terms))
-        JDoEStats.LinearAlgebra.dot(x,V*x)
+        x = reduce(vcat, (QFStats._term_value(term, factors, row) for term in res.terms))
+        QFStats.LinearAlgebra.dot(x,V*x)
     end
     region = get(res.info, :region_rows, nothing)
     center = Float64[f.kind == :continuous ? 0 : 1 for f in factors]
@@ -468,7 +468,7 @@ function _desktop_design_variance(res; feasible = nothing, profile_values = noth
                 number = _doe_number(Dict("profile value" => raw), "profile value")
                 if f.kind == :continuous
                     f.low <= number <= f.high || throw(ArgumentError("$(f.name): profile value is outside the factor range."))
-                    center[i] = JDoEStats._code_cont(f, number)
+                    center[i] = QFStats._code_cont(f, number)
                 else
                     idx = findfirst(==(number), parse.(Float64, f.levels))
                     idx === nothing && throw(ArgumentError("$(f.name): unknown numeric profile level '$raw'."))
@@ -494,20 +494,20 @@ function _desktop_design_variance(res; feasible = nothing, profile_values = noth
         end
         isempty(coded) && continue
         values = [variance([j == i ? v : center[j] for j in 1:k]) for v in coded]
-        push!(profiles, Dict("name"=>f.name, "x"=>JDoEStats._decode_cont.(Ref(f),coded), "y"=>values,
-            "fixed_settings" => [string(JDoEStats._natural(f, center[j])) for (j,f) in enumerate(factors)]))
+        push!(profiles, Dict("name"=>f.name, "x"=>QFStats._decode_cont.(Ref(f),coded), "y"=>values,
+            "fixed_settings" => [string(QFStats._natural(f, center[j])) for (j,f) in enumerate(factors)]))
     end
     # Reproducible FDS sample. It describes the continuous region rather than
     # over-weighting its boundary with a coarse equally spaced grid.
-    rng = JDoEStats.Random.MersenneTwister(321)
+    rng = QFStats.Random.MersenneTwister(321)
     if region === nothing
         region = [Float64[f.kind == :continuous ? 2rand(rng)-1 : rand(rng,1:length(f.levels)) for f in factors] for _ in 1:2048]
     end
     quantiles = sort!(variance.(region))
     keep = unique(round.(Int,range(1,length(quantiles);length=101)))
-    average = feasible === nothing ? JDoEStats.LinearAlgebra.tr(V*moments) : sum(quantiles) / length(quantiles)
+    average = feasible === nothing ? QFStats.LinearAlgebra.tr(V*moments) : sum(quantiles) / length(quantiles)
     return Dict("average"=>average,"profiles"=>profiles,
-        "profile_values" => [string(JDoEStats._natural(f, center[i])) for (i,f) in enumerate(factors)],
+        "profile_values" => [string(QFStats._natural(f, center[i])) for (i,f) in enumerate(factors)],
         "profile_variance" => variance(center),
         "fds"=>Dict("x"=>(keep.-1)./(length(quantiles)-1),"y"=>quantiles[keep]))
 end

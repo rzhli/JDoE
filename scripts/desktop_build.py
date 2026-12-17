@@ -150,7 +150,7 @@ def sysimage_state(root, julia_dir, image):
     """Inputs a built system image depends on; None when there is no image.
 
     The image holds the dependency packages at the Manifest's versions and is
-    linked against one Julia installation. JDoE sources are not part of it, so
+    linked against one Julia installation. QingFeng sources are not part of it, so
     editing them never makes it stale. Contents, not timestamps, are compared
     for the project files: resolving without a change must not discard it.
     """

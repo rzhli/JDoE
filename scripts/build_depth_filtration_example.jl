@@ -1,10 +1,10 @@
 #!/usr/bin/env julia
-# Reproducible builder for examples/depth-filtration.jdoe
+# Reproducible builder for examples/depth-filtration.qf
 # Case study: Y. Pan et al., Chem. Eng. Res. Des. 218 (2025) 281-288, Table 10.
 
-using JDoEData
+using QFData
 
-path = joinpath(dirname(@__DIR__), "examples", "depth-filtration.jdoe")
+path = joinpath(dirname(@__DIR__), "examples", "depth-filtration.qf")
 old = load_table(path)
 
 col_notes = Dict{String,String}(

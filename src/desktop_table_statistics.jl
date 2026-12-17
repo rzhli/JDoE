@@ -38,7 +38,7 @@ function _desktop_table_summary(request)
     Dict("table_generation"=>_DESKTOP_TABLE_GENERATION[], "rows"=>length(rows),
         "selected_rows"=>count(r -> sel_mask[r], rows),
         "limited"=>limited, "columns"=>limited ? Any[] :
-            [JDoEStats.table_column_summary(c, rows; bins, selected=sel_mask) for c in table.columns])
+            [QFStats.table_column_summary(c, rows; bins, selected=sel_mask) for c in table.columns])
 end
 
 function _op_select_summary_bar(request::DesktopObject, ::String)
@@ -138,7 +138,7 @@ function _desktop_row_statistics(request, apply::Bool)
     has_column(table, name) && throw(ArgumentError("Column '$name' already exists. Choose a new result name."))
     skip = _desktop_boolean(request, "skip_missing"; default=true)
     formula = _ROW_STATISTIC_FUNCTIONS[statistic] * "(" * (skip ? "1" : "0") * ", " *
-        join(JDoEData._colref.(names), ", ") * ")"
+        join(QFData._colref.(names), ", ") * ")"
     # Preview and apply both evaluate the complete column before any mutation.
     values = evaluate_formula(table, formula)
     if apply

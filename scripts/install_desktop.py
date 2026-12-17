@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Register JDoE and its supplied logo for the current Linux desktop user.
+"""Register QingFeng and its supplied logo for the current Linux desktop user.
 
 No sudo and no default file-association changes. --data-home allows staging
 and verification without modifying the user's desktop directories.
@@ -19,7 +19,7 @@ def exec_quote(value):
 
 
 def entries(root, data_home):
-    source = (root / 'desktop/org.jdoe.JDoE.desktop').read_text()
+    source = (root / 'desktop/org.qingfeng.QingFeng.desktop').read_text()
     lines = []
     for line in source.splitlines():
         if line.startswith('Exec='):
@@ -27,11 +27,11 @@ def entries(root, data_home):
         elif line.startswith('Path='):
             line = 'Path=' + str(root).replace('\\', '\\\\')
         lines.append(line)
-    output = {data_home / 'applications/org.jdoe.JDoE.desktop': ('\n'.join(lines) + '\n').encode()}
+    output = {data_home / 'applications/org.qingfeng.QingFeng.desktop': ('\n'.join(lines) + '\n').encode()}
     for size in (32, 64, 128, 256, 512):
-        output[data_home / f'icons/hicolor/{size}x{size}/apps/org.jdoe.JDoE.png'] = (
-            root / f'desktop/assets/jdoe-{size}.png').read_bytes()
-    output[data_home / 'mime/packages/org.jdoe.JDoE.xml'] = (root / 'desktop/org.jdoe.JDoE.xml').read_bytes()
+        output[data_home / f'icons/hicolor/{size}x{size}/apps/org.qingfeng.QingFeng.png'] = (
+            root / f'desktop/assets/qingfeng-{size}.png').read_bytes()
+    output[data_home / 'mime/packages/org.qingfeng.QingFeng.xml'] = (root / 'desktop/org.qingfeng.QingFeng.xml').read_bytes()
     return output
 
 
@@ -68,7 +68,7 @@ def main():
     if not args.dry_run:
         validator = shutil.which('desktop-file-validate')
         if validator:
-            subprocess.run([validator, str(data_home / 'applications/org.jdoe.JDoE.desktop')], check=True)
+            subprocess.run([validator, str(data_home / 'applications/org.qingfeng.QingFeng.desktop')], check=True)
         if not args.no_refresh:
             for tool, extra in [('update-desktop-database', [str(data_home / 'applications')]),
                                 ('update-mime-database', [str(data_home / 'mime')])]:
@@ -78,7 +78,7 @@ def main():
             # for staged installs and honor XDG_CACHE_HOME when installing.
             if args.data_home is None and shutil.which('kbuildsycoca6'):
                 subprocess.run(['kbuildsycoca6', '--noincremental'], check=True)
-    print('Desktop integration staged.' if args.data_home else 'Restart JDoE and pin its new launcher to the taskbar.')
+    print('Desktop integration staged.' if args.data_home else 'Restart QingFeng and pin its new launcher to the taskbar.')
 
 
 if __name__ == '__main__':

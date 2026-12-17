@@ -20,7 +20,7 @@ impl DocKind {
     pub fn title(self) -> &'static str {
         match self {
             Self::Journal => t("Journal", "记录"),
-            Self::Notebook => t("JDoE Notebook", "JDoE 笔记本"),
+            Self::Notebook => t("QingFeng Notebook", "QingFeng 笔记本"),
             Self::Workflow => t("Workflow Builder", "工作流生成器"),
             Self::Project => t("Project", "项目"),
             Self::App => t("Application", "应用程序"),
@@ -129,7 +129,7 @@ impl DocDialog {
                 ),
                 ("blank".into(), "Blank Dashboard".into()),
             ],
-            addin_id: "org.jdoe.custom".into(),
+            addin_id: "org.qingfeng.custom".into(),
             addin_script: String::new(),
             db_driver: "sqlite".into(),
             db_spec: String::new(),
@@ -387,7 +387,7 @@ impl DocDialog {
                             });
                             ui.separator();
                             ui.horizontal(|ui| {
-                                ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(t("Path (.jdoejrn)", "路径 (.jdoejrn)")).desired_width(280.0));
+                                ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(t("Path (.qfjrn)", "路径 (.qfjrn)")).desired_width(280.0));
                                 if ui.button(t("Save", "保存")).clicked() {
                                     let items: Vec<Value> = self.journal_items.iter()
                                         .map(|e| native!({"title": e.title.clone(), "text": e.text.clone()})).collect();
@@ -433,7 +433,7 @@ impl DocDialog {
                                     self.pending = true;
                                     request = Some(native!({"op": "doc_notebook", "action": "run_all", "title": self.title.clone(), "blocks": blocks_val()}));
                                 }
-                                ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(t("Path (.jdoenb)", "路径 (.jdoenb)")).desired_width(220.0));
+                                ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(t("Path (.qfnb)", "路径 (.qfnb)")).desired_width(220.0));
                                 if ui.button(t("Save", "保存")).clicked() {
                                     self.pending = true;
                                     request = Some(native!({"op": "doc_notebook", "action": "save", "path": self.path.clone(), "title": self.title.clone(), "blocks": blocks_val()}));
@@ -473,7 +473,7 @@ impl DocDialog {
                                 if let Some(i) = rm { self.workflow_steps.remove(i); }
                             });
                             ui.horizontal(|ui| {
-                                ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(t("Path (.jdoeflow)", "路径 (.jdoeflow)")).desired_width(280.0));
+                                ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(t("Path (.qfflow)", "路径 (.qfflow)")).desired_width(280.0));
                                 if ui.button(t("Save", "保存")).clicked() {
                                     let steps: Vec<Value> = self.workflow_steps.iter()
                                         .map(|s| native!({"name": s.name.clone(), "script": s.script.clone()})).collect();
@@ -511,7 +511,7 @@ impl DocDialog {
                                 if let Some(i) = rm { self.project_tables.remove(i); }
                             });
                             ui.horizontal(|ui| {
-                                ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(t("Path (.jdoeprj)", "路径 (.jdoeprj)")).desired_width(280.0));
+                                ui.add(egui::TextEdit::singleline(&mut self.path).hint_text(t("Path (.qfprj)", "路径 (.qfprj)")).desired_width(280.0));
                                 if ui.button(t("Save", "保存")).clicked() {
                                     let tables: Vec<Value> = self.project_tables.iter()
                                         .map(|(n, p)| native!({"name": n.clone(), "path": p.clone()})).collect();
@@ -543,7 +543,7 @@ impl DocDialog {
                                 ui.label(t("Description:", "说明:"));
                                 ui.add(egui::TextEdit::singleline(&mut self.app_description).desired_width(260.0));
                                 ui.end_row();
-                                ui.label(t("Path (.jdoeapp):", "路径 (.jdoeapp):"));
+                                ui.label(t("Path (.qfapp):", "路径 (.qfapp):"));
                                 ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(260.0));
                                 ui.end_row();
                             });
@@ -570,7 +570,7 @@ impl DocDialog {
                                 ui.label(t("Display Name:", "显示名称:"));
                                 ui.add(egui::TextEdit::singleline(&mut self.title).desired_width(260.0));
                                 ui.end_row();
-                                ui.label(t("Path (.jdoeaddin):", "路径 (.jdoeaddin):"));
+                                ui.label(t("Path (.qfaddin):", "路径 (.qfaddin):"));
                                 ui.add(egui::TextEdit::singleline(&mut self.path).desired_width(260.0));
                                 ui.end_row();
                             });

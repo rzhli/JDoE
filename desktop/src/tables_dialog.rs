@@ -812,8 +812,8 @@ impl TablesDialog {
                                         ui.add(
                                             egui::TextEdit::singleline(&mut self.other_path)
                                                 .hint_text(t(
-                                                    "Path to .jdoe/.csv/.xlsx",
-                                                    ".jdoe/.csv/.xlsx 路径",
+                                                    "Path to .qf/.csv/.xlsx",
+                                                    ".qf/.csv/.xlsx 路径",
                                                 ))
                                                 .desired_width(240.0),
                                         );
@@ -954,8 +954,8 @@ impl TablesDialog {
                                         ui.add(
                                             egui::TextEdit::singleline(&mut self.other_path)
                                                 .hint_text(t(
-                                                    "Path to .jdoe/.csv/.xlsx",
-                                                    ".jdoe/.csv/.xlsx 路径",
+                                                    "Path to .qf/.csv/.xlsx",
+                                                    ".qf/.csv/.xlsx 路径",
                                                 ))
                                                 .desired_width(270.0),
                                         );
@@ -1025,8 +1025,8 @@ impl TablesDialog {
                                         ui.add(
                                             egui::TextEdit::singleline(&mut self.other_path)
                                                 .hint_text(t(
-                                                    "Path to .jdoe/.csv/.xlsx",
-                                                    ".jdoe/.csv/.xlsx 路径",
+                                                    "Path to .qf/.csv/.xlsx",
+                                                    ".qf/.csv/.xlsx 路径",
                                                 ))
                                                 .desired_width(240.0),
                                         );
@@ -1107,8 +1107,8 @@ impl TablesDialog {
                                         ui.add(
                                             egui::TextEdit::singleline(&mut self.other_path)
                                                 .hint_text(t(
-                                                    "Path to .jdoe/.csv/.xlsx",
-                                                    ".jdoe/.csv/.xlsx 路径",
+                                                    "Path to .qf/.csv/.xlsx",
+                                                    ".qf/.csv/.xlsx 路径",
                                                 ))
                                                 .desired_width(270.0),
                                         );

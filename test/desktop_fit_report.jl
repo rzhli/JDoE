@@ -1,30 +1,30 @@
-using Test, JDoE, JDoEData, JDoECore, JDoEStats
+using Test, QingFeng, QFData, QFCore, QFStats
 
 @testset "Fit report metadata, restore and selected-effect deletion" begin
     x = Float64.(repeat(-2:2,4)); z = repeat([-1.,-.3,.4,1.],inner=5)
     dt = DataTable("Report";columns=[Column("x",x),Column("z",z),
         Column("y",2 .+ x .- z .+ .4x.*z .+ .03sin.(1:20))])
-    JDoE.SESSION[] = Session(dt,"report-test",String[])
-    generation = JDoE._desktop_snapshot()["table_generation"]
+    QingFeng.SESSION[] = Session(dt,"report-test",String[])
+    generation = QingFeng._desktop_snapshot()["table_generation"]
     request = Dict{String,Any}("table_generation"=>generation,"y"=>["y"],
         "effects"=>[["x"],["z"],["x","z"]],"level"=>.9,"save_setup"=>false,"language"=>"zh-CN")
-    JDoE._desktop_fit_model(request,"fit_model_run")
-    report = JDoE.jdoe_report()
+    QingFeng._desktop_fit_model(request,"fit_model_run")
+    report = QingFeng.qf_report()
     @test report["title"] == "Fit Group"
     @test report["nodes"][1]["meta"]["layout"] == "fit_group"
     @test report["nplots"] == 6
     @test any(n->get(get(n,"meta",Dict()),"presentation","")=="effect_summary",report["nodes"])
     source = Dict("table_generation"=>generation,"from_report"=>true,"response"=>"y")
-    setup = JDoE._desktop_fit_model(source,"fit_model_source")["saved_setup"]
+    setup = QingFeng._desktop_fit_model(source,"fit_model_source")["saved_setup"]
     @test setup["effects"] == request["effects"]
     @test setup["level"] == .9
     @test setup["language"] == "zh-CN"
     before = deepcopy(dt)
-    @test_throws ArgumentError JDoE._desktop_fit_model(merge(source,Dict("effect_indices"=>[4])),"fit_model_delete")
-    @test_throws ArgumentError JDoE._desktop_fit_model(merge(source,Dict("effect_indices"=>[1,2,3])),"fit_model_delete")
-    @test JDoE.jdoe_report() == report
-    JDoE._desktop_fit_model(merge(source,Dict("effect_indices"=>[3])),"fit_model_delete")
-    after = JDoE._desktop_fit_model(source,"fit_model_source")["saved_setup"]
+    @test_throws ArgumentError QingFeng._desktop_fit_model(merge(source,Dict("effect_indices"=>[4])),"fit_model_delete")
+    @test_throws ArgumentError QingFeng._desktop_fit_model(merge(source,Dict("effect_indices"=>[1,2,3])),"fit_model_delete")
+    @test QingFeng.qf_report() == report
+    QingFeng._desktop_fit_model(merge(source,Dict("effect_indices"=>[3])),"fit_model_delete")
+    after = QingFeng._desktop_fit_model(source,"fit_model_source")["saved_setup"]
     @test after["effects"] == [["x"],["z"]]
     @test after["level"] == .9
     @test after["language"] == "zh-CN"
@@ -32,25 +32,25 @@ using Test, JDoE, JDoEData, JDoECore, JDoEStats
     @test dt.metadata == before.metadata
     @test all(a.data==b.data for (a,b) in zip(dt.columns,before.columns))
     @test !haskey(dt.metadata,"desktop_fit_model")
-    @test_throws ArgumentError JDoE._desktop_fit_model(merge(source,Dict("response"=>"old")),"fit_model_source")
+    @test_throws ArgumentError QingFeng._desktop_fit_model(merge(source,Dict("response"=>"old")),"fit_model_source")
 
     add_column!(dt,Column("x*z",cos.(1:20)))
     add_column!(dt,Column("y2",column(dt,:y).data .+ .1cos.(1:20)))
     multiple=merge(request,Dict("y"=>["y","y2"],"effects"=>[["x"],["z"],["x*z"],["x","z"]],
         "effect_attributes"=>[["rs"],String[],String[],String[]],"press"=>false,"confidence_intervals"=>false))
-    JDoE._desktop_fit_model(multiple,"fit_model_run")
-    original_group=JDoE.LAST_REPORT[]
-    current=JDoE._desktop_fit_model(source,"fit_model_source")["saved_setup"]
+    QingFeng._desktop_fit_model(multiple,"fit_model_run")
+    original_group=QingFeng.LAST_REPORT[]
+    current=QingFeng._desktop_fit_model(source,"fit_model_source")["saved_setup"]
     @test !current["press"] && !current["confidence_intervals"]
     @test current["effect_attributes"][1]==["rs"]
-    @test occursin(" & RS",JDoE._desktop_fit_model_script(current))
-    JDoE._desktop_fit_model(merge(source,Dict("effect_indices"=>[3])),"fit_model_delete")
-    @test JDoE.LAST_REPORT[].input[:Y]==[:y,:y2]
-    @test JDoE.LAST_REPORT[].root.children[3] === original_group.root.children[3]
-    changed=JDoE._desktop_fit_model(source,"fit_model_source")["saved_setup"]
+    @test occursin(" & RS",QingFeng._desktop_fit_model_script(current))
+    QingFeng._desktop_fit_model(merge(source,Dict("effect_indices"=>[3])),"fit_model_delete")
+    @test QingFeng.LAST_REPORT[].input[:Y]==[:y,:y2]
+    @test QingFeng.LAST_REPORT[].root.children[3] === original_group.root.children[3]
+    changed=QingFeng._desktop_fit_model(source,"fit_model_source")["saved_setup"]
     @test changed["effects"]==[["x"],["z"],["x","z"]]
     @test changed["effect_attributes"][1]==["rs"]
-    unchanged=JDoE._desktop_fit_model(merge(source,Dict("response"=>"y2")),"fit_model_source")["saved_setup"]
+    unchanged=QingFeng._desktop_fit_model(merge(source,Dict("response"=>"y2")),"fit_model_source")["saved_setup"]
     @test unchanged["effects"]==multiple["effects"]
     @test !changed["press"] && !changed["confidence_intervals"]
     @test !unchanged["press"] && !unchanged["confidence_intervals"]
@@ -62,10 +62,10 @@ isfile(joinpath(@__DIR__, "..", "examples", "bioprocess-timing", "author-day14.j
 @testset "Saved Fit Group table script reproduces the reference report" begin
     path = joinpath(@__DIR__, "..", "examples", "bioprocess-timing", "author-day14.jmp")
     dt = read_jmp(path)
-    JDoE.SESSION[] = Session(dt, "author-day14", String[])
+    QingFeng.SESSION[] = Session(dt, "author-day14", String[])
     script = only(s for s in dt.table_scripts if s.name == "Fit Group: WITH outliers")
-    JDoE._desktop_run_script(script.source)
-    report = JDoE.LAST_REPORT[]
+    QingFeng._desktop_run_script(script.source)
+    report = QingFeng.LAST_REPORT[]
     @test report.platform === :FitModel && report.root.text == "Fit Group"
     @test [c.text for c in report.root.children] == "Response " .* ["Log[Lactate]", "Viability", "Titer", "LMW",
                                                                     "HMW", "APG", "BPG", "Oligo"]
@@ -119,22 +119,22 @@ isfile(joinpath(@__DIR__, "..", "examples", "bioprocess-timing", "author-day14.j
     @test section("Durbin-Watson").children[1].rows[1][2] == 78
     @test size(section("Correlation of Estimates").children[1].rows, 1) == 15
     # The script-made report relaunches and edits like a dialog-made one.
-    generation = JDoE._desktop_snapshot()["table_generation"]
+    generation = QingFeng._desktop_snapshot()["table_generation"]
     source = Dict("table_generation" => generation, "from_report" => true, "response" => "Log[Lactate]")
-    setup = JDoE._desktop_fit_model(source, "fit_model_source")["saved_setup"]
+    setup = QingFeng._desktop_fit_model(source, "fit_model_source")["saved_setup"]
     @test length(setup["effects"]) == 14
     @test setup["report_options"] == Dict("vif" => true, "parameter_power" => true,
                                           "correlation_of_estimates" => true, "durbin_watson" => true)
-    JDoE._desktop_fit_model(merge(source, Dict("effect_indices" => [14])), "fit_model_delete")
-    edited = JDoE.LAST_REPORT[]
+    QingFeng._desktop_fit_model(merge(source, Dict("effect_indices" => [14])), "fit_model_delete")
+    edited = QingFeng.LAST_REPORT[]
     @test length(edited.root.children) == 8
     table = only(n for n in edited.root.children[1].children[1].children
                  if n isa OutlineNode && n.text == "Parameter Estimates").children[1]
     @test length(table.rows) == 14 && "VIF" in table.columns && "AdjPower0.05" in table.columns
     # Running the saved script again reuses the transform column.
-    JDoE._desktop_run_script(script.source)
+    QingFeng._desktop_run_script(script.source)
     @test count(c -> c.name == "Log[Lactate]", dt.columns) == 1
     other = only(s for s in dt.table_scripts if s.name == "Fit Group: WITHOUT outliers")
-    JDoE._desktop_run_script(other.source)
-    @test length(JDoE.LAST_REPORT[].root.children) == 7
+    QingFeng._desktop_run_script(other.source)
+    @test length(QingFeng.LAST_REPORT[].root.children) == 7
 end

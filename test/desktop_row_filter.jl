@@ -1,7 +1,7 @@
-using Test, JDoE, JDoECore, JDoEData, JDoEStats
+using Test, QingFeng, QFCore, QFData, QFStats
 
-row_filter_dispatch(op; kwargs...) = JDoE.desktop_dispatch(
-    JDoE._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k, v) in kwargs)...)))
+row_filter_dispatch(op; kwargs...) = QingFeng.desktop_dispatch(
+    QingFeng._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k, v) in kwargs)...)))
 
 @testset "regression models honor exclusions without changing source data" begin
     table = DataTable("row identity"; columns = [
@@ -56,22 +56,22 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             Column("Value", Union{Missing,Float64}[1, 2, 3, 4, 5, missing]),
             Column("Exact integer", Int64[9007199254740992, 9007199254740993, 2, 3, 4, 5]),
         ])
-        JDoE.SESSION[] = Session(table, "unchanged source", ["unchanged script"])
-        JDoE._desktop_clear_report!()
+        QingFeng.SESSION[] = Session(table, "unchanged source", ["unchanged script"])
+        QingFeng._desktop_clear_report!()
         report = AnalysisReport(:Distribution, Dict(), OutlineNode("Existing report", [TextNode("Keep until exclusions change.")]))
-        JDoE.LAST_REPORT[] = report
+        QingFeng.LAST_REPORT[] = report
         before = row_filter_dispatch("refresh")["snapshot"]
         preview = row_filter_dispatch("row_filter_preview"; column = "Text", comparison = "eq", value = "Validation")
         @test preview["ok"]
         @test preview["data"]["matched_count"] == 1
         @test preview["data"]["matching_rows"] == [1]
         @test preview["snapshot"] == before
-        @test JDoE.LAST_REPORT[] === report
+        @test QingFeng.LAST_REPORT[] === report
         @test row_filter_dispatch("row_filter_preview"; column = "Text", comparison = "eq", value = "Validation",
             table_generation = before["table_generation"])["ok"]
         stale = row_filter_dispatch("row_filter_apply"; column = "Text", comparison = "eq", value = "Validation", action = "exclude",
             table_generation = before["table_generation"] - 1)
-        @test !stale["ok"] && isempty(excluded_rows(table)) && JDoE.LAST_REPORT[] === report
+        @test !stale["ok"] && isempty(excluded_rows(table)) && QingFeng.LAST_REPORT[] === report
         @test occursin("table has changed", stale["error"])
         exact = row_filter_dispatch("row_filter_preview"; column = "Exact integer", comparison = "eq", value = "9007199254740993")
         @test exact["ok"] && exact["data"]["matching_rows"] == [2]
@@ -102,34 +102,34 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             (;column = "Text", comparison = "eq", value = "Validation", action = "delete"),
         ]
             @test !row_filter_dispatch("row_filter_apply"; request...)["ok"]
-            @test table.row_states == original && JDoE.LAST_REPORT[] === report
+            @test table.row_states == original && QingFeng.LAST_REPORT[] === report
         end
         @test row_filter_dispatch("row_filter_apply"; column = "Text", comparison = "eq", value = "Model building", action = "select")["ok"]
-        @test selected_rows(table) == [2] && JDoE.LAST_REPORT[] === report
+        @test selected_rows(table) == [2] && QingFeng.LAST_REPORT[] === report
         unmatched = row_filter_dispatch("row_filter_apply"; column = "Text", comparison = "eq", value = "absent", action = "exclude")
         @test unmatched["ok"] && unmatched["data"]["changed_count"] == 0
-        @test isempty(excluded_rows(table)) && JDoE.LAST_REPORT[] === report
+        @test isempty(excluded_rows(table)) && QingFeng.LAST_REPORT[] === report
         @test row_filter_dispatch("row_filter_apply"; column = "Text", comparison = "eq", value = "absent", action = "select")["ok"]
         @test isempty(selected_rows(table)) && isempty(excluded_rows(table))
         applied = row_filter_dispatch("row_filter_apply"; column = "Text", comparison = "eq", value = "Validation", action = "exclude")
         @test applied["ok"] && applied["data"]["changed_count"] == 1
-        @test excluded_rows(table) == [1] && JDoE.LAST_REPORT[] === nothing
-        JDoE.LAST_REPORT[] = report
+        @test excluded_rows(table) == [1] && QingFeng.LAST_REPORT[] === nothing
+        QingFeng.LAST_REPORT[] = report
         repeated = row_filter_dispatch("row_filter_apply"; column = "Text", comparison = "eq", value = "Validation", action = "exclude")
         @test repeated["ok"] && repeated["data"]["changed_count"] == 0
-        @test JDoE.LAST_REPORT[] === report
+        @test QingFeng.LAST_REPORT[] === report
         cleared = row_filter_dispatch("row_filter_apply"; column = "Text", comparison = "eq", value = "Validation", action = "unexclude")
         @test cleared["ok"] && cleared["data"]["changed_count"] == 1
         @test isempty(excluded_rows(table))
-        @test JDoE.SESSION[].source == "unchanged source" && JDoE.SESSION[].script == ["unchanged script"]
-        @test JDoE.SESSION[].table === table && n_rows(table) == 6
+        @test QingFeng.SESSION[].source == "unchanged source" && QingFeng.SESSION[].script == ["unchanged script"]
+        @test QingFeng.SESSION[].table === table && n_rows(table) == 6
     end
     flush(stdout)
 
     @testset "JMP validation rows remain saved while fitting the 74 training rows" begin
-        fixture = joinpath(@__DIR__, "..", "packages", "JDoEData", "test", "fixtures", "jmp_format7_subset.jmp")
+        fixture = joinpath(@__DIR__, "..", "packages", "QFData", "test", "fixtures", "jmp_format7_subset.jmp")
         @test row_filter_dispatch("open"; path = fixture)["ok"]
-        table = JDoE.SESSION[].table
+        table = QingFeng.SESSION[].table
         data = [copy(c.data) for c in table.columns]
         metadata = deepcopy(table.metadata)
         preview = row_filter_dispatch("row_filter_preview"; column = "Type", comparison = "eq", value = "Validation")
@@ -143,15 +143,15 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test fit.n == 74 && fit.rows == collect(1:74)
         @test !any(occursin("Validation"), fit.terms)
         # Exercise the generic launch/role path without rendering Makie report images.
-        @test JDoE._desktop_launch(Dict("platform" => "FitModel", "roles" => Dict("y" => ["T1"], "x" => ["Block"]))) == "Completed Fit Model."
-        @test occursin("74", render_text(JDoE.LAST_REPORT[]))
-        JDoE._desktop_clear_report!()
+        @test QingFeng._desktop_launch(Dict("platform" => "FitModel", "roles" => Dict("y" => ["T1"], "x" => ["Block"]))) == "Completed Fit Model."
+        @test occursin("74", render_text(QingFeng.LAST_REPORT[]))
+        QingFeng._desktop_clear_report!()
         @test all(isequal(c.data, old) for (c, old) in zip(table.columns, data))
         @test table.metadata == metadata
-        path = joinpath(mktempdir(), "validation held out.jdoe")
+        path = joinpath(mktempdir(), "validation held out.qf")
         @test row_filter_dispatch("save"; path)["ok"]
         @test row_filter_dispatch("open"; path)["ok"]
-        reopened = JDoE.SESSION[].table
+        reopened = QingFeng.SESSION[].table
         @test n_rows(reopened) == 78 && excluded_rows(reopened) == collect(75:78)
         @test all(isequal(c.data, old) for (c, old) in zip(reopened.columns, data))
         @test reopened.metadata == metadata
@@ -165,11 +165,11 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
     flush(stdout)
 end
 
-if haskey(ENV, "JDOE_JMP_CASE_PATH")
+if haskey(ENV, "QF_JMP_CASE_PATH")
     @testset "original paper table: exact validation holdout and Titer training rows" begin
-        table = read_jmp(ENV["JDOE_JMP_CASE_PATH"])
+        table = read_jmp(ENV["QF_JMP_CASE_PATH"])
         original = copy(table["Titer"])
-        JDoE.SESSION[] = Session(table, "original case", String[])
+        QingFeng.SESSION[] = Session(table, "original case", String[])
         result = row_filter_dispatch("row_filter_apply"; column = "Type", comparison = "eq", value = "Validation", action = "exclude")
         @test result["ok"] && result["data"]["matched_count"] == 4
         fit = fit_model(table, "Titer", ["T1", "Block"])

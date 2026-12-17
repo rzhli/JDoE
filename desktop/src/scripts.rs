@@ -16,7 +16,7 @@ impl Language {
         if self == Self::Julia {
             t("Julia Script", "Julia 脚本")
         } else {
-            t("JDoE Script", "JDoE 脚本")
+            t("QingFeng Script", "QingFeng 脚本")
         }
     }
     pub fn operation(self) -> &'static str {
@@ -479,7 +479,7 @@ impl Scripts {
                 continue;
             }
             let title = format!(
-                "{}{} — {} — JDoE",
+                "{}{} — {} — QingFeng",
                 if doc.dirty() { "* " } else { "" },
                 doc.title(),
                 doc.language.label()
@@ -488,7 +488,7 @@ impl Scripts {
                 egui::ViewportId::from_hash_of(("code_document", doc.id)),
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
-                    .with_app_id("org.jdoe.JDoE")
+                    .with_app_id("org.qingfeng.QingFeng")
                     .with_title(title)
                     .with_inner_size([950.0, 720.0]),
                 |child, _| doc.ui(child, busy, prefs, &mut actions, &mut self.quitting),
@@ -535,7 +535,7 @@ mod tests {
     #[test]
     fn julia_document_round_trip_and_failed_save_preserve_edits() {
         let directory =
-            std::env::temp_dir().join(format!("jdoe-script-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("qingfeng-script-test-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let path = directory.join("测试.jl");
         let mut scripts = Scripts::default();

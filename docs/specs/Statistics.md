@@ -1,4 +1,4 @@
-# Statistical kernel (`JDoEStats`) — P2 specification
+# Statistical kernel (`QFStats`) — P2 specification
 
 Status: **item 1 (descriptive statistics) implemented 2026-10-31; item 2
 (distribution fitting) implemented 2026-10-31; item 3 (hypothesis tests)
@@ -81,13 +81,13 @@ confidence_intervals(values_or_table, [name]; level = 0.95, sigma = nothing) -> 
 describe_numeric(dt, cols) -> DescriptiveResult                                      # quartiles use quantile_ref
 ```
 
-### Goldens (`packages/JDoEStats/test/golden/descriptive.jl`, hand-worked)
+### Goldens (`packages/QFStats/test/golden/descriptive.jl`, hand-worked)
 
 1…5: quartiles 1.5/3/4.5, p=0.9 → 5 and p=0.1 → 1 (clamping), CV
 100·√2.5/3, MAD 1, IQR 3, geometric mean 120^{1/5}, trimmed mean 3,
 SS 55 / 10, autocorrelation 0.4 (and −0.7 for 1,5,2,4,3), kurtosis −1.2;
 mean interval 1.0368 … 4.9632 (t = 2.7764), std-dev interval 0.9473 … 4.5435
-(χ² = 11.1433 / 0.4844); known sigma 1 → 3 ∓ 1.95996/√5. JDoEStats suite:
+(χ² = 11.1433 / 0.4844); known sigma 1 → 3 ∓ 1.95996/√5. QFStats suite:
 131 assertions.
 
 ## 4. Item 2 — distribution fitting (first pass, 2026-10-31)
@@ -160,7 +160,7 @@ gof_statistic(values, dist, test) -> Float64
 fitted_quantiles(fit, probs = DEFAULT_QUANTILE_PROBS) -> Vector{Float64}
 ```
 
-### Goldens (`packages/JDoEStats/test/golden/fitting.jl`)
+### Goldens (`packages/QFStats/test/golden/fitting.jl`)
 
 Normal on 1…5: estimates 3 and √2.5, -2ℓ = 5 ln(2π·2.5) + 4, AICc = -2ℓ +
 10, BIC = -2ℓ + 2 ln 5. Exponential: σ = 3, se 3/√5, -2ℓ = 10(ln 3 + 1).
@@ -169,7 +169,7 @@ Lognormal on e⁰, e¹, e²: μ = 1, σ = √(2/3), -2ℓ includes the Jacobian
 2e-3; Weibull satisfies mean(x^β) = α^β. Identities: Weibull(x) ↔ SEV(log x),
 Loglogistic(x) ↔ Logistic(log x), Frechet(x) ↔ SEV(−log x) with μ negated.
 Fixed σ = 1 → se(μ) = 1/√n; fixed β = 2 → α = √mean(x²). GoF statistics on
-−1, 0, 1 against N(0, 1): W² 0.027906, D 0.174678. JDoEStats
+−1, 0, 1 against N(0, 1): W² 0.027906, D 0.174678. QFStats
 suite: 218 assertions.
 
 ### Second pass (2026-10-31): the remaining continuous families
@@ -196,7 +196,7 @@ inside the support; each fit on simulated data satisfies the MLE property
 ℓ(fit) ≥ ℓ(true parameters) plus loose parameter recovery; fixed θ reduces the
 threshold Weibull to the 2-parameter fit of x − θ; the threshold fit is never
 worse than the nested 2-parameter fit; the 2-mixture beats the normal by
-> 50 log-likelihood units on bimodal data. JDoEStats suite: 331 assertions.
+> 50 log-likelihood units on bimodal data. QFStats suite: 331 assertions.
 
 ### Third pass (2026-10-31): Discrete Fit
 
@@ -228,7 +228,7 @@ previous one), df = bins − 1 − k, asymptotic p-value (pooling rule Inferred)
 ln k!) on 0,1,1,2,3,5; Binomial p = 0.45 with se √(p(1−p)/(nN)); Gamma
 Poisson's λ̂ equals the sample mean; ℓ(fit) ≥ ℓ(truth) on simulated data for
 every family; Pearson X² = 4 for 60 zeros / 40 ones against Binomial(1, ½).
-JDoEStats suite: 395 assertions.
+QFStats suite: 395 assertions.
 
 ### Deferred
 
@@ -312,7 +312,7 @@ sign test 2·0.5⁵, Pearson 2.0 and LR 2(30 ln 1.2 + 20 ln 0.8), contingency
 expected counts) and cross-checks with HypothesisTests.jl (one-sample,
 pooled and Welch t, Mann-Whitney normal approximation, Kruskal-Wallis,
 Levene, Brown-Forsythe, variance F, binomial, signed rank, χ², Fisher).
-JDoEStats suite: 541 assertions.
+QFStats suite: 541 assertions.
 
 ### Not implemented yet (reference-present, deferred)
 
@@ -386,7 +386,7 @@ HypothesisTests.OneWayANOVATest); q(2, ν) = √2·t; table values q(0.95; 3,
 10) = 3.877, q(0.95; 4, 20) = 3.958, q(0.99; 3, 10) = 5.270; Dunnett |d|(2,
 10) = 2.57, (3, 10) = 2.76, one-sided d(2, 10) = 2.15, k = 1 reduces to t;
 letters B/A/B (Student, SNK) and AB/A/B (Tukey) on the example; Dunnett p
-for t = 2.26 vs |d| = 2.50 above 0.05. JDoEStats suite: 634 assertions.
+for t = 2.26 vs |d| = 2.50 above 0.05. QFStats suite: 634 assertions.
 
 ### Deferred (reference-present)
 
@@ -468,7 +468,7 @@ Means; balanced 2×2×2: SS 200 / 450 / 50, MSE 2, F 100 / 225 / 25,
 sequential = effect SS, Lack Of Fit of the additive model F = 25 and
 Max RSq = 1 − 8/708, nested B[A] SS 500 with Nparm 2; polynomial
 y = 1 + 2x + 3x² recovered (centred: −35.75 / 23 / 3); duplicate column
-zeroed with DF 0. JDoEStats suite: 715 assertions.
+zeroed with DF 0. QFStats suite: 715 assertions.
 
 ## 8. Item 5 — Nominal / Ordinal Logistic and Generalized Linear Model (implemented 2026-11-01)
 
@@ -534,7 +534,7 @@ multinomial recovers the simulated slope; ordinal intercepts increase;
 grouped data give a Lack Of Fit test. GLM: Normal / identity equals
 `fit_model`; Binomial / logit equals `fit_logistic`; Poisson with offset
 equals a direct GLM.jl call, Pearson χ² by hand, overdispersion scales SEs
-by √φ; Exponential likelihood Σ(log μ + y/μ). JDoEStats suite: 805
+by √φ; Exponential likelihood Σ(log μ + y/μ). QFStats suite: 805
 assertions.
 
 ## 9. Item 9, pass 1 — Design of experiments (implemented 2026-11-01)
@@ -611,7 +611,7 @@ inscribing; Box-Behnken 12 + 3 and 48 runs; D-optimal 8-run and 4-run designs
 at 100 % efficiency; I-optimal quadratic design with centre points; blocking
 assignment; Evaluate Design on the 2³ (D = A = G = 100, FICL 0, power from
 NoncentralT, identity correlations, zero alias matrix, average variance =
-mean(1 + Σx²)). JDoEStats suite: 893 assertions.
+mean(1 + Σx²)). QFStats suite: 893 assertions.
 
 ### Pass 2 (2026-11-01): Definitive Screening, Mixture, Space Filling
 
@@ -658,7 +658,7 @@ simplex centroid 7 / 3 / 6 points, lattice {3, 2} = 6 and {3, 3} = 10, the
 reference's bounded example (0.1–0.5, 0.1–0.7, 0–0.7) gives exactly the six
 XVERT vertices; LHS columns are permutations of the levels, sphere packing
 ≥ LHS minimum distance, uniform ≤ LHS discrepancy, FFF inside the cube.
-JDoEStats suite: 938 assertions.
+QFStats suite: 938 assertions.
 
 ### Additions for the platform layer (2026-11-02)
 
@@ -689,7 +689,7 @@ designs with the D-optimal subset, FFF MaxPro, Minimum Potential / Maximum
 Entropy / IMSE space filling, Covering Array, Choice / MaxDiff, Taguchi
 arrays, hard-to-change factors and split plots, disallowed combinations and
 linear constraints, A- and Alias-optimality, the Coding / Design Role /
-Factor Changes column properties (JDoEData), Fraction of Design Space and
+Factor Changes column properties (QFData), Fraction of Design Space and
 prediction-variance plots (P3).
 
 ## 10. Item 7 — Power, sample size, margin of error (implemented 2026-11-01)
@@ -760,7 +760,7 @@ paired with ρ = 0 equals one sample with σ√2; exact binomial critical value
 Observed non-inferiority / superiority forms; Poisson power 0.8435 (n = 10,
 λ₀ = 1, λ₁ = 2); interval sample sizes 97 and 385 (323 at p = 0.3); Poisson
 interval width 13.595 at x = 10; sigma quality level 4.0758 for 5 defects in
-1000. JDoEStats suite: 1014 assertions.
+1000. QFStats suite: 1014 assertions.
 
 ### Deferred
 
@@ -840,7 +840,7 @@ explained, VIP mean of squares 1, orthogonal scores, SIMPLS = NIPALS on the
 first factor, two-response coefficients; Spearman / Kendall equal StatsBase,
 τ-b = 5/√30 with one tie, Hoeffding's D = 1 for monotone data and ≈ 0 for
 independent samples; Cronbach raw and standardized α by formula; Σd² = p(n−1);
-Hotelling T² by formula and 0 at the sample mean. JDoEStats suite: 1115
+Hotelling T² by formula and 0 at the sample mean. QFStats suite: 1115
 assertions.
 
 ### Additions for the platform layer (2026-11-02)
@@ -869,7 +869,7 @@ assertions.
   and ρ₁² equals the R² of the group indicator regressed on the covariates;
   three groups — numerator df 6 / 2 and denominator df 230 / 116 for n = 120,
   p = 3; single-linkage history on 0, 1, 5, 6.5, 20 (distances 1, 1.5, 4,
-  13.5; leaders 1, 3, 1, 1); k-means SDs by `std`. JDoEStats suite: 1655
+  13.5; leaders 1, 3, 1, 1); k-means SDs by `std`. QFStats suite: 1655
   assertions.
 
 ### Deferred (reference-present)
@@ -1067,7 +1067,7 @@ quantile identity, n = 22 for 90 % reliability at 90 % confidence, Weibull /
 Lognormal test times by formula, complete-data information [1, 1−γ; 1−γ,
 π²/6 + (1−γ)²], [1 0; 0 2], [1/3 0; 0 (π²+3)/9], the builtin's Lognormal
 closed forms at ρ = 0.5, Weibull I11 = F(ρ), every Observed response formula,
-the sample-size solvers inverting the plans. JDoEStats suite: 1368
+the sample-size solvers inverting the plans. QFStats suite: 1368
 assertions.
 
 ### Pass 2 (2026-11-01): Recurrence Analysis, Reliability Growth, Degradation
@@ -1173,7 +1173,7 @@ chi-square by formula, Average MTBF tables; exact degradation paths with
 crossings 10 / 5 / censored, pseudo failure table into `life_distribution`,
 common / zero intercept models, log scale, ICH selection (common slope,
 different intercepts) with expiration before every point crossing, identical
-batches pooled. JDoEStats suite: 1480 assertions (full suite 2067: 26 + 484 +
+batches pooled. QFStats suite: 1480 assertions (full suite 2067: 26 + 484 +
 1480 + 34 + 13 + 30).
 
 ### Pass 3 (2026-11-01): fixed parameters, mixtures, Turnbull, MRLF, competing causes, effects, forecast
@@ -1268,7 +1268,7 @@ omit, quantile inverse, hazards add, `:best` ≤ the Weibull AICc, Dict choices;
 recurrence effects (labels, LR = 2Δℓ, homogeneity df), loglinear sigma (4 rows,
 LR row, quantile with σ(x)); forecast period parsing, Nevada counts (300 / 38 /
 262), hand-computed conditional expectation, contract truncation, exact
-option, Time to Event hand check. JDoEStats suite: 1596 assertions.
+option, Time to Event hand check. QFStats suite: 1596 assertions.
 
 ### 待补 — pending follow-ups (reference-present, not implemented)
 

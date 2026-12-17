@@ -14,39 +14,39 @@
             Column("Y", Float64[99.0, 98.0, 97.0]),
             Column("AddedCol", String["u1", "u2", "u3"]),
         ])
-        upd_path = joinpath(dir, "upd.jdoe")
+        upd_path = joinpath(dir, "upd.qf")
         save_table(upd, upd_path)
 
         @testset "Tables Update, Compare, Anonymize" begin
-            JDoE.SESSION[] = Session(deepcopy(dt), "P2B", String[])
-            gen = JDoE.desktop_dispatch(Dict{String,Any}("op" => "refresh"))["snapshot"]["table_generation"]
-            r_u = JDoE.desktop_dispatch(Dict{String,Any}(
+            QingFeng.SESSION[] = Session(deepcopy(dt), "P2B", String[])
+            gen = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "refresh"))["snapshot"]["table_generation"]
+            r_u = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "update", "table_generation" => gen,
                 "other_path" => upd_path, "on" => [Dict("left" => "ID", "right" => "ID")], "ignore_missing" => true,
             ))
             @test r_u["ok"] && !r_u["data"]["created_table"]
-            @test JDoE.SESSION[].table[:Y][1] == 99.0 && has_column(JDoE.SESSION[].table, "AddedCol")
+            @test QingFeng.SESSION[].table[:Y][1] == 99.0 && has_column(QingFeng.SESSION[].table, "AddedCol")
 
-            JDoE.SESSION[] = Session(deepcopy(dt), "P2B", String[])
-            gen = JDoE.desktop_dispatch(Dict{String,Any}("op" => "refresh"))["snapshot"]["table_generation"]
-            r_c = JDoE.desktop_dispatch(Dict{String,Any}(
+            QingFeng.SESSION[] = Session(deepcopy(dt), "P2B", String[])
+            gen = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "refresh"))["snapshot"]["table_generation"]
+            r_c = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "compare", "table_generation" => gen,
                 "other_path" => upd_path,
             ))
             @test r_c["ok"] && r_c["data"]["created_table"] && r_c["data"]["rows"] > 0
 
-            JDoE.SESSION[] = Session(deepcopy(dt), "P2B", String[])
-            gen = JDoE.desktop_dispatch(Dict{String,Any}("op" => "refresh"))["snapshot"]["table_generation"]
-            r_a = JDoE.desktop_dispatch(Dict{String,Any}(
+            QingFeng.SESSION[] = Session(deepcopy(dt), "P2B", String[])
+            gen = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "refresh"))["snapshot"]["table_generation"]
+            r_a = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "table_op_run", "kind" => "anonymize", "table_generation" => gen,
                 "columns" => ["Part", "Y"], "seed" => "7",
             ))
             @test r_a["ok"] && r_a["data"]["created_table"]
-            @test JDoE.SESSION[].table[:Part][1] == "Level_1"
+            @test QingFeng.SESSION[].table[:Part][1] == "Level_1"
         end
 
         @testset "Analyze +7 Standard Platforms" begin
-            JDoE.SESSION[] = Session(deepcopy(dt), "P2B", String[])
+            QingFeng.SESSION[] = Session(deepcopy(dt), "P2B", String[])
             cases = [
                 ("Tabulate", Dict("y" => ["Y"], "x" => ["Part"], "group" => ["Op"]), Dict("stat" => "mean"), false),
                 ("ExploreOutliers", Dict("y" => ["OutY", "Y"]), Dict("tail_quantile" => "0.1", "q" => "3"), true),
@@ -57,7 +57,7 @@
                 ("FitCurve", Dict("y" => ["Y"], "x" => ["X"]), Dict(), true),
             ]
             for (plat, roles, opts, has_plot) in cases
-                r = JDoE.desktop_dispatch(Dict{String,Any}(
+                r = QingFeng.desktop_dispatch(Dict{String,Any}(
                     "op" => "launch", "platform" => plat, "roles" => roles, "options" => opts,
                 ))
                 r["ok"] || println("FAILED $plat: ", r["error"])

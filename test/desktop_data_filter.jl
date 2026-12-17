@@ -1,18 +1,18 @@
-using Test, JDoE, JDoECore, JDoEData, JDoEStats
+using Test, QingFeng, QFCore, QFData, QFStats
 
-data_filter_dispatch(op; kwargs...) = JDoE.desktop_dispatch(JDoE._desktop_native(
+data_filter_dispatch(op; kwargs...) = QingFeng.desktop_dispatch(QingFeng._desktop_native(
     Dict{String,Any}("op" => op, (String(k) => v for (k, v) in kwargs)...)))
 
 function data_filter_setup(table)
-    JDoE.SESSION[] = Session(table, "data filter source", ["unchanged script"])
-    JDoE._desktop_clear_report!()
+    QingFeng.SESSION[] = Session(table, "data filter source", ["unchanged script"])
+    QingFeng._desktop_clear_report!()
     return data_filter_dispatch("refresh")["snapshot"]["table_generation"]
 end
 
 function data_filter_report!()
     report = AnalysisReport(:Distribution, Dict(), OutlineNode("Existing report", [TextNode("Keep until model rows change.")]))
-    JDoE.LAST_REPORT[] = report
-    JDoE._DESKTOP_PLOT_REPORT[] = report
+    QingFeng.LAST_REPORT[] = report
+    QingFeng._DESKTOP_PLOT_REPORT[] = report
     return report
 end
 
@@ -40,7 +40,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         call(; kwargs...) = data_filter_dispatch("data_filter"; table_generation = generation, kwargs...)
         initial = call()
         @test initial["ok"] && !haskey(initial, "snapshot")
-        @test initial["data"]["config"] == JDoE._desktop_data_filter_defaults()
+        @test initial["data"]["config"] == QingFeng._desktop_data_filter_defaults()
         @test initial["data"]["matched_count"] == 6 && !initial["data"]["active"]
         @test initial["data"]["changed_count"] == 0 && !initial["data"]["metadata_changed"]
         @test table.row_states == original && !haskey(table.metadata, "desktop_data_filter")
@@ -50,41 +50,41 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         b = [data_filter_term("Text", ["v:B"])]
         preview = call(; terms = a, include = true, restore = true)
         @test preview["data"]["matching_rows"] == [1, 3]
-        @test table.row_states == original && JDoE.LAST_REPORT[] === report
-        @test JDoE._DESKTOP_DATA_FILTER_SESSION[] === nothing
+        @test table.row_states == original && QingFeng.LAST_REPORT[] === report
+        @test QingFeng._DESKTOP_DATA_FILTER_SESSION[] === nothing
         selected = call(; action = "apply", terms = a)
         @test selected["ok"] && selected["data"]["changed_count"] == 1
         @test selected_rows(table) == [1, 3] && hidden_rows(table) == [4] && excluded_rows(table) == [2]
         @test !selected["data"]["model_changed"] && selected["data"]["metadata_changed"]
-        @test JDoE.LAST_REPORT[] === report
+        @test QingFeng.LAST_REPORT[] === report
 
         shown = call(; action = "apply", terms = b, select = false, show = true)
         @test shown["ok"] && !shown["data"]["model_changed"]
         @test selected_rows(table) == [1, 3] && hidden_rows(table) == [1, 3, 5, 6] && excluded_rows(table) == [2]
         @test shown["snapshot"]["page"]["total"] == 6 && length(shown["snapshot"]["page"]["rows"]) == 6
-        @test JDoE.LAST_REPORT[] === report
+        @test QingFeng.LAST_REPORT[] === report
 
         included = call(; action = "apply", terms = a, select = false, show = false, include = true)
         @test included["ok"] && included["data"]["model_changed"] && included["data"]["changed_count"] == 3
         @test selected_rows(table) == [1, 3] && hidden_rows(table) == [1, 3, 5, 6]
-        @test excluded_rows(table) == [2, 4, 5, 6] && JDoE.LAST_REPORT[] === nothing
+        @test excluded_rows(table) == [2, 4, 5, 6] && QingFeng.LAST_REPORT[] === nothing
         report = data_filter_report!()
         repeated = call(; action = "apply")
         @test repeated["data"]["changed_count"] == 0 && !repeated["data"]["metadata_changed"]
-        @test !repeated["data"]["model_changed"] && JDoE.LAST_REPORT[] === report
+        @test !repeated["data"]["model_changed"] && QingFeng.LAST_REPORT[] === report
         disabled = call(; action = "apply", terms = b, include = false)
         @test disabled["data"]["changed_count"] == 0 && disabled["data"]["metadata_changed"]
-        @test excluded_rows(table) == [2, 4, 5, 6] && JDoE.LAST_REPORT[] === report
+        @test excluded_rows(table) == [2, 4, 5, 6] && QingFeng.LAST_REPORT[] === report
         @test table.row_states.labeled == original.labeled
         @test table.row_states.color == original.color && table.row_states.marker == original.marker
         @test all(isequal(c.data, old) for (c, old) in zip(table.columns, data))
-        @test JDoE.SESSION[].source == "data filter source" && JDoE.SESSION[].script == ["unchanged script"]
+        @test QingFeng.SESSION[].source == "data filter source" && QingFeng.SESSION[].script == ["unchanged script"]
 
         cleared = call(; action = "apply", terms = [data_filter_term("Text", String[])],
             select = true, show = true, include = true, invert = true)
         @test cleared["ok"] && !cleared["data"]["active"] && cleared["data"]["matched_count"] == 6
         @test isempty(selected_rows(table)) && isempty(hidden_rows(table)) && isempty(excluded_rows(table))
-        @test JDoE.LAST_REPORT[] === nothing
+        @test QingFeng.LAST_REPORT[] === nothing
         @test table.row_states.labeled == original.labeled && table.row_states.color == original.color
     end
     flush(stdout)
@@ -111,7 +111,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         levels = call(; terms = [data_filter_term("Text", String[])])["data"]["groups"][1]["levels"]
         @test only(filter(l -> l["key"] == "m:", levels))["missing"]
         @test !only(filter(l -> l["key"] == "v:", levels))["missing"]
-        @test table.row_states == RowStates(6) && isempty(table.metadata) && JDoE.LAST_REPORT[] === report
+        @test table.row_states == RowStates(6) && isempty(table.metadata) && QingFeng.LAST_REPORT[] === report
 
         base = Dict{String,Any}("op" => "data_filter", "action" => "apply", "table_generation" => generation,
             "terms" => [data_filter_term("Text", ["v:A"])], "include" => true, "restore" => true)
@@ -125,20 +125,20 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             Dict("terms" => [data_filter_term("Text", ["v:A"]; search = 1)]),
             Dict("table_generation" => generation - 1), Dict("table_generation" => true),
         ]
-            result = JDoE.desktop_dispatch(JDoE._desktop_native(merge(base, bad)))
+            result = QingFeng.desktop_dispatch(QingFeng._desktop_native(merge(base, bad)))
             @test !result["ok"]
             @test table.row_states == RowStates(6) && isempty(table.metadata)
-            @test JDoE.LAST_REPORT[] === report && JDoE._DESKTOP_DATA_FILTER_SESSION[] === nothing
+            @test QingFeng.LAST_REPORT[] === report && QingFeng._DESKTOP_DATA_FILTER_SESSION[] === nothing
         end
         @test !data_filter_dispatch("data_filter"; action = "apply", terms)["ok"]
     end
     flush(stdout)
 
     @testset "Data Filter settings and 74 training rows survive native save and reopen" begin
-        fixture = joinpath(@__DIR__, "..", "packages", "JDoEData", "test", "fixtures", "jmp_format7_subset.jmp")
+        fixture = joinpath(@__DIR__, "..", "packages", "QFData", "test", "fixtures", "jmp_format7_subset.jmp")
         @test data_filter_dispatch("open"; path = fixture)["ok"]
-        table = JDoE.SESSION[].table
-        generation = JDoE._DESKTOP_TABLE_GENERATION[]
+        table = QingFeng.SESSION[].table
+        generation = QingFeng._DESKTOP_TABLE_GENERATION[]
         source_data = [copy(c.data) for c in table.columns]
         terms = [data_filter_term("Block", ["v:0", "v:1", "v:2"]; search = "val")]
         filtered = data_filter_dispatch("data_filter"; action = "apply", table_generation = generation,
@@ -160,21 +160,21 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         table.row_states.excluded[1] = true
         states = copy(table.row_states)
         settings = deepcopy(table.metadata["desktop_data_filter"])
-        path = joinpath(mktempdir(), "global data filter.jdoe")
+        path = joinpath(mktempdir(), "global data filter.qf")
         @test data_filter_dispatch("save"; path)["ok"]
         opened = data_filter_dispatch("open"; path)
         @test opened["ok"] && data_filter_plain(opened["snapshot"]["data_filter"]["terms"]) == terms
         @test !opened["snapshot"]["data_filter"]["restore"]
-        reopened = JDoE.SESSION[].table
+        reopened = QingFeng.SESSION[].table
         @test reopened.row_states == states && reopened.metadata["desktop_data_filter"] == settings
         @test all(isequal(c.data, old) for (c, old) in zip(reopened.columns, source_data))
         report = data_filter_report!()
         fresh_generation = opened["snapshot"]["table_generation"]
         readback = data_filter_dispatch("data_filter"; table_generation = fresh_generation)
         @test data_filter_plain(readback["data"]["config"]["terms"]) == terms && !readback["data"]["config"]["restore"]
-        @test reopened.row_states == states && JDoE.LAST_REPORT[] === report
+        @test reopened.row_states == states && QingFeng.LAST_REPORT[] === report
         stale = data_filter_dispatch("data_filter"; action = "close", table_generation = generation, restore = true)
-        @test !stale["ok"] && reopened.row_states == states && JDoE.LAST_REPORT[] === report
+        @test !stale["ok"] && reopened.row_states == states && QingFeng.LAST_REPORT[] === report
         closed = data_filter_dispatch("data_filter"; action = "close", table_generation = fresh_generation)
         @test closed["data"]["closed"] && closed["data"]["changed_count"] == 0
         @test reopened.row_states == states && reopened.metadata["desktop_data_filter"] == settings
@@ -200,26 +200,26 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             reopened = call()
             @test reopened["ok"] && data_filter_plain(reopened["data"]["config"]["terms"]) == terms[2:2]
             @test reopened["data"]["matched_count"] == 2 && reopened["data"]["changed_count"] == 0
-            @test table.row_states == states && table.metadata == metadata && JDoE.LAST_REPORT[] === report
+            @test table.row_states == states && table.metadata == metadata && QingFeng.LAST_REPORT[] === report
             explicit = call(; terms)
             @test !explicit["ok"] && occursin("No column named 'x'", explicit["error"])
             if restore
                 guarded = call(; action = "close")
                 @test !guarded["ok"] && occursin("restore disabled", guarded["error"])
-                @test JDoE._DESKTOP_DATA_FILTER_SESSION[] !== nothing
+                @test QingFeng._DESKTOP_DATA_FILTER_SESSION[] !== nothing
             end
             closed = call(; action = "close", restore = false)
             @test closed["ok"] && closed["data"]["closed"] && closed["data"]["changed_count"] == 0
-            @test table.row_states == states && table.metadata == metadata && JDoE.LAST_REPORT[] === report
+            @test table.row_states == states && table.metadata == metadata && QingFeng.LAST_REPORT[] === report
             @test data_filter_plain(call()["data"]["config"]["terms"]) == terms[2:2]
 
             # Persisted old names must also be harmless when opening a native
             # file: retain the saved states, return only usable filter controls.
-            path = joinpath(mktempdir(), "edited filter columns.jdoe")
+            path = joinpath(mktempdir(), "edited filter columns.qf")
             @test data_filter_dispatch("save"; path)["ok"]
             @test data_filter_dispatch("open"; path)["ok"]
-            generation = JDoE._DESKTOP_TABLE_GENERATION[]
-            loaded = JDoE.SESSION[].table
+            generation = QingFeng._DESKTOP_TABLE_GENERATION[]
+            loaded = QingFeng.SESSION[].table
             reopened = call()
             @test reopened["ok"] && data_filter_plain(reopened["data"]["config"]["terms"]) == terms[2:2]
             @test !reopened["data"]["config"]["restore"] && loaded.row_states == states
@@ -233,17 +233,17 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         generation = data_filter_setup(old)
         @test data_filter_dispatch("data_filter"; action = "apply", table_generation = generation,
             terms = [data_filter_term("x", ["v:1"])], include = true, restore = true)["ok"]
-        @test JDoE._DESKTOP_DATA_FILTER_SESSION[].table === old
-        @test JDoE._DESKTOP_DATA_FILTER_SESSION[].baseline !== nothing
+        @test QingFeng._DESKTOP_DATA_FILTER_SESSION[].table === old
+        @test QingFeng._DESKTOP_DATA_FILTER_SESSION[].baseline !== nothing
         replacement = DataTable("replacement"; columns = [Column("x", [1, 2, 3])],
             metadata = deepcopy(old.metadata))
         replacement.row_states.selected[3] = true
         states = copy(replacement.row_states)
-        JDoE.SESSION[] = Session(replacement, "replacement", String[])
-        snapshot = JDoE._desktop_snapshot()
+        QingFeng.SESSION[] = Session(replacement, "replacement", String[])
+        snapshot = QingFeng._desktop_snapshot()
         @test snapshot["table_generation"] == generation + 1
-        @test JDoE._DESKTOP_TABLE_IDENTITY[] === replacement
-        @test JDoE._DESKTOP_DATA_FILTER_SESSION[] === nothing
+        @test QingFeng._DESKTOP_TABLE_IDENTITY[] === replacement
+        @test QingFeng._DESKTOP_DATA_FILTER_SESSION[] === nothing
         @test !snapshot["data_filter"]["restore"] && replacement.row_states == states
         closed = data_filter_dispatch("data_filter"; action = "close",
             table_generation = snapshot["table_generation"], restore = true)
@@ -277,7 +277,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         settings = deepcopy(table.metadata["desktop_data_filter"])
         restored = call(; action = "close")
         @test restored["ok"] && restored["data"]["closed"] && restored["data"]["model_changed"]
-        @test table.row_states == baseline && JDoE.LAST_REPORT[] === nothing
+        @test table.row_states == baseline && QingFeng.LAST_REPORT[] === nothing
         @test table.metadata["desktop_data_filter"] == settings
         @test !call()["data"]["config"]["restore"]
 
@@ -286,7 +286,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         report = data_filter_report!()
         selection_close = call(; action = "close")
         @test selection_close["data"]["changed_count"] == 1 && !selection_close["data"]["model_changed"]
-        @test JDoE.LAST_REPORT[] === report
+        @test QingFeng.LAST_REPORT[] === report
 
         @test call(; action = "apply", terms = [data_filter_term("x", ["v:4"])], restore = true)["ok"]
         retained = copy(table.row_states)
@@ -312,9 +312,9 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             report = data_filter_report!()
             unsafe = call(; action = "close")
             @test !unsafe["ok"] && occursin("restore disabled", unsafe["error"])
-            @test changing.row_states == before && changing.metadata == metadata && JDoE.LAST_REPORT[] === report
+            @test changing.row_states == before && changing.metadata == metadata && QingFeng.LAST_REPORT[] === report
             @test call(; action = "close", restore = false)["ok"]
-            @test changing.row_states == before && JDoE.LAST_REPORT[] === report
+            @test changing.row_states == before && QingFeng.LAST_REPORT[] === report
         end
 
         # Reordering identical records must also expire the old row mapping.
@@ -380,7 +380,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         held = copy(table.row_states)
         @test data_filter_dispatch("run_script"; source = replace(restoring, "\"2\"" => "\"9\""))["ok"]
         @test table.row_states != held
-        @test JDoE._DESKTOP_DATA_FILTER_SESSION[].baseline !== nothing
+        @test QingFeng._DESKTOP_DATA_FILTER_SESSION[].baseline !== nothing
         @test call(; action = "close")["ok"] && table.row_states == held
         clause = call(; action = "save_script", script_name = "Where", script_kind = "where", terms = [day, block])
         @test clause["ok"] && startswith(table.table_scripts[end].source, "Select Where(")
@@ -401,9 +401,9 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
     flush(stdout)
 end
 
-if haskey(ENV, "JDOE_JMP_CASE_PATH")
+if haskey(ENV, "QF_JMP_CASE_PATH")
     @testset "paper table global filter retains reactors 1, 17 and 30 in training" begin
-        table = read_jmp(ENV["JDOE_JMP_CASE_PATH"])
+        table = read_jmp(ENV["QF_JMP_CASE_PATH"])
         source_data = [copy(c.data) for c in table.columns]
         generation = data_filter_setup(table)
         applied = data_filter_dispatch("data_filter"; action = "apply", table_generation = generation,

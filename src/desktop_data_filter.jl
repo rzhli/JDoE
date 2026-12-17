@@ -1,6 +1,6 @@
 # Global Data Filter changes row states, independently of the read-only table
 # filter view. The enabled Select / Show / Include modes own only their flag.
-# JDoE choices where JMP runtime evidence is unavailable: disabling a mode
+# QingFeng choices where JMP runtime evidence is unavailable: disabling a mode
 # leaves its flag unchanged; clearing all values clears enabled flags.
 
 struct _DesktopDataFilterBaseline

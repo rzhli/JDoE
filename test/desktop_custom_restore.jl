@@ -1,7 +1,7 @@
-using Test, JDoE, JDoECore, JDoEData
+using Test, QingFeng, QFCore, QFData
 
-restore_dispatch(op; kwargs...) = JDoE.desktop_dispatch(
-    JDoE._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k, v) in kwargs)...)))
+restore_dispatch(op; kwargs...) = QingFeng.desktop_dispatch(
+    QingFeng._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k, v) in kwargs)...)))
 
 withenv("XDG_CONFIG_HOME" => mktempdir()) do
     @testset "saved Custom Design dialog restores without replaying its script" begin
@@ -14,22 +14,22 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test preview["ok"]
         @test restore_dispatch("custom_design_table"; preview_id = preview["data"]["preview_id"],
             run_order = "sort_right_to_left", save_x = true, include_order = true)["ok"]
-        path = joinpath(mktempdir(), "saved custom design.jdoe")
+        path = joinpath(mktempdir(), "saved custom design.qf")
         @test restore_dispatch("save"; path)["ok"]
         @test restore_dispatch("open"; path)["ok"]
         @test restore_dispatch("set_cell"; row = 1, column = "Yield", value = "42")["ok"]
         @test restore_dispatch("select_row_range"; first = 2, last = 3)["ok"]
         report = AnalysisReport(:Distribution, Dict(), OutlineNode("Existing report", [TextNode("Keep this report.")]))
-        JDoE.LAST_REPORT[] = report
+        QingFeng.LAST_REPORT[] = report
         before = restore_dispatch("refresh")["snapshot"]
-        session = JDoE.SESSION[]
+        session = QingFeng.SESSION[]
         table = session.table
         definition = deepcopy(table.metadata["custom_design_spec"])
         output = deepcopy(table.metadata["custom_design_output"])
         scripts = deepcopy(table.table_scripts)
         log = copy(session.script)
-        saved_preview = JDoE._DESKTOP_DESIGN[]
-        preview_id = JDoE._DESKTOP_DESIGN_ID[]
+        saved_preview = QingFeng._DESKTOP_DESIGN[]
+        preview_id = QingFeng._DESKTOP_DESIGN_ID[]
         for op in ("custom_design_restore", "run_table_script")
             result = restore_dispatch(op; name = "DOE Dialog")
             @test result["ok"]
@@ -39,18 +39,18 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test result["data"]["specification"]["parameters"] == 2
             @test result["data"]["specification"]["minimum_runs"] == 2
             @test result["snapshot"] == before
-            @test JDoE.SESSION[] === session && session.table === table
+            @test QingFeng.SESSION[] === session && session.table === table
             @test session.source == path && session.script == log
             @test table.table_scripts == scripts
             @test column(table, "Yield").data[1] == 42
             @test selected_rows(table) == [2, 3]
-            @test JDoE.LAST_REPORT[] === report
-            @test JDoE._DESKTOP_DESIGN[] === saved_preview
-            @test JDoE._DESKTOP_DESIGN_ID[] == preview_id
+            @test QingFeng.LAST_REPORT[] === report
+            @test QingFeng._DESKTOP_DESIGN[] === saved_preview
+            @test QingFeng._DESKTOP_DESIGN_ID[] == preview_id
         end
 
         # The returned definition is detached from the document metadata.
-        restored = JDoE._desktop_restore_custom_design(table)
+        restored = QingFeng._desktop_restore_custom_design(table)
         restored["definition"]["factors"][1]["name"] = "Changed in editor"
         restored["output"]["save_x"] = false
         @test table.metadata["custom_design_spec"] == definition
@@ -62,8 +62,8 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
             @test !failed["ok"]
             @test failed["data"]["dialog"] == "custom_design"
             @test session.table === table && session.script == log
-            @test JDoE.LAST_REPORT[] === report
-            @test JDoE._DESKTOP_DESIGN[] === saved_preview
+            @test QingFeng.LAST_REPORT[] === report
+            @test QingFeng._DESKTOP_DESIGN[] === saved_preview
         end
         table.metadata["custom_design_output"] = output
         table.metadata["custom_design_spec"] = Dict("factors" => [])

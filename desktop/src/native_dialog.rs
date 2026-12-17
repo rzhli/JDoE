@@ -66,15 +66,15 @@ impl Helper {
     fn base(&self, title: &str) -> Vec<OsString> {
         let mut args = vec![
             OsString::from("--title"),
-            OsString::from(format!("JDoE — {title}")),
+            OsString::from(format!("QingFeng — {title}")),
         ];
         if self.desktop == Desktop::Kde {
             args.extend([
                 "--desktopfile".into(),
-                "org.jdoe.JDoE".into(),
+                "org.qingfeng.QingFeng".into(),
                 "--icon".into(),
                 Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("assets/jdoe-256.png")
+                    .join("assets/qingfeng-256.png")
                     .into_os_string(),
             ]);
         }
@@ -221,7 +221,7 @@ impl Drop for Dialog {
 pub(crate) fn test_helper(path: &Path, exit: u8, confirm: u8) -> (PathBuf, Helper) {
     use std::os::unix::fs::PermissionsExt;
     let dir = std::env::temp_dir().join(format!(
-        "jdoe-native-{}-{}",
+        "qingfeng-native-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -260,7 +260,7 @@ mod tests {
                 save: false,
                 filters: vec![(
                     "数据文件".into(),
-                    vec!["*.jdoe".into(), "*.jmp".into(), "*.csv".into()],
+                    vec!["*.qf".into(), "*.jmp".into(), "*.csv".into()],
                 )],
             })
             .unwrap();
@@ -279,7 +279,7 @@ mod tests {
             title: "选择数据".into(),
             initial: PathBuf::from("/tmp/a $(touch should-not-exist)\nquoted \"name\".jmp"),
             save: false,
-            filters: vec![("Data".into(), vec!["*.jmp".into(), "*.jdoe".into()])],
+            filters: vec![("Data".into(), vec!["*.jmp".into(), "*.qf".into()])],
         };
         let kde = Helper {
             program: "/usr/bin/kdialog".into(),
@@ -287,8 +287,8 @@ mod tests {
         };
         let args = kde.arguments(&request);
         assert!(args.contains(&request.initial.clone().into_os_string()));
-        assert!(args.contains(&OsString::from("*.jmp *.jdoe|Data")));
-        assert!(args.contains(&OsString::from("org.jdoe.JDoE")));
+        assert!(args.contains(&OsString::from("*.jmp *.qf|Data")));
+        assert!(args.contains(&OsString::from("org.qingfeng.QingFeng")));
         assert!(!args.contains(&OsString::from("--qwindowicon")));
         let gtk = Helper {
             program: "/usr/bin/zenity".into(),
@@ -299,6 +299,6 @@ mod tests {
             ..request
         });
         assert!(args.contains(&OsString::from("--save")));
-        assert!(args.contains(&OsString::from("--file-filter=Data | *.jmp *.jdoe")));
+        assert!(args.contains(&OsString::from("--file-filter=Data | *.jmp *.qf")));
     }
 }

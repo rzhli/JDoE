@@ -1,6 +1,6 @@
 # Desktop front end (P8) — egui with an embedded Julia engine
 
-The default JDoE desktop is now Rust/egui, connected to the existing Julia
+The default QingFeng desktop is now Rust/egui, connected to the existing Julia
 services through jlrs. The P0–P7 computation, data, script, graphics, document
 and connector packages remain the engine. P8 is still open: the migration
 provides a working desktop structure, not every dialog or interaction in JMP.
@@ -17,7 +17,7 @@ retained sessions for multiple open tables.
 All windows are painted from the one UI thread, in the Home window's frame. On
 Wayland a buffer swap that waits for vertical sync never returns for a window
 the compositor does not show (Home minimized or on another virtual desktop),
-which stopped every JDoE window from answering. The desktop therefore turns
+which stopped every QingFeng window from answering. The desktop therefore turns
 swap-waiting off on Wayland and limits its own frame rate
 (`desktop/src/frame_pacer.rs`); X11 keeps vertical sync.
 
@@ -65,7 +65,7 @@ icon. Chinese labels below describe the reference, not the default locale.
   an icon grid. Sorting, pane layout and large-icon preference persist under
   `window_list` in the existing desktop preferences, retaining locale and zoom.
 - Tables now follows the supplied 13-entry menu: Summary, Subset, Sort, Stack,
-  Split, Transpose; Join, Update, Concatenate, JDoE Query Builder; Missing Data
+  Split, Transpose; Join, Update, Concatenate, QingFeng Query Builder; Missing Data
   Pattern, Compare Data Tables, Anonymize. Every entry opens a data-file picker
   labeled with that operation. Selecting a supported file uses the existing
   `open` request and unsaved-change guard. **The user explicitly scoped this
@@ -89,10 +89,10 @@ See [verification and screenshots](../evidence/window-settings-and-tables-202611
 - `Quick Start/images/analyze_your_data.gif` and
   `Samples/Apps/Launcher With Report.jmpappsource` establish **Select Columns /
   Cast Selected Columns into Roles / Action** groups. Column selection feeds
-  role boxes; action buttons occupy the right side. JDoE uses platform role
+  role boxes; action buttons occupy the right side. QingFeng uses platform role
   metadata rather than recreating every platform-specific dialog yet.
 - Shipped report frames show shallow gray outline headings, distinct disclosure
-  and options controls, and inline plots/statistical tables. JDoE renders the
+  and options controls, and inline plots/statistical tables. QingFeng renders the
   existing report tree in its own report window.
 
 The 2026-11-20 menu-bar pass covers every document top-level menu, its cascades,
@@ -113,7 +113,7 @@ requests serially from a background owner. The egui thread never runs statistica
 kernels. Julia's session is guarded by `desktop_dispatch`; no Julia object or
 borrowed pointer is retained in Rust UI state.
 
-The boundary passes native values through jlrs to `JDoE.desktop_dispatch`.
+The boundary passes native values through jlrs to `QingFeng.desktop_dispatch`.
 `desktop/src/payload.rs` holds owned Rust records, arrays, strings, booleans and
 64-bit numbers. `desktop/src/native_bridge.rs` creates rooted Julia objects;
 homogeneous numeric buffers become typed Julia arrays. Julia returns native
@@ -124,8 +124,8 @@ before the GC frame ends. JSON encoding and parsing are absent from this path.
 The JSON libraries remain in use for document metadata, Rust preferences and
 the standalone `--startup-check` timing report.
 Column names, paths, cells and roles stay data; they are never interpolated into
-Julia source. The fixed startup expression loads `JDoE`. JSL documents use the
-existing `JDoEScript` subset. Only the explicit `run_julia_script` operation runs
+Julia source. The fixed startup expression loads `QingFeng`. JSL documents use the
+existing `QFScript` subset. Only the explicit `run_julia_script` operation runs
 Julia source with `Base.include_string` in a new module for each run, capturing
 stdout/stderr and a result. That module isolates variable names, not process or
 filesystem access. Julia scripts have normal in-process access and cannot yet
@@ -157,36 +157,36 @@ before falling back to 10 ms. Initialization and runtime failures
 return an error event. The worker also watches the runtime thread so a startup
 failure does not leave an enqueued request waiting indefinitely.
 
-Home and table editing load without JDoEGraph/CairoMakie or JDoEConnectors.
+Home and table editing load without QFGraph/CairoMakie or QFConnectors.
 Plotting and extended import/export enter through a cached module loader and
 `Base.invokelatest`, so the long-lived jlrs task can call newly loaded methods.
-CSV/text and native `.jdoe` open directly through JDoEData. A PrecompileTools
+CSV/text and native `.qf` open directly through QFData. A PrecompileTools
 workload exercises the native object boundary during package-cache generation,
 then clears all temporary sessions, identities and reports; it uses isolated
 configuration. This removes most first-request compilation on later launches.
-The startup benchmark is `--startup-check`; `JDOE_STARTUP_TIMING=1` additionally
+The startup benchmark is `--startup-check`; `QF_STARTUP_TIMING=1` additionally
 logs runtime and package-load durations. See
 [`startup-and-grid-20261106.md`](../evidence/startup-and-grid-20261106.md).
 
 **Dependency system image (optional).** `python3 scripts/run_egui.py --sysimage`
-builds `.runtime/sysimage/jdoe-deps.so` with PackageCompiler
+builds `.runtime/sysimage/qingfeng-deps.so` with PackageCompiler
 (`scripts/sysimage/build.jl`, in its own environment `scripts/sysimage/`): the
-registry packages the JDoE packages depend on, CairoMakie and the file drivers
-included, at the versions of the root Manifest. The JDoE packages are *not* in
+registry packages the QingFeng packages depend on, CairoMakie and the file drivers
+included, at the versions of the root Manifest. The QingFeng packages are *not* in
 it, so editing their sources never leaves the application running old code;
 they keep loading from ordinary package caches built against the image. The
-launcher names the image to the executable (`JDOE_SYSIMAGE`) only while it
+launcher names the image to the executable (`QF_SYSIMAGE`) only while it
 matches the Manifest, the local `Project.toml` files, the build script and the
 installed Julia libraries (contents for the project files, so a resolve that
 changes nothing keeps it). A stale image is ignored and the ordinary caches are
 used until `--prepare` rebuilds it; `--prepare` rebuilds only when an image was
-built before. `--no-sysimage` removes it and `JDOE_NO_SYSIMAGE=1` skips it for
+built before. `--no-sysimage` removes it and `QF_NO_SYSIMAGE=1` skips it for
 one launch. An image the embedded runtime cannot start from is withdrawn by the
 build step's own startup check. The image is specific to this machine's CPU,
 platform and Julia build; it is not a distributable artifact.
 
-With the image, `JDoE.desktop_preload!()` (called once after `using JDoE`)
-loads `JDoEConnectors` and `JDoEGraph` on a worker thread. It chooses a package
+With the image, `QingFeng.desktop_preload!()` (called once after `using QingFeng`)
+loads `QFConnectors` and `QFGraph` on a worker thread. It chooses a package
 only when every dependency of that package is already loaded, which is the case
 under the image. Without the image those packages bring CairoMakie and the
 drivers into the running session, whose methods invalidate compiled desktop
@@ -197,7 +197,7 @@ with the connector methods present (they were recompiled, 0.1–0.2 s each, on
 the first edit after the connectors loaded), and the graphics extensions launch
 fourteen platform/role combinations while their cache is built, so a
 platform's first report no longer compiles its analysis and plots in the user's
-session. `--prepare` loads every optional back end (`JDOE_PREPARE_OPTIONAL`) so
+session. `--prepare` loads every optional back end (`QF_PREPARE_OPTIONAL`) so
 these caches exist before the first launch.
 
 Measured on this machine 2026-11-17 (debug executable, warm disk, no window):
@@ -205,7 +205,7 @@ Measured on this machine 2026-11-17 (debug executable, warm disk, no window):
 | | No image | Dependency image |
 | --- | ---: | ---: |
 | Julia runtime start | 0.50–0.56 s | 1.18–1.39 s |
-| `using JDoE` | 2.4 s | 0.51–0.66 s |
+| `using QingFeng` | 2.4 s | 0.51–0.66 s |
 | Engine ready | 3.1 s | 2.0–2.3 s |
 | First report (Distribution, 2 plots) | 9.7–10.3 s (34–36 s before the report workload) | 1.2–1.4 s |
 | Image build / size | — | 33 min (swapping on 15 GB RAM) / 1.25 GB |
@@ -275,11 +275,11 @@ resolved command, juliaup's `juliaup.json`, `JULIAUP_CHANNEL` and the working
 directory (juliaup overrides are per directory) are unchanged and the directory
 still holds `bin/julia`; `--setup`, `--build`, `--build-only` and `--prepare`
 always ask Julia again. It
-sets `JLRS_JULIA_DIR`, `JULIA_PROJECT`, `JDOE_ROOT` and the library search path
+sets `JLRS_JULIA_DIR`, `JULIA_PROJECT`, `QF_ROOT` and the library search path
 (`LD_LIBRARY_PATH` on Linux). Runtime caches default to ignored
 `.runtime/cargo` and `.runtime/julia-depot`; user-supplied `CARGO_HOME` and
-`JULIA_DEPOT_PATH` take precedence. Recent files continue to use `$XDG_CONFIG_HOME/jdoe/`. Rust preferences are saved
-atomically to `$XDG_CONFIG_HOME/jdoe/desktop.json` (or `$HOME/.config/jdoe/desktop.json`).
+`JULIA_DEPOT_PATH` take precedence. Recent files continue to use `$XDG_CONFIG_HOME/qingfeng/`. Rust preferences are saved
+atomically to `$XDG_CONFIG_HOME/qingfeng/desktop.json` (or `$HOME/.config/qingfeng/desktop.json`).
 These preferences own desktop scale. The Julia engine handles data and
 analysis through `desktop_dispatch`; display preferences stay in Rust.
 
@@ -297,8 +297,8 @@ escaping the FFI boundary.
 | Operations | Behavior |
 | --- | --- |
 | `init`, `refresh`, `page` | Session snapshot and page offset/limit; page size is bounded to 1–500 |
-| `new`, `sample`, `open`, `save`, `close` | Table lifecycle and native `.jdoe` round trip; New starts with 0 rows and one continuous Column 1; closing clears session/report |
-| `export`, `revert` | Separate export to supported formats; reread a saved `.jdoe` completely before replacing the session |
+| `new`, `sample`, `open`, `save`, `close` | Table lifecycle and native `.qf` round trip; New starts with 0 rows and one continuous Column 1; closing clears session/report |
+| `export`, `revert` | Separate export to supported formats; reread a saved `.qf` completely before replacing the session |
 | `database_tables`, `database_open` | List and import tables from a local SQLite file, opened read-only |
 | `set_cell`, `new_column`, `add_rows` | Typed edits; `set_cell` accepts optional `grow: true` to append rows after validation; formula columns remain read-only |
 | `ensure_rows`, `select_row_range` | Immediate absolute row growth and atomic range selection with replace/add modes |
@@ -307,7 +307,7 @@ escaping the FFI boundary.
 | `row_state`, `rows_action` | Selection, exclusion, visibility and labeling |
 | `rename_column`, `sort_rows`, `delete_columns`, `cycle_modeling_type` | Existing data/column services |
 | `launch` | Validated role arrays and existing platform defaults |
-| `run_table_script`, `run_script` | Execute the supported `JDoEScript` language and update session/report |
+| `run_table_script`, `run_script` | Execute the supported `QFScript` language and update session/report |
 | `run_julia_script` | Execute explicit Julia source; return captured output/result, including output preceding an error |
 | `column_stats` | Header statistics |
 
@@ -415,7 +415,7 @@ button lists follow the built-in definitions recovered from the reference
 executable. Home shows Getting Started, Home (New Script, New Julia Script,
 Query Builder, Open Database Table, Search), the current-table list, and Data
 Table (Data Filter, Tabulate, Graph Builder, Distribution, Fit Y by X, Fit
-Model, Recode). Commands JDoE lacks are drawn disabled.
+Model, Recode). Commands QingFeng lacks are drawn disabled.
 
 **Main menu bar — 2026-12-05** ([`menus-20261205.md`](../evidence/menus-20261205.md)):
 all 15 built-in menu tables, window-class menu bar filters
@@ -428,7 +428,7 @@ windows show all 12 menus). `File` adds the `Connect To > ODBC` (`Query Builder`
 wired to the database dialog, `Open Database Table`, `Save Table...`),
 `Connect To > Historian`, and `Internet Open...` cascades, removes the spurious
 separator before `Workflow`, and replaces reference `JMP`/`JSL` labels with
-`JDoE`/`Script`. `Edit` filters Data/Dialog vs Report vs Script commands
+`QingFeng`/`Script`. `Edit` filters Data/Dialog vs Report vs Script commands
 (`Copy As Text`, `Capture to Notebook`, `Properties`, script-editor commands)
 and completes the 9-item `Search` cascade. `Analyze` renames `Consumer Studies`
 to `Consumer Research`. `View` adds context-gated `Associated Data` (wired to
@@ -437,14 +437,14 @@ focus the data table), `Thumbnail Panel` (Data Table), and `SAS Log`/`SAS Output
 Data Table` on Reports, renames `Show` to `Reveal`, and wires `Close All`,
 `Minimize All`, `Restore All`, `Hide`, and `Unhide` (`Unhide All` plus hidden
 window entries). `Format` (App Builder) and `Project` (inside a Project) remain
-documented in evidence and are not shown because JDoE has no App Builder or
+documented in evidence and are not shown because QingFeng has no App Builder or
 Project container window yet.
 
 **Startup, precompilation and system image — 2026-12-06**
 ([`startup-sysimage-20261206.md`](../evidence/startup-sysimage-20261206.md)):
 `_desktop_operation` uses table-driven dispatch and normalizes requests to
-`DesktopObject` once at `desktop_dispatch`, cutting `JDoE.so` from 46–61 MiB to
-5.8 MiB and `using JDoE` from 0.48–1.14 s to 65–68 ms while moving heavier
+`DesktopObject` once at `desktop_dispatch`, cutting `QingFeng.so` from 46–61 MiB to
+5.8 MiB and `using QingFeng` from 0.48–1.14 s to 65–68 ms while moving heavier
 precompile workloads into `ext/graph_data_filter_precompile.jl`. `desktop/src/engine.rs`
 uses `jlrs`'s `local-rt` (`start_local` + `WithStack` + GC-safe channel receive)
 and triggers precompiled `desktop_preload!()` only when the request queue goes
@@ -478,7 +478,7 @@ invalid input leaves row count unchanged and restores the editor. The default
 `Add Rows` followed by the cell assignment. Cell-edit script recording uses
 `:Col[row] = value;` or
 `:Name( "Two Words" )[row] = value;` and replays through P5. Row-state, sort,
-rename and delete replay remain deferred. `.jdoe` opens use `load_table`
+rename and delete replay remain deferred. `.qf` opens use `load_table`
 explicitly so Arrow files do not enter the generic text-import fallback.
 
 UI requests are queued in order. An active cell edit commits before sorting,
@@ -486,7 +486,7 @@ paging or saving; rejected edits restore the entered value and cancel dependent
 actions. New/open/sample, closing a table and quitting check for unsaved changes
 after pending mutations complete. Save/discard/cancel preserves the current
 document on cancellation or save failure. Native Save reuses the last successful
-`.jdoe` destination; file-picker overwrite confirmation applies only to the
+`.qf` destination; file-picker overwrite confirmation applies only to the
 selected path. Export has its own format-aware picker and preserves the native
 save path and dirty state. Revert asks before discarding unsaved changes.
 Script errors conservatively mark a remaining table as changed because earlier
@@ -513,7 +513,7 @@ FDS, estimation efficiency, correlation colors and D/G/A diagnostics use Julia
 values. Average prediction variance integrates the uniform independent region;
 FDS uses 2,048 deterministic sample points. See the evidence file for limitations.
 Make Table uses the existing save/discard/cancel protection and supports run
-ordering, X-matrix columns and a run-order column. `.jdoe` retains the specification,
+ordering, X-matrix columns and a run-order column. `.qf` retains the specification,
 output settings and DOE Dialog / Model scripts. Unspecified response limits are
 stored as JSON null, not NaN. The November 10 update adds natural-unit linear
 inequalities and disallowed combinations, fixed center points and complete extra
@@ -554,7 +554,7 @@ model and measured values, rejects insufficient/rank-deficient fits, and returns
 ANOVA, coefficient intervals and effect tests. Prediction reports the fitted
 mean and its 95% confidence interval. Export Data uses save/discard/cancel
 protection and preserves the specification, data, analysis text and scripts in
-`.jdoe`. Report text can be copied. Simulation, automatic response optimization,
+`.qf`. Report text can be copied. Simulation, automatic response optimization,
 the reference's partial-interaction screening model and reopening a saved table
 directly into the wizard are not implemented. See
 [`easy-doe-and-case-20261107.md`](../evidence/easy-doe-and-case-20261107.md).
@@ -591,7 +591,7 @@ locale, interface scale and font size, script font size/line numbers, startup
 log, column statistics, log wrapping and default directory. The category list
 follows the recording; unimplemented categories are disabled. Scale accepts
 representable finite positive values without fixed bounds. Ctrl+Plus/Minus uses
-JDoE's own unclamped handlers, and Ctrl+0 restores 100% even during dialogs.
+QingFeng's own unclamped handlers, and Ctrl+0 restores 100% even during dialogs.
 Data, existing report content and external diagnostics retain their own language.
 
 Recent files remain newest first, deduplicated, capped at 15. Sample Index lists
@@ -610,7 +610,7 @@ the earlier frontend migration.
 The existing root Julia bridge suite covers paging, editing/conversion errors,
 cell-edit recording/replay, platform launch roles, report tree/PNG rendering,
 file saves, recent files and row/column operations. New desktop-dispatch coverage
-adds native request validation, native `.jdoe` reopening, Unicode and comma-containing
+adds native request validation, native `.qf` reopening, Unicode and comma-containing
 column names, defaults/role validation, edits/row operations, report invalidation,
 plot reuse, script execution and error recovery.
 

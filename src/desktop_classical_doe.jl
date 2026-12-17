@@ -1,6 +1,6 @@
 # Desktop backend for the 4 Classical / Special Purpose DOE dialogs:
 # Screening Design, Response Surface Design, Mixture Design, Space Filling Design.
-# Uses JDoEStats builders directly; keeps an independent preview table until Make Table.
+# Uses QFStats builders directly; keeps an independent preview table until Make Table.
 
 const _CLASSICAL_DOE_PREVIEW = Ref{Union{Nothing,DataTable}}(nothing)
 
@@ -145,7 +145,7 @@ function _desktop_classical_doe_build(request::AbstractDict)
         _desktop_classical_doe_build_other(request, kind, factors, responses, run_order, seed)
     end
     # Persist dialog spec in table metadata so clicking "DOE Dialog" restores
-    # the Classical / Full Factorial dialog immediately without running JDoEScript.
+    # the Classical / Full Factorial dialog immediately without running QFScript.
     dt.metadata["classical_doe_spec"] = Dict{String,Any}(
         "kind" => kind,
         "factors" => deepcopy(get(request, "factors", Any[])),

@@ -12,9 +12,9 @@
     ])
 
     @testset "FitModel Stepwise and Manova personalities" begin
-        JDoE.SESSION[] = Session(deepcopy(dt), "P2C", String[])
-        gen = JDoE.desktop_dispatch(Dict{String,Any}("op" => "refresh"))["snapshot"]["table_generation"]
-        r_sw = JDoE.desktop_dispatch(Dict{String,Any}(
+        QingFeng.SESSION[] = Session(deepcopy(dt), "P2C", String[])
+        gen = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "refresh"))["snapshot"]["table_generation"]
+        r_sw = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "fit_model_run", "table_generation" => gen,
             "personality" => "stepwise", "y" => ["Y1"],
             "effects" => [["X1"], ["X2"], ["Noise"]],
@@ -23,7 +23,7 @@
         ))
         @test r_sw["ok"] && occursin("Stepwise Fit", r_sw["snapshot"]["report_text"])
 
-        r_mv = JDoE.desktop_dispatch(Dict{String,Any}(
+        r_mv = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "fit_model_run", "table_generation" => gen,
             "personality" => "manova", "y" => ["Y1", "Y2"],
             "effects" => [["X1"], ["Cat1"]], "save_setup" => false,
@@ -32,7 +32,7 @@
     end
 
     @testset "Analyze +10 standard platforms" begin
-        JDoE.SESSION[] = Session(deepcopy(dt), "P2C", String[])
+        QingFeng.SESSION[] = Session(deepcopy(dt), "P2C", String[])
         cases = [
             ("ResponseScreening", Dict("y" => ["Y1", "Y2"], "x" => ["X1", "X2", "Noise"]), Dict(), true),
             ("PredictorScreening", Dict("y" => ["Y1"], "x" => ["X1", "X2", "Noise"]), Dict("trees" => "15"), true),
@@ -46,7 +46,7 @@
             ("Categorical", Dict("y" => ["Cat1"], "x" => ["Cat2"]), Dict(), true),
         ]
         for (plat, roles, opts, has_plot) in cases
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "launch", "platform" => plat, "roles" => roles, "options" => opts,
             ))
             r["ok"] || println("FAILED $plat: ", r["error"])
@@ -60,19 +60,19 @@
               Dict("name" => "B", "low" => -1.0, "high" => 1.0),
               Dict("name" => "C", "low" => -1.0, "high" => 1.0)]
         for arr in ("L4", "L8", "L9", "L12", "L16", "L27")
-            pv = JDoE.desktop_dispatch(Dict{String,Any}(
+            pv = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "classical_doe_preview", "kind" => "taguchi", "array" => arr, "factors" => f3,
             ))
             @test pv["ok"] && pv["data"]["rows"] > 0
         end
-        mk_t = JDoE.desktop_dispatch(Dict{String,Any}("op" => "classical_doe_table"))
+        mk_t = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "classical_doe_table"))
         @test mk_t["ok"] && mk_t["data"]["created_table"]
 
-        pv_b = JDoE.desktop_dispatch(Dict{String,Any}(
+        pv_b = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "classical_doe_preview", "kind" => "bibd", "treatments" => 5, "block_size" => 3, "seed" => "42",
         ))
         @test pv_b["ok"] && pv_b["data"]["rows"] == 30  # C(5,3)=10 blocks * 3
-        mk_b = JDoE.desktop_dispatch(Dict{String,Any}("op" => "classical_doe_table"))
-        @test mk_b["ok"] && n_rows(JDoE.SESSION[].table) == 30
+        mk_b = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "classical_doe_table"))
+        @test mk_b["ok"] && n_rows(QingFeng.SESSION[].table) == 30
     end
 end

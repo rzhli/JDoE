@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and launch JDoE with the real Julia installation behind juliaup."""
+"""Build and launch QingFeng with the real Julia installation behind juliaup."""
 import argparse
 import os
 from pathlib import Path
@@ -26,7 +26,7 @@ def main():
     parser.add_argument("--offline", action="store_true", help="Use already downloaded Cargo dependencies")
     args, app_args = parser.parse_known_args()
     started = time.monotonic()
-    timing = bool(os.environ.get("JDOE_STARTUP_TIMING"))
+    timing = bool(os.environ.get("QF_STARTUP_TIMING"))
     root = Path(__file__).resolve().parent.parent
     julia = shutil.which("julia")
     cargo = shutil.which("cargo")
@@ -39,7 +39,7 @@ def main():
     env.setdefault("JULIA_DEPOT_PATH", os.pathsep.join([
         str(root / ".runtime" / "julia-depot"), str(Path.home() / ".julia"), ""
     ]))
-    env["JDOE_ROOT"] = str(root)
+    env["QF_ROOT"] = str(root)
     env["JULIA_PROJECT"] = str(root)
     env.setdefault("JULIA_NUM_THREADS", "2")
     env.setdefault("JULIA_NUM_PRECOMPILE_TASKS", "4")
@@ -61,7 +61,7 @@ def main():
     env[loader] = lib + (os.pathsep + env[loader] if env.get(loader) else "")
     toolchain = "+stable" if shutil.which("rustup") else None
     cargo_command = [cargo] + ([toolchain] if toolchain else [])
-    binary = root / "desktop" / "target" / ("release" if args.release else "debug") / "jdoe-desktop"
+    binary = root / "desktop" / "target" / ("release" if args.release else "debug") / "qingfeng-desktop"
     stamp = root / ".runtime" / "desktop-build" / ("release.json" if args.release else "debug.json")
     current = build_state(root, binary, julia_dir, env)
     needs_build = (args.setup or args.build_only or args.build or args.prepare or args.sysimage
@@ -89,7 +89,7 @@ def main():
     # while it matches the installed Julia and the resolved package versions; a
     # stale one is ignored (the ordinary package caches still work) until
     # --prepare or --sysimage rebuilds it.
-    image = root / ".runtime" / "sysimage" / "jdoe-deps.so"
+    image = root / ".runtime" / "sysimage" / "qingfeng-deps.so"
     image_stamp = image.with_suffix(".json")
     if args.no_sysimage:
         image.unlink(missing_ok=True)
@@ -106,18 +106,18 @@ def main():
         image_ready = cached_build_matches(image_stamp, sysimage_state(root, julia_dir, image))
         if timing:
             print(f"[launcher] system image: {time.monotonic() - image_started:.3f}s", file=sys.stderr, flush=True)
-    if image_ready and not env.get("JDOE_NO_SYSIMAGE"):
-        env["JDOE_SYSIMAGE"] = str(image)
+    if image_ready and not env.get("QF_NO_SYSIMAGE"):
+        env["QF_SYSIMAGE"] = str(image)
     if args.prepare or args.sysimage:
         # Warm with the actual embedded runtime/options, not a differently
         # configured Julia CLI. Keep the check's session out of user settings.
-        with tempfile.TemporaryDirectory(prefix="jdoe-prepare-") as directory:
-            prepare_env = dict(env, XDG_CONFIG_HOME=directory, JDOE_PREPARE_OPTIONAL="1")
+        with tempfile.TemporaryDirectory(prefix="qingfeng-prepare-") as directory:
+            prepare_env = dict(env, XDG_CONFIG_HOME=directory, QF_PREPARE_OPTIONAL="1")
             try:
                 subprocess.run([str(binary), "--startup-check"], env=prepare_env, check=True)
             except subprocess.CalledProcessError:
                 # An image the runtime cannot start from must not reach a launch.
-                if "JDOE_SYSIMAGE" in env:
+                if "QF_SYSIMAGE" in env:
                     image_stamp.unlink(missing_ok=True)
                 raise
         return

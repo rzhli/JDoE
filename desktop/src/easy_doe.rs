@@ -973,8 +973,8 @@ impl EasyDoe {
             ui.label(t("Goal", "目标"));
             guide_frame().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(t("The goal tells JDoE whether you want to maximize or minimize a response, match a target, or leave the response without a goal.",
-                    "“目标”告诉 JDoE 您想最大化或最小化响应、匹配目标或您的响应没有目标。"));
+                ui.label(t("The goal tells QingFeng whether you want to maximize or minimize a response, match a target, or leave the response without a goal.",
+                    "“目标”告诉 QingFeng 您想最大化或最小化响应、匹配目标或您的响应没有目标。"));
                 ui.add_space(12.0);
                 for (goal, label, hint) in [
                     ("maximize", t("Add Response with Maximize Goal", "添加具有“最大化”目标的响应"),
@@ -998,15 +998,15 @@ impl EasyDoe {
             ui.label(t("Limits", "限值"));
             guide_frame().show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.label(t("JDoE saves the goal and response limits for each response with the design table.",
-                    "JDoE 会在设计表中保存每个响应的目标和响应限值。"));
+                ui.label(t("QingFeng saves the goal and response limits for each response with the design table.",
+                    "QingFeng 会在设计表中保存每个响应的目标和响应限值。"));
                 ui.add_space(8.0);
                 ui.label(t("• Lower and Upper are optional; they describe the desired response range.",
                     "• “下限”和“上限”是可选的，它们描述期望的响应范围。"));
                 ui.label(t("• Importance is optional and records the relative priority of each response.",
                     "• “重要性”是可选的，用于记录各个响应的相对优先级。"));
                 ui.add_space(8.0);
-                ui.label(t("Detection Limits are also saved with each response.", "JDoE 也会为每个响应保存“检测限值”。"));
+                ui.label(t("Detection Limits are also saved with each response.", "QingFeng 也会为每个响应保存“检测限值”。"));
                 ui.label(t("• Detection Lower and Detection Upper are optional limits of measurement.",
                     "• “检测下限”和“检测上限”是可选的，它们定义响应测量的限值。"));
             });
@@ -1038,7 +1038,7 @@ impl EasyDoe {
             for (kind, label, hint, example) in [
                 ("continuous", t("Add Continuous Factor", "添加连续因子"),
                     t("A continuous factor can take any numeric value between its low and high levels.", "连续因子可以取低水平和高水平之间的任意数值。"),
-                    t("For example, Temperature ranges from 30 to 50. JDoE chooses settings for each run.", "例如，因子“温度”的范围在 30 到 50 之间。对于每次试验，该因子的最佳水平由 JDoE 确定。")),
+                    t("For example, Temperature ranges from 30 to 50. QingFeng chooses settings for each run.", "例如，因子“温度”的范围在 30 到 50 之间。对于每次试验，该因子的最佳水平由 QingFeng 确定。")),
                 ("discrete_numeric", t("Add Discrete Numeric Factor", "添加离散数值因子"),
                     t("A discrete numeric factor uses specified numeric levels within a range.", "离散数值因子落在低数值和高数值之间，但可以设置为用户指定值。"),
                     t("For example, Temperature has the values 30, 35, 40, 45 and 50.", "例如，因子“温度”具有值 30、35、40、45 和 50。")),
@@ -2529,7 +2529,7 @@ mod tests {
         assert!((response.left() - factor.left()).abs() < 3.0);
         assert!(response.bottom() < factor.top());
         assert!(text_rect("▶").bottom() < 1377.0);
-        if let Some(folder) = std::env::var_os("JDOE_UI_EVIDENCE") {
+        if let Some(folder) = std::env::var_os("QF_UI_EVIDENCE") {
             let folder = std::path::PathBuf::from(folder);
             std::fs::create_dir_all(&folder).unwrap();
             output.textures_delta = textures;

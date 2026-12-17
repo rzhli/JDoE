@@ -84,7 +84,7 @@ function _desktop_table_script(table; data=true)
     # Julia expressions preserve names, metadata and strings without a parser
     # interpreting their contents. The result is standalone Julia source.
     io = IOBuffer()
-    println(io,"using JDoEData\n")
+    println(io,"using QFData\n")
     println(io,"table = DataTable(",repr(table.name),"; columns = Column[")
     for c in table.columns
         values = data ? repr(c.data; context=:limit=>false) : string(eltype(c.data),"[]")
@@ -95,7 +95,7 @@ function _desktop_table_script(table; data=true)
         ", table_scripts=",repr(table.table_scripts;context=:limit=>false),
         ", metadata=",repr(table.metadata;context=:limit=>false),")")
     if data
-        for field in fieldnames(JDoEData.RowStates)
+        for field in fieldnames(QFData.RowStates)
             println(io,"table.row_states.",field," .= ",repr(collect(getfield(table.row_states,field));context=:limit=>false))
         end
     end

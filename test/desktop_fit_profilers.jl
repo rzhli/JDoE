@@ -1,7 +1,7 @@
 using Test
-using JDoE
-using JDoEData
-using JDoEStats
+using QingFeng
+using QFData
+using QFStats
 
 @testset "Multi-Response SLS Profilers, Optimization, Uncoded Estimates & Save Columns" begin
     # 18-run 3×2×3 depth-filtration-style multi-response factorial table
@@ -37,11 +37,11 @@ using JDoEStats
                        ResponseLimits(; goal = "Maximize", lower = 88.0, middle = 91.5, upper = 95.0, importance = 1.0)])
 
     dt = DataTable("Depth Filtration Demo"; columns = [c_f, c_p1, c_p2, c_dp, c_cap, c_yld])
-    JDoE.SESSION[] = JDoE.Session(dt, "Depth Filtration Demo", String[])
-    gen = JDoE.desktop_dispatch(Dict("op" => "refresh"))["snapshot"]["table_generation"]
+    QingFeng.SESSION[] = QingFeng.Session(dt, "Depth Filtration Demo", String[])
+    gen = QingFeng.desktop_dispatch(Dict("op" => "refresh"))["snapshot"]["table_generation"]
 
     # 1. Fit Model with 3 simultaneous Y responses, Emphasis = effect_screening, Uncoded Estimates
-    r = JDoE.desktop_dispatch(Dict(
+    r = QingFeng.desktop_dispatch(Dict(
         "op" => "fit_model_run",
         "table_generation" => gen,
         "y" => ["Delta P", "Capacity", "Yield"],
@@ -52,16 +52,16 @@ using JDoEStats
         "save_setup" => false,
     ))
     @test r["ok"] == true
-    rep = JDoE.LAST_REPORT[]
+    rep = QingFeng.LAST_REPORT[]
     @test rep !== nothing
-    txt = JDoE.render_text(rep)
+    txt = QingFeng.render_text(rep)
     @test occursin("Uncoded Estimate", txt)
     @test occursin("Studentized Residuals", txt)
     # Multi-response combined Effect Summary should appear first inside Fit Group
     @test rep.root.children[1].text == "Effect Summary"
 
     # 2. Interactive Prediction Profiler & 2D Contour Profiler grid evaluation
-    prof = JDoE.desktop_dispatch(Dict(
+    prof = QingFeng.desktop_dispatch(Dict(
         "op" => "fit_model_profile",
         "table_generation" => gen,
         "current_x" => Dict("Feed Flux" => 150.0, "Pore Primary" => 20.5, "Pore Secondary" => 2.5),
@@ -79,7 +79,7 @@ using JDoEStats
     @test length(pdata["contour"]["grids"][1]) == 29 * 29
 
     # 3. Multi-Response Desirability Optimization with factor lock + linear constraint
-    opt = JDoE.desktop_dispatch(Dict(
+    opt = QingFeng.desktop_dispatch(Dict(
         "op" => "fit_model_optimize",
         "table_generation" => gen,
         "current_x" => Dict("Feed Flux" => 150.0, "Pore Primary" => 20.5, "Pore Secondary" => 2.5),
@@ -98,7 +98,7 @@ using JDoEStats
 
     # 4. Save Columns (Prediction Formula, Residuals, Studentized Residuals, Hats, Cook's D, Mean CI)
     for kind in ("prediction_formula", "residuals", "studentized_residuals", "hats", "cooks_d", "mean_ci")
-        sv = JDoE.desktop_dispatch(Dict(
+        sv = QingFeng.desktop_dispatch(Dict(
             "op" => "fit_model_save_column",
             "table_generation" => gen,
             "response" => "Yield",
@@ -112,7 +112,7 @@ using JDoEStats
     @test all(v -> v isa Float64 && isfinite(v), column(dt, "Pred Formula Yield").data)
 
     # 5. Inline Edit Effects on multi-response Fit Group
-    ed = JDoE.desktop_dispatch(Dict(
+    ed = QingFeng.desktop_dispatch(Dict(
         "op" => "fit_model_edit_effects",
         "table_generation" => gen,
         "response" => "",
@@ -121,7 +121,7 @@ using JDoEStats
     @test ed["ok"] == true
 
     # 6. Data Table interactive UX: header bar brushing + Σ recompute, color_cells, and column properties (✳)
-    sb = JDoE.desktop_dispatch(Dict(
+    sb = QingFeng.desktop_dispatch(Dict(
         "op" => "select_summary_bar",
         "table_generation" => gen,
         "column" => "Feed Flux",
@@ -135,19 +135,19 @@ using JDoEStats
     @test sb["data"]["matched"] == 6
     @test sb["data"]["selected"] == 6
 
-    ts = JDoE.desktop_dispatch(Dict("op" => "table_summary", "table_generation" => gen))
+    ts = QingFeng.desktop_dispatch(Dict("op" => "table_summary", "table_generation" => gen))
     @test ts["ok"] == true
     @test ts["data"]["selected_rows"] == 6
     flux_sum = first(c for c in ts["data"]["columns"] if c["name"] == "Feed Flux")
     @test flux_sum["has_selection"] == true
     @test flux_sum["selected_n"] == 6
     @test any(b -> b["selected"] == 6, flux_sum["bars"])
-    ts_sel = JDoE.desktop_dispatch(Dict("op" => "table_summary", "table_generation" => gen, "track_selection" => true))
+    ts_sel = QingFeng.desktop_dispatch(Dict("op" => "table_summary", "table_generation" => gen, "track_selection" => true))
     flux_sel = first(c for c in ts_sel["data"]["columns"] if c["name"] == "Feed Flux")
     @test flux_sel["n"] == 6
     @test isapprox(flux_sel["mean"], 200.0; atol = 1e-6)
 
-    cc = JDoE.desktop_dispatch(Dict(
+    cc = QingFeng.desktop_dispatch(Dict(
         "op" => "color_cells",
         "table_generation" => gen,
         "columns" => ["Feed Flux"],
@@ -162,7 +162,7 @@ using JDoEStats
     @test "response_limits" in props["Delta P"]
 
     # 7. Full Factorial Design (3×2×3 = 18 runs, multi-level continuous + categorical + Units + ResponseLimits)
-    ff_prev = JDoE.desktop_dispatch(Dict(
+    ff_prev = QingFeng.desktop_dispatch(Dict(
         "op" => "classical_doe_preview",
         "kind" => "full_factorial",
         "factors" => [
@@ -181,9 +181,9 @@ using JDoEStats
     ))
     @test ff_prev["ok"] == true
     @test ff_prev["data"]["rows"] == 18
-    ff_tbl = JDoE.desktop_dispatch(Dict("op" => "classical_doe_table"))
+    ff_tbl = QingFeng.desktop_dispatch(Dict("op" => "classical_doe_table"))
     @test ff_tbl["ok"] == true
-    ff_dt = JDoE.SESSION[].table
+    ff_dt = QingFeng.SESSION[].table
     @test n_rows(ff_dt) == 18
     @test has_column(ff_dt, "Pattern")
     @test has_column(ff_dt, "Run Order")

@@ -77,14 +77,14 @@ end
 
 function _easy_effects(saved, terms = saved.result.terms)
     names = Symbol.(getfield.(saved.result.factors, :name))
-    return [JDoEStats.Effect([names[i] for (i, p) in zip(term.factors, term.powers) for _ in 1:p], Symbol[], Symbol[])
+    return [QFStats.Effect([names[i] for (i, p) in zip(term.factors, term.powers) for _ in 1:p], Symbol[], Symbol[])
             for term in terms if any(>(0), term.powers)]
 end
 
 function _easy_selected_terms(saved, data, response)
     spec, _ = _easy_spec(saved.request, "partial_interactions")
     terms = vcat(spec.terms, spec.aliases)
-    sizes = [length(JDoEStats._term_names(t, spec.factors)) for t in terms]
+    sizes = [length(QFStats._term_names(t, spec.factors)) for t in terms]
     ends = cumsum(sizes); groups = [ends[i]-sizes[i]+1:ends[i] for i in eachindex(terms)]
     yraw = column(data.table, response).data
     rows = [i for i in eachindex(yraw) if !data.table.row_states.excluded[i] &&
@@ -92,13 +92,13 @@ function _easy_selected_terms(saved, data, response)
     n = length(rows); p = spec.parameters
     n >= p + 2 || throw(ArgumentError("At least $(p + 2) measured, non-excluded runs are needed to estimate main effects and retain two error degrees of freedom."))
     y = Float64[yraw[i] for i in rows]
-    X, _ = JDoEStats.model_matrix(saved.result.rows[rows], spec.factors, terms)
+    X, _ = QFStats.model_matrix(saved.result.rows[rows], spec.factors, terms)
     chosen = collect(1:length(spec.terms))
     floor_variance = eps(Float64) * max(sum(abs2, y .- sum(y)/n)/n, 1.0)
     function bic(indices)
         cols = reduce(vcat, collect.(groups[indices]))
         A = X[:, cols]
-        JDoEStats.LinearAlgebra.rank(A) == length(cols) || return Inf
+        QFStats.LinearAlgebra.rank(A) == length(cols) || return Inf
         residual = y - A * (A \ y)
         return n * log(max(sum(abs2, residual)/n, floor_variance)) + length(cols)*log(n)
     end
@@ -115,7 +115,7 @@ function _easy_selected_terms(saved, data, response)
         end
         best == 0 && break
         push!(chosen, best); current = best_score
-        push!(path, Dict("term" => join(JDoEStats._term_names(terms[best], spec.factors), ", "), "bic" => current))
+        push!(path, Dict("term" => join(QFStats._term_names(terms[best], spec.factors), ", "), "bic" => current))
     end
     return terms[chosen], path
 end
@@ -129,13 +129,13 @@ function _easy_analysis(saved, data, response)
     values = Union{Missing,Float64}[fit_table.row_states.excluded[i] ? missing : v for (i,v) in enumerate(response_column.data)]
     index = findfirst(c -> c.name == response, fit_table.columns)
     fit_table.columns[index] = Column(response, values)
-    fit = JDoEStats.fit_model(fit_table, response, effects)
-    parameters = sum(length(JDoEStats._term_names(t, saved.result.factors)) for t in terms)
+    fit = QFStats.fit_model(fit_table, response, effects)
+    parameters = sum(length(QFStats._term_names(t, saved.result.factors)) for t in terms)
     fit.rank == parameters || throw(ArgumentError("The measured runs do not estimate every model term. Enter more responses or choose a smaller model."))
     fit.df_error > 0 || throw(ArgumentError("More measured runs than model parameters are needed to estimate error."))
-    children = JDoEPlatforms._sls_core_nodes(fit, 0.95; intervals = true)
+    children = QFPlatforms._sls_core_nodes(fit, 0.95; intervals = true)
     "simulated" in _easy_response_sources(data, response) && push!(children, TextNode("This response includes simulated data."))
-    push!(children, OutlineNode("Effect Tests", JDoEPlatforms._effect_test_table(fit.effect_tests)))
+    push!(children, OutlineNode("Effect Tests", QFPlatforms._effect_test_table(fit.effect_tests)))
     append!(children, TextNode.(fit.warnings))
     if partial
         push!(children, TextNode("Interactions selected by forward BIC, retaining all main effects and at least two residual degrees of freedom. Post-selection inference is exploratory."))
@@ -178,9 +178,9 @@ function _easy_definition_file(request, operation)
         values = _easy_validate_part(request, part)
         table = DataTable("Easy DOE " * part; columns = [Column("Name", String[v["name"] for v in values])])
         table.metadata["easy_doe_template"] = Dict("version" => 1, "kind" => part, part => deepcopy(values))
-        isempty(splitext(path)[2]) && (path *= ".jdoe")
+        isempty(splitext(path)[2]) && (path *= ".qf")
         mktempdir(dirname(path)) do temporary
-            source = save_table(table, joinpath(temporary, "definition.jdoe"))
+            source = save_table(table, joinpath(temporary, "definition.qf"))
             mv(source, path; force = true)
         end
         return Dict("path" => path, "part" => part)
@@ -217,7 +217,7 @@ function _easy_load_design(request)
             if factor.kind == :continuous
                 value isa Real && !(value isa Bool) && isfinite(value) && factor.low <= value <= factor.high ||
                     throw(ArgumentError("Invalid value for $(factor.name), run $i."))
-                push!(rows[i], JDoEStats._code_cont(factor, value))
+                push!(rows[i], QFStats._code_cont(factor, value))
             else
                 levels = factor.kind == :discrete_numeric ? parse.(Float64, factor.levels) : factor.levels
                 index = findfirst(level -> isequal(value, level), levels)
@@ -239,9 +239,9 @@ function _easy_load_design(request)
     normalized["criterion"] = model == "partial_interactions" ? "bayesian_d" : model == "rsm" ? "i" : "d"
     script_index = findfirst(s -> s.name == "DOE Dialog", table.table_scripts)
     script = script_index === nothing ? "" : table.table_scripts[script_index].source
-    result = JDoEStats.DesignResult(; kind = :custom, label = "Easy DOE", factors = spec.factors,
-        responses = spec.responses, terms = spec.terms, rows, patterns = [JDoEStats._pattern(spec.factors, r) for r in rows],
-        table, script, model_script = JDoEStats.model_script(spec.factors, spec.terms, spec.responses), info = Dict{Symbol,Any}())
+    result = QFStats.DesignResult(; kind = :custom, label = "Easy DOE", factors = spec.factors,
+        responses = spec.responses, terms = spec.terms, rows, patterns = [QFStats._pattern(spec.factors, r) for r in rows],
+        table, script, model_script = QFStats.model_script(spec.factors, spec.terms, spec.responses), info = Dict{Symbol,Any}())
     id = _EASY_DESIGN_ID[] + 1
     saved = (id, result, seed = get(normalized, "seed", 12345), seconds = 0.0, request = normalized)
     table.metadata["easy_doe_spec"] = deepcopy(normalized)
@@ -255,8 +255,8 @@ end
 
 function _easy_edited_preview(saved)
     result = saved.result
-    X, _ = JDoEStats.model_matrix(result.rows, result.factors, result.terms)
-    rank = JDoEStats.LinearAlgebra.rank(X)
+    X, _ = QFStats.model_matrix(result.rows, result.factors, result.terms)
+    rank = QFStats.LinearAlgebra.rank(X)
     parameters = size(X, 2)
     # Individual edits may temporarily make a design singular. Keep it editable,
     # but never display diagnostics computed for the previous factor settings.
@@ -264,10 +264,10 @@ function _easy_edited_preview(saved)
         return Dict("preview_id" => saved.id, "parameters" => parameters, "rank" => rank,
             "runs" => length(result.rows), "estimable" => false, "diagnostics" => Dict(),
             "columns" => getfield.(result.factors, :name),
-            "rows" => [[string(JDoEStats._natural(f, row[j])) for (j, f) in enumerate(result.factors)] for row in result.rows])
+            "rows" => [[string(QFStats._natural(f, row[j])) for (j, f) in enumerate(result.factors)] for row in result.rows])
     end
     spec, _ = _easy_spec(saved.request, get(saved.request, "model", "main"))
-    ev = JDoEStats.evaluate_design(result; alias_terms = spec.aliases)
+    ev = QFStats.evaluate_design(result; alias_terms = spec.aliases)
     preview = _desktop_design_preview(result, saved.id, saved.seconds, ev, _desktop_design_variance(result))
     preview["rank"] = rank
     preview["estimable"] = true
@@ -284,7 +284,7 @@ function _easy_set_design_cell(saved, data, request)
     if factor.kind == :continuous
         value = _doe_number(Dict("value" => raw), "value")
         factor.low <= value <= factor.high || throw(ArgumentError("$(factor.name) must be between $(factor.low) and $(factor.high)."))
-        coded = JDoEStats._code_cont(factor, value)
+        coded = QFStats._code_cont(factor, value)
     else
         levels = factor.kind == :discrete_numeric ? parse.(Float64, factor.levels) : factor.levels
         value = factor.kind == :discrete_numeric ? _doe_number(Dict("value" => raw), "value") : raw
@@ -294,7 +294,7 @@ function _easy_set_design_cell(saved, data, request)
     end
     result = deepcopy(saved.result)
     result.rows[row][index] = coded
-    result.patterns[row] = JDoEStats._pattern(result.factors, result.rows[row])
+    result.patterns[row] = QFStats._pattern(result.factors, result.rows[row])
     column(result.table, name).data[row] = value
     has_column(result.table, "Pattern") && (column(result.table, "Pattern").data[row] = result.patterns[row])
     updated = merge(saved, (; result))
@@ -316,7 +316,7 @@ function _easy_simulation_terms(saved)
 end
 
 function _easy_simulation_snapshot(saved, data)
-    labels = reduce(vcat, [JDoEStats._term_names(t, saved.result.factors) for t in _easy_simulation_terms(saved)])
+    labels = reduce(vcat, [QFStats._term_names(t, saved.result.factors) for t in _easy_simulation_terms(saved)])
     previous = get(data.table.metadata, "easy_doe_simulation_settings", Dict())
     coefficients = get(previous, "coefficients", Dict())
     return Dict("terms" => labels, "coefficients" => Dict(r.name => get(coefficients, r.name, zeros(length(labels))) for r in saved.result.responses),
@@ -332,9 +332,9 @@ end
 
 function _easy_simulate(saved, data, request; random_coefficients = false)
     terms = _easy_simulation_terms(saved)
-    X, labels = JDoEStats.model_matrix(saved.result.rows, saved.result.factors, terms)
+    X, labels = QFStats.model_matrix(saved.result.rows, saved.result.factors, terms)
     seed = _desktop_integer(request, "seed"; default = saved.seed)
-    rng = JDoEStats.Random.MersenneTwister(seed)
+    rng = QFStats.Random.MersenneTwister(seed)
     if random_coefficients
         return Dict("preview_id" => saved.id, "coefficients" => Dict(r.name => randn(rng, length(labels)) for r in saved.result.responses))
     end
@@ -459,9 +459,9 @@ function _desktop_easy_doe(request, operation)
             settings[Symbol(factor.name)] = value
         end
         fit = data.fits[response]
-        predicted, se = JDoEStats.predict_at(fit, settings)
+        predicted, se = QFStats.predict_at(fit, settings)
         isfinite(predicted) && isfinite(se) || throw(ArgumentError("These settings cannot be predicted from the measured runs."))
-        q = JDoEStats.Distributions.quantile(JDoEStats.Distributions.TDist(fit.df_error), 0.975)
+        q = QFStats.Distributions.quantile(QFStats.Distributions.TDist(fit.df_error), 0.975)
         return Dict("preview_id" => saved.id, "response" => response, "prediction" => predicted, "se" => se,
             "lower" => predicted - q * se, "upper" => predicted + q * se, "settings" => raw)
     elseif operation == "easy_doe_export"

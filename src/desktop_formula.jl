@@ -83,7 +83,7 @@ function _desktop_formula_source(request)
         "data_type"=>current === nothing ? "Numeric" : string(current.data_type),
         "modeling_type"=>current === nothing ? "Continuous" : string(current.modeling_type),
         "rows"=>n_rows(table), "suppressed"=>get(table.metadata,"suppress_formulas",false) === true,
-        "columns"=>[Dict("name"=>c.name,"reference"=>JDoEData._colref(c.name),
+        "columns"=>[Dict("name"=>c.name,"reference"=>QFData._colref(c.name),
             "type"=>string(c.data_type),"formula"=>has_property(c,Formula)) for c in table.columns],
         "catalog"=>_desktop_formula_catalog())
 end
@@ -97,7 +97,7 @@ function _desktop_formula(request, apply::Bool)
     kind = Symbol(_desktop_string(request,"data_type";default="Numeric"))
     kind in (:Numeric,:Character) || throw(ArgumentError("Choose Numeric or Character results."))
     modeling = Symbol(_desktop_string(request,"modeling_type";default=kind === :Numeric ? "Continuous" : "Nominal"))
-    modeling in JDoEData.MODELING_TYPES || throw(ArgumentError("Invalid formula modeling type."))
+    modeling in QFData.MODELING_TYPES || throw(ArgumentError("Invalid formula modeling type."))
     kind === :Character && modeling === :Continuous && throw(ArgumentError("Character results cannot use continuous modeling."))
     seed = _desktop_integer(request,"seed";default=1,min=0)
     if isempty(original)
@@ -111,8 +111,8 @@ function _desktop_formula(request, apply::Bool)
     previous = isempty(original) ? nothing : column(table,original)
     data = kind === :Numeric ? Union{Missing,Float64}[missing for _ in 1:n_rows(table)] :
         Union{Missing,String}[missing for _ in 1:n_rows(table)]
-    properties = previous === nothing ? JDoEData.ColumnProperty[] :
-        JDoEData.ColumnProperty[p for p in previous.properties if !(p isa Formula)]
+    properties = previous === nothing ? QFData.ColumnProperty[] :
+        QFData.ColumnProperty[p for p in previous.properties if !(p isa Formula)]
     push!(properties, Formula(text))
     proposed = Column(name,data;data_type=kind,modeling_type=modeling,properties)
     if previous === nothing
@@ -120,14 +120,14 @@ function _desktop_formula(request, apply::Bool)
     else
         staged.columns[findfirst(c -> c.name == original,staged.columns)] = proposed
     end
-    refresh_formulas!(staged; rng=JDoEData.Random.MersenneTwister(seed))
+    refresh_formulas!(staged; rng=QFData.Random.MersenneTwister(seed))
     values = column(staged,name).data
     suppressed = get(table.metadata,"suppress_formulas",false) === true
     if apply
         if suppressed
             # An explicit preview may calculate while the table is suppressed;
             # installing the formula preserves existing cells until a rerun.
-            kept = previous === nothing ? data : JDoEData._formula_storage(previous.data,kind,name)
+            kept = previous === nothing ? data : QFData._formula_storage(previous.data,kind,name)
             staged_column = Column(name,kept;data_type=kind,modeling_type=modeling,properties)
             if previous === nothing
                 add_column!(table,staged_column)
@@ -139,7 +139,7 @@ function _desktop_formula(request, apply::Bool)
         end
         statement = previous === nothing ?
             "Data Table( " * script_string(table.name) * " ) << New Column( " * script_string(name) * ", Formula( " * text * " ) );" :
-            JDoEData._colref(name) * " << Set Formula( " * text * " );"
+            QFData._colref(name) * " << Set Formula( " * text * " );"
         record!(SESSION[], statement)
         _desktop_clear_report!()
     end

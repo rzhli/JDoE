@@ -1,10 +1,10 @@
-# Connector and integration layer (P7) — `JDoEConnectors`: text, Excel, SQLite, HDF5, Parquet, databases, automation
+# Connector and integration layer (P7) — `QFConnectors`: text, Excel, SQLite, HDF5, Parquet, databases, automation
 
 P7 adds the packages the reference ships around its data readers: Excel,
 SQLite and HDF5 import, database connectivity for the `.jmpdc` family, an
 export side for delimited text and Parquet, and the external automation API
 (build plan L1 tail + L6). Delimited-text *import* already lives in
-`JDoEData` (P1); this layer mirrors the reference's dialogs and script
+`QFData` (P1); this layer mirrors the reference's dialogs and script
 settings, and turns every operation into recorded script so a driven session
 stays replayable. Where the installed tree is silent the choice is marked
 *Inferred*; the Python / R bridges are deferred by user decision
@@ -50,8 +50,8 @@ stays replayable. Where the installed tree is silent the choice is marked
 - **Packages** (user decision 2026-11-03): XLSX.jl, SQLite.jl, HDF5.jl,
   Parquet2.jl, DBInterface with **ODBC.jl** for the ODBC family and
   **Postgres.jl** for PostgreSQL (LibPQ.jl rejected — poorly maintained).
-  `JDoEConnectors` (uuid `...1008`) depends on `JDoECore`, `JDoEData`,
-  `JDoEPlatforms` and `JDoEScript`: the automation model drives platforms
+  `QFConnectors` (uuid `...1008`) depends on `QFCore`, `QFData`,
+  `QFPlatforms` and `QFScript`: the automation model drives platforms
   and the script interpreter, so this layer sits above them.
 - **Parquet export only** (user decision 2026-11-03).
 - **Python / R deferred** (user decision 2026-11-03): the local Python is
@@ -71,14 +71,14 @@ stays replayable. Where the installed tree is silent the choice is marked
   extended protocol with `$n` placeholders, ODBC.jl expects `?`; the writer
   picks per driver. `db_tables` reads `information_schema`; identifiers are
   double-quoted. Tests: the PostgreSQL testset runs live against the locally
-  installed server (`JDOE_TEST_POSTGRES_DSN`, default
+  installed server (`QF_TEST_POSTGRES_DSN`, default
   `host=127.0.0.1;port=5432;user=postgres;password=postgres;dbname=postgres`),
   ODBC is compile-checked only (no drivers/DSNs on this machine).
 - **Automation**: the COM transport is Windows-only and is not replicated;
   the object model is the same design in Julia — an `Application` owns the
   open documents and one scripting environment. `open_document` picks a
   reader by extension (`.xlsx` / `.xlsm`, `.sqlite` / `.sqlite3` / `.db`,
-  `.h5` / `.hdf5`, else the `JDoEData` reader for `.jdoe` and delimited
+  `.h5` / `.hdf5`, else the `QFData` reader for `.qf` and delimited
   text), makes the table current and records `dt = Open( ... );`. `run_jsl`
   returns the last statement value and records every report it produced, so
   `export_script` reproduces a driven session; `launch_platform` is the
@@ -110,14 +110,14 @@ stays replayable. Where the installed tree is silent the choice is marked
 
 ## 4. Tests
 
-`packages/JDoEConnectors/test/runtests.jl` — 101 assertions. Reference
+`packages/QFConnectors/test/runtests.jl` — 101 assertions. Reference
 `.xlsx` samples read (vault-guarded) and Excel / SQLite / HDF5 / Parquet
 round-trip synthetic fixtures (values compared with `isequal`, `missing`
 included). PostgreSQL runs live when the local server is reachable and the
 testset drops its own table afterwards; the ODBC path is compile-checked.
 The automation testset drives a whole session: open → edit cells and add a
 column → `run_jsl` arithmetic and recorded-report replay → `launch_platform`
-→ `save_as` round trips (`.jdoe`, `.csv`, `.xlsx` via extension dispatch) →
+→ `save_as` round trips (`.qf`, `.csv`, `.xlsx` via extension dispatch) →
 multi-document switching → `export_script` → `quit!`.
 
 ## 5. Deferred

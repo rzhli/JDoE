@@ -1,0 +1,16 @@
+name = "QFCore"
+uuid = "3f6a5c1e-8d21-4b7a-9c44-0d5e7a9b1001"
+authors = ["QingFeng contributors"]
+version = "0.0.1"
+
+[deps]
+Printf = "de0858da-6303-5e67-8744-51eddeeeb8d7"
+
+[compat]
+julia = "1.11"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

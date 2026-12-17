@@ -1,7 +1,7 @@
 # Table Operations — specification v2 (P1, item 2)
 
 Status: **scope A chosen (2026-10-31) and implemented** — `rowstate.jl`,
-`operations.jl`, `.jdoe` row-state metadata; `Sort`/`Update` deferred (§5).
+`operations.jl`, `.qf` row-state metadata; `Sort`/`Update` deferred (§5).
 Evidence tags follow the build plan: *Observed* = read from the reference
 tree; *Inferred* = engineering judgment. v2 adds the `.jmp` embedded-script
 evidence that v1 lacked.
@@ -107,12 +107,12 @@ name format`; Sort → `By`, `Ascending/Descending`, `Replace table`; common →
 * **Provenance**: every table-producing operation attaches
   `TableScript("Source", <script>)` to the new table's `table_scripts` —
   the exact counterpart of §0.1. Mutating operations return their statement so
-  the session recorder appends it. `.jdoe` already persists `table_scripts`.
+  the session recorder appends it. `.qf` already persists `table_scripts`.
 * **Row state**: new `RowStates` on `DataTable` holding `selected`, `excluded`,
   `hidden`, `labeled` (`BitVector`) **plus** `color` and `marker`
   (`Vector{UInt8}`, stored and round-tripped now, acted on by graphics later)
   so observed `Color Of( Row State() )` usage has a home. Persisted as optional
-  `.jdoe` schema metadata `jdoe.row_states`; no `JDOE_FORMAT_VERSION` bump.
+  `.qf` schema metadata `qf.row_states`; no `QF_FORMAT_VERSION` bump.
 * **Selection semantics**: `subset_table(dt; rows = :selected)` is the default
   (the bare-`Rows` idiom); `rows = :all` or an explicit index/`BitVector`
   overrides. Selection operations never create tables.
@@ -170,7 +170,7 @@ verbs are used. Overloading the generics was rejected because `Base.stack` and
 * Shape tests for Stack/Split/Transpose/Join on `sample_table()` and the
   `Animals` samples (species × season is a natural Split/Transpose case).
 * Script-form snapshot per operation; `Source` script present on every derived
-  table; `.jdoe` round-trip of row states incl. color/marker.
+  table; `.qf` round-trip of row states incl. color/marker.
 
 
 ## 2026-11-06 desktop deletion extension

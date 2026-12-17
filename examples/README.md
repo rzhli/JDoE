@@ -1,12 +1,12 @@
-# JDoE Sample Data Library / 示例数据目录
+# QingFeng Sample Data Library / 示例数据目录
 
-This directory contains self-contained `.jdoe` (Arrow IPC) example data tables with embedded column properties (`Units`, `Coding`, `DesignRole`, `ResponseLimits`, `Notes`), table variables (`Design`, `Source`, `Notes`), and reproducible analysis scripts — modeled after classical statistical workbench sample libraries.
+This directory contains self-contained `.qf` (Arrow IPC) example data tables with embedded column properties (`Units`, `Coding`, `DesignRole`, `ResponseLimits`, `Notes`), table variables (`Design`, `Source`, `Notes`), and reproducible analysis scripts — modeled after classical statistical workbench sample libraries.
 
-本目录存放 JDoE 自包含 `.jdoe` 示例数据表，完整保留列属性（单位、编码、设计角色、响应限、列备注）、表变量（设计说明、文献来源、示例说明）以及可一键复现的内置脚本。
+本目录存放 QingFeng 自包含 `.qf` 示例数据表，完整保留列属性（单位、编码、设计角色、响应限、列备注）、表变量（设计说明、文献来源、示例说明）以及可一键复现的内置脚本。
 
 ---
 
-## 1. `depth-filtration.jdoe` — Dual-Stage Depth Filtration Characterization (QbD DoE)
+## 1. `depth-filtration.qf` — Dual-Stage Depth Filtration Characterization (QbD DoE)
 
 - **Source / 文献来源**: Y. Pan et al., *"Application of the design of experiment to characterize depth filtration for clarification of bispecific antibody"*, *Chemical Engineering Research and Design* **218** (2025) 281–288, Table 10.
 - **Design / 实验设计**: 2 × 2 × 3 Full Factorial Design + 6 Center Points = **18 runs** (`Feed Flux` × `Primary Depth Filter` × `Secondary Depth Filter`).
@@ -47,7 +47,7 @@ This directory contains self-contained `.jdoe` (Arrow IPC) example data tables w
 
 ### Guided Walkthrough / 推荐操作步骤
 
-1. **Open Sample / 打开示例**: Open `examples/depth-filtration.jdoe` from **Home → Sample Data** or **File → Open**. Check the top-left table panel for `Design`, `Source`, and collapsible `Notes`.
+1. **Open Sample / 打开示例**: Open `examples/depth-filtration.qf` from **Home → Sample Data** or **File → Open**. Check the top-left table panel for `Design`, `Source`, and collapsible `Notes`.
 2. **Interactive Header Graphs & `Σ` Brushing / 列分布与 `Σ` 联动统计**: Click the **Header Graphs** and **`Σ`** corner icons on the data grid; click any histogram bar (e.g., `Primary filter pore size = 40` or `1`) to highlight those runs across all columns and automatically recompute `N / Mean / Std / Med` for the selected subset.
 3. **Fit Group Report / 多响应拟合报告**: Under **Scripts → Models**, click **`Model (Design Space - 5 Type-I Responses)`** to reproduce the paper's 5-response Standard Least Squares Fit Group (or **`Model (All 8 Responses)`** / **`Model (Discrete Filter Types)`**).
 4. **Effect Summary & Inline Model Editing / 效应汇总与内联编辑**: Inspect `LogWorth` / `FDR LogWorth`, click **`Add`** to append columns or **`Edit`** to adjust interaction/polynomial/transform terms inline.
@@ -57,7 +57,7 @@ This directory contains self-contained `.jdoe` (Arrow IPC) example data tables w
 
 ---
 
-## 2. `bioprocess-timing.jdoe` — Multivariate Phase-Dependent Optimization of Bioprocesses (DoDE)
+## 2. `bioprocess-timing.qf` — Multivariate Phase-Dependent Optimization of Bioprocesses (DoDE)
 
 - **Source / 文献来源**: S. Kienzle, L. Junghans, A. Wittmann, S. Wieschalka, R. Takors, N. E. Radde, B. Presser, V. Nold (2026), *"Multivariate phase-dependent optimization of bioprocesses boosts performance and quality — Why timing (of exposure) matters"*, *Biotechnology Progress* (`DOI: 10.1002/btpr.88508`).
 - **Design / 实验设计**: 3-phase Design of Dynamic Experiments (DoDE / iDOE) across 78 CHO-K1 fed-batch bioreactors (**74 modeling runs** across Blocks 0, 1, 2 + **4 experimental validation runs**; Bioreactors `1`, `17`, `30` are lactate-accumulating outliers excluded by default to match Table S4's `n = 71 / 68` scope).
@@ -65,7 +65,7 @@ This directory contains self-contained `.jdoe` (Arrow IPC) example data tables w
 
 ### Embedded Benchmarks & Reproduced Paper Tables / 复现论文核心表格与指标
 
-| Paper Reference / 论文表格 | JDoE Script / 内置脚本 | Verified Parity / 复现核对结果 |
+| Paper Reference / 论文表格 | QingFeng Script / 内置脚本 | Verified Parity / 复现核对结果 |
 |---|---|---|
 | **Table S3** (`WITH outliers`, `n = 74 / 71`) | `Data Filter: -Validation (n=74, Table S3)` → `Model: WITH Outliers + Log[Lactate] (Table S3, 8Y)` | `Log[Lactate]` `R² = 0.910`, `RMSE = 0.515`, `PRESS RMSE = 0.556`; all 8 models match Table S3 to 2–4 decimal places |
 | **Table S4** (`WITHOUT outliers`, `n = 71 / 68`) | `Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)` *(default active scope)* | `Titer` `R² = 0.984`, `RMSE = 187.73`, `PRESS = 243.33`; `APG` `R² = 0.969`, `RMSE = 0.762`; `Viability` `R² = 0.948`, `RMSE = 2.337`; all 7 responses match Table S4 identically |
@@ -75,7 +75,7 @@ This directory contains self-contained `.jdoe` (Arrow IPC) example data tables w
 
 ### Guided Walkthrough / 推荐操作步骤
 
-1. **Open Example / 打开示例**: Open `examples/bioprocess-timing.jdoe` (default active scope has the 4 Validation runs and 3 lactate-accumulating outliers `#1, #17, #30` excluded, `n = 71`). Expand `▸ Notes` in the left panel for full context.
+1. **Open Example / 打开示例**: Open `examples/bioprocess-timing.qf` (default active scope has the 4 Validation runs and 3 lactate-accumulating outliers `#1, #17, #30` excluded, `n = 71`). Expand `▸ Notes` in the left panel for full context.
 2. **Reproduce Table S4 / 复现 Table S4**: Under **Scripts → Models**, click **`Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)`** to inspect all 7 response models, `Summary of Fit`, `Press RMSE`, `Parameter Estimates`, and `Effect Tests`.
 3. **Assess Variable Importance (Table S8) / 变量重要性评估**: In the Fit Group report, click **`Prediction Profiler`** and check **`Variable Importance`（评估变量重要性）** to display the Independent Uniform Inputs Main & Total Effect sensitivity table (`T1` drives `Titer`, `T3` drives `APG`/`BPG`, `Feed` drives `HMW`).
 4. **Multivariate Desirability Optimization (Table S7 & Fig. 4) / 多响应意愿优化**: Click **`Optimization`（优化）** → inspect the embedded non-symmetric `d(L/M/H)` and `Importance` weights in the **Responses** tab → click **`Maximize Desirability`** to discover the optimal phase-dependent temperature shift (`T1` high → `T2/T3` low).

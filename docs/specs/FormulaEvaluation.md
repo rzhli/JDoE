@@ -12,7 +12,7 @@ the native homoiconic head+args tree, so the AST is built from Julia `Expr`
 nodes (`Expr(:call, :add, a, b)`, `Expr(:col, "name")`, `Expr(:list, …)`),
 heads normalized like reference names (case- and space-insensitive), and
 evaluated by a tree-walking interpreter — never by `Base.eval`. Code:
-`packages/JDoEData/src/formula/{lexer,parser,evaluator,functions,api}.jl`.
+`packages/QFData/src/formula/{lexer,parser,evaluator,functions,api}.jl`.
 Evidence tags as in the build plan: *Observed* = read from the reference
 tree; *Inferred* = engineering judgment.
 
@@ -131,8 +131,8 @@ select_where!(dt, text::AbstractString) -> String  # text is the script
 list_formula_functions() -> Vector{String}
 ```
 
-Package placement: `JDoEData/src/formula/` (lexer, parser, evaluator,
-functions). P5's `JDoEScript` will import the parser from here rather than
+Package placement: `QFData/src/formula/` (lexer, parser, evaluator,
+functions). P5's `QFScript` will import the parser from here rather than
 the reverse, preserving the dependency direction.
 
 ## 6. Tests
@@ -146,8 +146,8 @@ the reverse, preserving the dependency direction.
 * Missing propagation: `:x + 1` with missing → missing; `Is Missing`.
 * Reproducibility: same seed ⇒ identical `Random Uniform()` column.
 * Error paths: unknown function, unknown column, unbalanced parens, wrong arity.
-* Round-trip: a formula column survives `.jdoe` save/load and `refresh_formulas!`.
+* Round-trip: a formula column survives `.qf` save/load and `refresh_formulas!`.
 * Bigclass: `If(:age > 14, 1, 0)` sums to 13.
 
 Verified 2026-10-31: 131 formula assertions in
-`packages/JDoEData/test/runtests.jl` (JDoEData suite 484/484 green).
+`packages/QFData/test/runtests.jl` (QFData suite 484/484 green).

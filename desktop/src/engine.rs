@@ -37,7 +37,7 @@ fn gc_safe_recv<T>(rx: &mpsc::Receiver<T>) -> Result<T, mpsc::RecvError> {
 /// falling back to the dependency image) when the launcher names one.
 /// Anything else starts from Julia's own default image.
 fn with_system_image(builder: Builder) -> Builder {
-    let image = std::env::var_os("JDOE_SYSIMAGE").filter(|path| !path.is_empty());
+    let image = std::env::var_os("QF_SYSIMAGE").filter(|path| !path.is_empty());
     let julia = std::env::var_os("JLRS_JULIA_DIR").filter(|path| !path.is_empty());
     let (Some(image), Some(julia)) = (image, julia) else {
         return builder;
@@ -47,7 +47,7 @@ fn with_system_image(builder: Builder) -> Builder {
     // a missing file leaves the builder unchanged.
     match unsafe { builder.image(binaries, std::path::PathBuf::from(&image)) } {
         Ok(builder) => {
-            if std::env::var_os("JDOE_STARTUP_TIMING").is_some() {
+            if std::env::var_os("QF_STARTUP_TIMING").is_some() {
                 eprintln!("[startup] system image: {}", image.to_string_lossy());
             }
             builder
@@ -60,7 +60,7 @@ fn dispatch_request(stack: &mut StackHandle<'_>, payload: &Payload) -> Result<Re
     stack.scope(|mut frame| {
         let started = std::time::Instant::now();
         let module = Module::main(&frame)
-            .submodule(&mut frame, "JDoE")
+            .submodule(&mut frame, "QingFeng")
             .map_err(|e| e.to_string())?;
         let object_type = module
             .global(&mut frame, "DesktopObject")
@@ -81,7 +81,7 @@ fn dispatch_request(stack: &mut StackHandle<'_>, payload: &Payload) -> Result<Re
             value,
             0,
         )?);
-        if std::env::var_os("JDOE_REQUEST_TIMING").is_some() {
+        if std::env::var_os("QF_REQUEST_TIMING").is_some() {
             eprintln!(
                 "[request] {} prepare={:.3}s julia={:.3}s response={:.3}s total={:.3}s",
                 payload["op"].as_str().unwrap_or(""),
@@ -99,9 +99,9 @@ fn trigger_preload(stack: &mut StackHandle<'_>, all: bool, timing: bool) -> Resu
     stack.scope(|mut frame| {
         let started = std::time::Instant::now();
         let expr = if all {
-            "string(JDoE.desktop_preload!(all = true))"
+            "string(QingFeng.desktop_preload!(all = true))"
         } else {
-            "string(JDoE.desktop_preload!())"
+            "string(QingFeng.desktop_preload!())"
         };
         let result = unsafe { Value::eval_string(&mut frame, expr) };
         if all && result.is_err() {
@@ -123,7 +123,7 @@ fn trigger_preload(stack: &mut StackHandle<'_>, all: bool, timing: bool) -> Resu
     })
 }
 
-fn load_jdoe(
+fn load_qf(
     stack: &mut StackHandle<'_>,
     started: std::time::Instant,
     timing: bool,
@@ -137,13 +137,13 @@ fn load_jdoe(
     let loaded = std::time::Instant::now();
     // The launcher sets JULIA_PROJECT before any threads or Julia are started.
     stack.scope(|mut frame| {
-        unsafe { Value::eval_string(&mut frame, "using JDoE") }
-            .map_err(|e| format!("Failed to load JDoE: {e:?}"))?;
+        unsafe { Value::eval_string(&mut frame, "using QingFeng") }
+            .map_err(|e| format!("Failed to load QingFeng: {e:?}"))?;
         Ok::<(), String>(())
     })?;
     if timing {
         eprintln!(
-            "[startup] using JDoE: {:.3}s",
+            "[startup] using QingFeng: {:.3}s",
             loaded.elapsed().as_secs_f64()
         );
     }
@@ -193,8 +193,8 @@ impl Engine {
             };
             let run = || -> Result<(), String> {
                 let started = std::time::Instant::now();
-                let timing = std::env::var_os("JDOE_STARTUP_TIMING").is_some();
-                let prepare_optional = std::env::var_os("JDOE_PREPARE_OPTIONAL").is_some();
+                let timing = std::env::var_os("QF_STARTUP_TIMING").is_some();
+                let prepare_optional = std::env::var_os("QF_PREPARE_OPTIONAL").is_some();
                 let mut julia = with_system_image(
                     Builder::new()
                         .install_jlrs(jlrs::InstallJlrsCore::No)
@@ -204,7 +204,7 @@ impl Engine {
                 .map_err(|e| e.to_string())?;
 
                 julia.with_stack(|mut stack| -> Result<(), String> {
-                    load_jdoe(&mut stack, started, timing)?;
+                    load_qf(&mut stack, started, timing)?;
                     if prepare_optional {
                         // Cache preparation loads every optional back end before answering
                         // so their caches exist and any load failure aborts preparation.
@@ -262,7 +262,7 @@ impl Engine {
 
     pub fn submit(&self, request: Payload) -> Result<(), String> {
         self.requests.send(request).map_err(|_| {
-            "Julia engine is unavailable. Restart JDoE after checking the startup log.".into()
+            "Julia engine is unavailable. Restart QingFeng after checking the startup log.".into()
         })
     }
 }
@@ -275,7 +275,7 @@ mod native_tests {
     fn round_trip(stack: &mut StackHandle<'_>, payload: &Payload) -> Result<Payload, String> {
         stack.scope(|mut frame| {
             let module = Module::main(&frame)
-                .submodule(&mut frame, "JDoE")
+                .submodule(&mut frame, "QingFeng")
                 .map_err(|e| e.to_string())?;
             let object_type = module
                 .global(&mut frame, "DesktopObject")
@@ -304,7 +304,7 @@ mod native_tests {
             .start_local()
             .unwrap();
         julia.with_stack(|mut stack| {
-            load_jdoe(&mut stack, std::time::Instant::now(), false).unwrap();
+            load_qf(&mut stack, std::time::Instant::now(), false).unwrap();
             let rows: Vec<_> = (0..1000)
                 .map(|i| native!({"id":i,"text":format!("行 {i} \"\\\n\t\0\u{1} 🧪")}))
                 .collect();

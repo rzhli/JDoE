@@ -40,11 +40,11 @@ function _bo_run_sequence(base_dt::DataTable, ys::Vector{Symbol}, preds::Vector{
     dt = deepcopy(base_dt)
     n_orig = n_rows(dt)
     n_orig >= 3 || throw(ArgumentError("Bayes Opt Simulator needs at least 3 historical rows."))
-    rng = JDoEStats.Random.MersenneTwister(seed)
+    rng = QFStats.Random.MersenneTwister(seed)
     # Optional random starting subset
     if random_start && init_n < n_orig
         k_init = max(3, min(init_n, n_orig))
-        keep_idx = sort!(JDoEStats.Random.randperm(rng, n_orig)[1:k_init])
+        keep_idx = sort!(QFStats.Random.randperm(rng, n_orig)[1:k_init])
         dt = subset_table(dt; rows = keep_idx)
     end
     # Bounds from full base_dt factor ranges
@@ -100,14 +100,14 @@ function _bo_run_sequence(base_dt::DataTable, ys::Vector{Symbol}, preds::Vector{
                 refresh_formulas!(dt)
                 for (yi, y) in enumerate(ys)
                     pv = column(dt, preds[yi]).data[r]
-                    val = (pv isa Real && isfinite(pv)) ? Float64(pv) : JDoEStats.mean(Float64[Float64(v) for v in column(dt, y).data[1:(r - 1)] if v isa Real && isfinite(v)])
+                    val = (pv isa Real && isfinite(pv)) ? Float64(pv) : QFStats.mean(Float64[Float64(v) for v in column(dt, y).data[1:(r - 1)] if v isa Real && isfinite(v)])
                     noise_sd > 0 && (val += noise_sd * randn(rng))
                     column(dt, y).data[r] = val
                 end
             else
                 for y in ys
                     o = oracles[y]
-                    mu_o, _ = JDoEStats._gp_predict_point(o.Xsc, o.y, o.gp, prop.x,
+                    mu_o, _ = QFStats._gp_predict_point(o.Xsc, o.y, o.gp, prop.x,
                                                           [b[1] for b in bounds], [b[2] for b in bounds])
                     noise_sd > 0 && (mu_o += noise_sd * randn(rng))
                     column(dt, y).data[r] = mu_o
@@ -146,7 +146,7 @@ function _bo_run_sequence(base_dt::DataTable, ys::Vector{Symbol}, preds::Vector{
     set_or_add!("Iteration", iters; dtype = :Numeric, mtype = :Nominal)
     set_or_add!("Reason Added", reasons; dtype = :Character, mtype = :Nominal)
     if add_purpose
-        purposes = String[JDoEStats._bo_purpose(r) for r in reasons]
+        purposes = String[QFStats._bo_purpose(r) for r in reasons]
         set_or_add!("Purpose", purposes; dtype = :Character, mtype = :Nominal)
     end
     set_or_add!("Observed Joint Desirability", des_hist; dtype = :Numeric, mtype = :Continuous)
@@ -197,7 +197,7 @@ function _bayesopt_report(res, ys::Vector{Symbol}, xs::Vector{Symbol}, batch_siz
     diag_plot = PlotNode(PlotSpec(:time_series_plot;
         data = Dict("t" => diag_t, "y" => diag_r2, "ft" => Float64[], "fy" => Float64[]),
         options = Dict("ylabel" => "LOO RSquare", "title" => "Model Diagnostics vs Experiment: LOO RSq - $(y1)")))
-    purposes = [JDoEStats._bo_purpose(r) for r in res.reasons]
+    purposes = [QFStats._bo_purpose(r) for r in res.reasons]
     p_lvls = ["Historical", "Exploration", "Exploitation", "Repeat Best"]
     p_cnts = Float64[count(==(l), purposes) for l in p_lvls]
     p_plot = PlotNode(PlotSpec(:bar_chart;
@@ -294,7 +294,7 @@ function _desktop_bayesopt(request::AbstractDict, operation::String)
         end
         m_len = minimum(length, trajectories)
         gx = collect(1.0:m_len)
-        mean_curve = Float64[JDoEStats.mean(tr[i] for tr in trajectories) for i in 1:m_len]
+        mean_curve = Float64[QFStats.mean(tr[i] for tr in trajectories) for i in 1:m_len]
         min_curve = Float64[minimum(tr[i] for tr in trajectories) for i in 1:m_len]
         max_curve = Float64[maximum(tr[i] for tr in trajectories) for i in 1:m_len]
         plot = PlotNode(PlotSpec(:fit_curve_plot;
@@ -305,7 +305,7 @@ function _desktop_bayesopt(request::AbstractDict, operation::String)
                            "title" => "Multi-Run Bayes Opt Convergence ($n_runs runs, Batch Size = $bs)")))
         sum_tab = TableNode(["Metric", "Value"], Any[
             Any["Monte Carlo Runs", n_runs], Any["Iterations × Batch Size", "$iters × $bs"],
-            Any["Mean Final Desirability", JDoEStats.mean(finals)], Any["Median Final Desirability", JDoEStats.median(finals)],
+            Any["Mean Final Desirability", QFStats.mean(finals)], Any["Median Final Desirability", QFStats.median(finals)],
             Any["Min / Max Final Desirability", "$(round(minimum(finals); digits=4)) / $(round(maximum(finals); digits=4))"],
         ])
         rep = AnalysisReport(:BayesOptMultiRun, Dict(:Y => ys, :X => xs, :Runs => n_runs),
@@ -316,7 +316,7 @@ function _desktop_bayesopt(request::AbstractDict, operation::String)
             script = ["Multi-Run Bayes Opt( Runs( $n_runs ), Iterations( $iters ), Batch Size( $bs ) );"])
         _record_report!(SESSION[], rep)
         return Dict{String,Any}("report_opened" => true, "runs" => n_runs,
-                                "mean_final_desirability" => JDoEStats.mean(finals))
+                                "mean_final_desirability" => QFStats.mean(finals))
     elseif operation == "bayesopt_sim_compare"
         table = require_table(SESSION[])
         ys = Symbol.(_desktop_names(request, "responses"))

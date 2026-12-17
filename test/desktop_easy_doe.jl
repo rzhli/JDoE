@@ -1,13 +1,13 @@
-using Test, JDoE, JDoEData, JDoECore
-using JDoEScript, JDoEPlatforms
+using Test, QingFeng, QFData, QFCore
+using QFScript, QFPlatforms
 
-easy_call(op; kwargs...) = JDoE.desktop_dispatch(
-    JDoE._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kwargs)...)))
+easy_call(op; kwargs...) = QingFeng.desktop_dispatch(
+    QingFeng._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k,v) in kwargs)...)))
 
 withenv("XDG_CONFIG_HOME" => mktempdir()) do
     @testset "Easy DOE isolated design, measured data, analysis and prediction" begin
         easy_call("new")
-        original = JDoE.SESSION[].table
+        original = QingFeng.SESSION[].table
         factors = [Dict("name" => "温度", "kind" => "continuous", "low" => -1, "high" => 1)]
         responses = [Dict("name" => "产量", "goal" => "maximize"), Dict("name" => "杂质", "goal" => "minimize")]
         spec = easy_call("easy_doe_spec"; factors, responses)
@@ -20,7 +20,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         preview = easy_call("easy_doe_preview"; factors, responses, model = "main", runs = 6, starts = 2, seed = 31)
         @test preview["ok"]
         id = preview["data"]["preview_id"]
-        @test original === JDoE.SESSION[].table
+        @test original === QingFeng.SESSION[].table
         # A separate Custom Design must not invalidate the Easy DOE preview.
         @test easy_call("custom_design_preview"; factors, responses, runs = 4, starts = 2)["ok"]
         data = easy_call("easy_doe_data"; preview_id = id)
@@ -51,29 +51,29 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test prediction["data"]["prediction"] ≈ 11
         @test prediction["data"]["lower"] < 11 < prediction["data"]["upper"]
         @test !easy_call("easy_doe_predict"; preview_id = id, response = "产量", settings = Dict("温度" => 2))["ok"]
-        @test original === JDoE.SESSION[].table
+        @test original === QingFeng.SESSION[].table
         @test easy_call("easy_doe_export"; preview_id = id)["ok"]
-        @test JDoE.SESSION[].table !== original
-        @test JDoE.SESSION[].table !== JDoE._EASY_DATA[].table
-        @test column(JDoE.SESSION[].table, "产量").data == ys
-        path = joinpath(mktempdir(), "easy.jdoe")
+        @test QingFeng.SESSION[].table !== original
+        @test QingFeng.SESSION[].table !== QingFeng._EASY_DATA[].table
+        @test column(QingFeng.SESSION[].table, "产量").data == ys
+        path = joinpath(mktempdir(), "easy.qf")
         @test easy_call("save"; path)["ok"]
         @test easy_call("open"; path)["ok"]
-        @test column(JDoE.SESSION[].table, "产量").data == ys
-        @test JDoE.SESSION[].table.metadata["easy_doe_spec"]["model"] == "main"
-        @test haskey(JDoE.SESSION[].table.metadata["easy_doe_reports"], "产量")
-        @test any(s -> s.name == "Fit 产量", JDoE.SESSION[].table.table_scripts)
+        @test column(QingFeng.SESSION[].table, "产量").data == ys
+        @test QingFeng.SESSION[].table.metadata["easy_doe_spec"]["model"] == "main"
+        @test haskey(QingFeng.SESSION[].table.metadata["easy_doe_reports"], "产量")
+        @test any(s -> s.name == "Fit 产量", QingFeng.SESSION[].table.table_scripts)
         @test easy_call("easy_doe_load_responses"; preview_id = id)["ok"]
-        active_x = column(JDoE.SESSION[].table, "温度").data
+        active_x = column(QingFeng.SESSION[].table, "温度").data
         previous_x = active_x[1]
         active_x[1] = 0
         @test !easy_call("easy_doe_load_responses"; preview_id = id)["ok"]
-        @test column(JDoE._EASY_DATA[].table, "产量").data == ys
+        @test column(QingFeng._EASY_DATA[].table, "产量").data == ys
         active_x[1] = previous_x
         # Editing responses invalidates analysis and cannot mutate an exported table.
         @test easy_call("easy_doe_set_cell"; preview_id = id, row = 1, column = "产量", value = "")["ok"]
         @test !easy_call("easy_doe_predict"; preview_id = id, response = "产量", settings = Dict("温度" => 0))["ok"]
-        @test column(JDoE.SESSION[].table, "产量").data == ys
+        @test column(QingFeng.SESSION[].table, "产量").data == ys
     end
     @testset "Easy DOE mixed factors and response surface" begin
         factors = [Dict("name" => "X1", "kind" => "continuous", "low" => -1, "high" => 1),
@@ -94,7 +94,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test p["ok"]
         id = p["data"]["preview_id"]
         d = easy_call("easy_doe_data"; preview_id = id)
-        @test modeling_type(column(JDoE._EASY_DATA[].table, "Dose")) == :Nominal
+        @test modeling_type(column(QingFeng._EASY_DATA[].table, "Dose")) == :Nominal
         for (i, row) in enumerate(d["data"]["rows"])
             y = 2parse(Float64, row[2]) + 0.1i
             @test easy_call("easy_doe_set_cell"; preview_id = id, row = i, column = "Y", value = string(y))["ok"]

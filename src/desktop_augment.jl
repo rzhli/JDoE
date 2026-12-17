@@ -39,12 +39,12 @@ function _augment_columns(table)
 end
 
 function _augment_metrics(rows, factors, terms)
-    X, _ = JDoEStats.model_matrix(rows, factors, terms)
-    rank = JDoEStats.LinearAlgebra.rank(X)
+    X, _ = QFStats.model_matrix(rows, factors, terms)
+    rank = QFStats.LinearAlgebra.rank(X)
     data = Dict{String,Any}("runs" => length(rows), "parameters" => size(X, 2), "rank" => rank,
         "d_efficiency" => nothing, "average_variance" => nothing)
     if rank == size(X, 2)
-        ev = JDoEStats.evaluate_design(rows, factors, terms)
+        ev = QFStats.evaluate_design(rows, factors, terms)
         data["d_efficiency"] = ev.d_efficiency
         data["average_variance"] = ev.average_variance / length(rows)
     end
@@ -58,7 +58,7 @@ function _desktop_augment(request, operation)
         n_rows(table) > 0 || throw(ArgumentError("Choose a table with existing experimental runs."))
         columns, terms = _augment_columns(table)
         source = deepcopy(table)
-        jdoe_add_recent(path)
+        qf_add_recent(path)
         _AUGMENT_SOURCE_ID[] += 1
         _AUGMENT_SOURCE[] = (id = _AUGMENT_SOURCE_ID[], table = source, path)
         _AUGMENT_PREVIEW[] = nothing
@@ -96,9 +96,9 @@ function _desktop_augment(request, operation)
     seed = _desktop_integer(request, "seed"; default = 12345)
     criterion = Symbol(_desktop_string(request, "criterion"; default = "d"))
     order = Symbol(_desktop_string(request, "run_order"; default = "randomize"))
-    result = JDoEStats.augment_design(source.table, spec.factors, spec.terms; runs, responses = spec.responses,
+    result = QFStats.augment_design(source.table, spec.factors, spec.terms; runs, responses = spec.responses,
         criterion, starts, seed, run_order = order)
-    before = _augment_metrics(JDoEStats._augmentation_rows(source.table, spec.factors), spec.factors, spec.terms)
+    before = _augment_metrics(QFStats._augmentation_rows(source.table, spec.factors), spec.factors, spec.terms)
     after = _augment_metrics(result.rows, spec.factors, spec.terms)
     result.table.metadata["augment_design_spec"] = deepcopy(normalized)
     result.table.metadata["augmentation"]["source_path"] = source.path

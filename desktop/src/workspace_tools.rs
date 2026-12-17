@@ -1,7 +1,7 @@
 //! Interactive desktop workspace tools & dialogs:
 //!   - 13-mode `ToolMode` + interactive Report plot overlay (`PlotToolState`)
 //!   - `FindReplaceDialog` (Edit > Search + Go to Line)
-//!   - `StarterDialog` (View > JDoE Starter)
+//!   - `StarterDialog` (View > QingFeng Starter)
 //!   - `SetTitleDialog` (Window > Set Title...)
 //!   - `ReportPropertiesDialog` (Report > Edit > Properties)
 //!   - `PlatformAction` (Report Red-Triangle Platform menu)
@@ -511,8 +511,8 @@ impl StarterDialog {
             t("Quality", "质量"),
             t("Reliability", "可靠性"),
         ];
-        egui::Window::new(t("JDoE Starter", "JDoE 起始页"))
-            .id(egui::Id::new("jdoe_starter_window"))
+        egui::Window::new(t("QingFeng Starter", "QingFeng 起始页"))
+            .id(egui::Id::new("qf_starter_window"))
             .open(&mut open)
             .default_size([560.0, 380.0])
             .resizable(true)

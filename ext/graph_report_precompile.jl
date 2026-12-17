@@ -34,10 +34,10 @@ const _REPORT_CACHE_LAUNCHES = (
 # A platform that fails here only loses its cached code; it must not stop the
 # graphics extension from loading.
 function _report_cache_launches()
-    JDoE.SESSION[] = Session(_report_cache_table(), "", String[])
+    QingFeng.SESSION[] = Session(_report_cache_table(), "", String[])
     for (platform, roles) in _REPORT_CACHE_LAUNCHES
         try
-            JDoE.desktop_dispatch(JDoE._desktop_native(Dict{String,Any}(
+            QingFeng.desktop_dispatch(QingFeng._desktop_native(Dict{String,Any}(
                 "op" => "launch", "platform" => platform, "roles" => Dict{String,Any}(roles))))
         catch
         end

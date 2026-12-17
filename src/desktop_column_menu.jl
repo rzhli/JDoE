@@ -116,7 +116,7 @@ function _desktop_column_formula_text(node, renames)
     node isa Real && return string(node)
     node isa Expr || throw(ArgumentError("Unsupported formula expression."))
     emit(x) = _desktop_column_formula_text(x, renames)
-    node.head === :col && return JDoEData._colref(get(renames, String(node.args[1]), String(node.args[1])))
+    node.head === :col && return QFData._colref(get(renames, String(node.args[1]), String(node.args[1])))
     node.head === :list && return "{" * join(emit.(node.args), ", ") * "}"
     node.head === :block && return "(" * join(emit.(node.args), "; ") * ")"
     node.head === :index && return emit(node.args[1]) * "[" * join(emit.(node.args[2:end]), ", ") * "]"
@@ -130,7 +130,7 @@ function _desktop_column_formula_text(node, renames)
         elseif head in (:minus, :not) && length(args) == 1
             return (head === :minus ? "-" : "!") * "(" * emit(args[1]) * ")"
         end
-        return JDoEData._display_name(head) * "(" * join(emit.(args), ", ") * ")"
+        return QFData._display_name(head) * "(" * join(emit.(args), ", ") * ")"
     end
     throw(ArgumentError("Unsupported formula expression."))
 end
@@ -233,7 +233,7 @@ function _desktop_column_menu(request)
             dtype = Symbol(_desktop_string(changes,"data_type";default=string(c.data_type)))
             dtype in (:Numeric,:Character) || throw(ArgumentError("Choose Numeric or Character storage."))
             mt = Symbol(_desktop_string(changes,"modeling";default=string(c.modeling_type)))
-            mt in JDoEData.MODELING_TYPES || throw(ArgumentError("Unknown modeling type."))
+            mt in QFData.MODELING_TYPES || throw(ArgumentError("Unknown modeling type."))
             dtype === :Character && mt === :Continuous && throw(ArgumentError("Character columns cannot use continuous modeling."))
             changed |= dtype != c.data_type || mt != c.modeling_type
             data = dtype == c.data_type ? c.data : _desktop_column_storage(c.data,dtype,name)
@@ -443,8 +443,8 @@ function _desktop_column_menu(request)
             Column(c.name,data,selected ? :Nominal : c.modeling_type,selected ? :Character : c.data_type,
                 selected ? _desktop_column_without_formula(c) : c.properties)
         end for c in staged.columns]
-        JDoEData._resize!(staged.row_states,oldrows+1)
-        JDoEData._permute!(staged.row_states,vcat(oldrows+1,collect(1:oldrows)))
+        QFData._resize!(staged.row_states,oldrows+1)
+        QFData._permute!(staged.row_states,vcat(oldrows+1,collect(1:oldrows)))
         _desktop_column_rename!(staged,renames); recalculate=true
     elseif action == "compress"
         for name in names
@@ -478,7 +478,7 @@ function _desktop_column_menu(request)
             values=Float64[v for v in skipmissing(source.data) if isfinite(v)]
             isempty(values) && throw(ArgumentError("The column has no finite values."))
             lo,hi=extrema(values); lo<hi || throw(ArgumentError("Binning requires at least two distinct values."))
-            ref=JDoEData._colref(source.name); width=(hi-lo)/bins
+            ref=QFData._colref(source.name); width=(hi-lo)/bins
             formula="If( Is Missing($ref), ., Minimum($bins, Maximum(1, Floor(($ref - ($lo)) / ($width)) + 1)) )"
             data=evaluate_formula(staged,formula)
             add(isempty(base) ? source.name * " Binned" : base,data;properties=[Formula(formula)],modeling=:Ordinal)
@@ -489,7 +489,7 @@ function _desktop_column_menu(request)
                 for level in levels
                     prefix=isempty(base) ? name : base
                     literal=level isa Real ? string(level) : script_string(string(level))
-                    formula="If( Is Missing(" * JDoEData._colref(name) * "), ., " * JDoEData._colref(name) * " == $literal )"
+                    formula="If( Is Missing(" * QFData._colref(name) * "), ., " * QFData._colref(name) * " == $literal )"
                     add(prefix * " " * string(level),evaluate_formula(staged,formula);properties=[Formula(formula)],modeling=:Nominal)
                 end
             end
@@ -526,7 +526,7 @@ function _desktop_column_menu(request)
     end
     if changed
         recalculate && refresh_formulas!(staged)
-        JDoEData._validate!(staged)
+        QFData._validate!(staged)
         table.columns=staged.columns; table.row_states=staged.row_states; table.metadata=staged.metadata
         # Data and structural edits invalidate statistics; appearance and role
         # defaults preserve existing reports.

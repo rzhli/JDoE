@@ -21,7 +21,7 @@ function _desktop_evaluate(request, operation)
     end
     raw = get(request, "factors", nothing)
     raw isa AbstractVector && 1 <= length(raw) <= 30 || throw(ArgumentError("Select 1–30 continuous factors."))
-    factors = JDoEStats.DOEFactor[]
+    factors = QFStats.DOEFactor[]
     for f in raw
         f isa AbstractDict || throw(ArgumentError("Each factor must be an object."))
         push!(factors, continuous_factor(_desktop_string(f, "name"), _doe_number(f, "low"), _doe_number(f, "high")))
@@ -37,8 +37,8 @@ function _desktop_evaluate(request, operation)
     save_setup = _desktop_boolean(request, "save_setup"; default=false)
     language = Symbol(_desktop_string(request, "language"; default="en"))
     language in (:en, :zh) || throw(ArgumentError("language must be en or zh."))
-    result = JDoEStats.evaluate_existing_design(table, factors; block, model, power_mode, magnitude, rmse, alpha, samples, seed)
-    report = JDoEPlatforms.existing_design_report(result; language)
+    result = QFStats.evaluate_existing_design(table, factors; block, model, power_mode, magnitude, rmse, alpha, samples, seed)
+    report = QFPlatforms.existing_design_report(result; language)
     setup = Dict{String,Any}(key=>deepcopy(request[key]) for key in
         ("factors", "block", "model", "power_mode", "magnitude", "rmse", "alpha", "samples", "seed") if haskey(request,key))
     changed = save_setup && get(table.metadata, "existing_design_evaluation", nothing) != setup

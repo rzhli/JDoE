@@ -237,7 +237,7 @@ function _imf_matching_files(dir::String, pattern::String, include_sub::Bool)
     isdir(dir) || throw(ArgumentError("Directory does not exist: $dir"))
     pat = strip(pattern)
     exts = if isempty(pat) || pat == "*" || pat == "*.*"
-        Set([".csv", ".txt", ".tsv", ".xlsx", ".xlsm", ".jdoe"])
+        Set([".csv", ".txt", ".tsv", ".xlsx", ".xlsm", ".qf"])
     else
         Set([lowercase(startswith(s, "*.") ? s[2:end] : (startswith(s, ".") ? s : "." * s))
              for s in split(pat, [',', ';', ' ']) if !isempty(strip(s))])
@@ -265,7 +265,7 @@ end
 
 function _op_import_multiple_scan(request::DesktopObject, ::String)
     dir = url_to_path(_desktop_string(request, "directory"))
-    pattern = _desktop_string(request, "pattern"; default = "*.csv,*.txt,*.xlsx,*.jdoe", empty = true)
+    pattern = _desktop_string(request, "pattern"; default = "*.csv,*.txt,*.xlsx,*.qf", empty = true)
     include_sub = _desktop_boolean(request, "include_subfolders"; default = false)
     files = _imf_matching_files(dir, pattern, include_sub)
     items = [Dict{String,Any}("path" => p, "name" => basename(p),
@@ -279,7 +279,7 @@ function _op_import_multiple_run(request::DesktopObject, ::String)
         String[url_to_path(String(p)) for p in raw_files]
     else
         dir = url_to_path(_desktop_string(request, "directory"))
-        pattern = _desktop_string(request, "pattern"; default = "*.csv,*.txt,*.xlsx,*.jdoe", empty = true)
+        pattern = _desktop_string(request, "pattern"; default = "*.csv,*.txt,*.xlsx,*.qf", empty = true)
         include_sub = _desktop_boolean(request, "include_subfolders"; default = false)
         _imf_matching_files(dir, pattern, include_sub)
     end
@@ -316,7 +316,7 @@ end
 
 function _op_publish_to_file(request::DesktopObject, ::String)
     path = url_to_path(_desktop_string(request, "path"))
-    title = strip(_desktop_string(request, "title"; default = "JDoE Published Report", empty = true))
+    title = strip(_desktop_string(request, "title"; default = "QingFeng Published Report", empty = true))
     include_table = _desktop_boolean(request, "include_table"; default = true)
     rep = LAST_REPORT[]
     dt = SESSION[].table
@@ -337,7 +337,7 @@ function _op_publish_to_file(request::DesktopObject, ::String)
             fp = replace(u, r"^file://" => "")
             isfile(fp) || continue
             b64 = Base64.base64encode(read(fp))
-            println(io, "<div><img src=\"data:image/png;base64,", b64, "\" alt=\"JDoE Plot\"/></div>")
+            println(io, "<div><img src=\"data:image/png;base64,", b64, "\" alt=\"QingFeng Plot\"/></div>")
         end
     end
     if include_table && dt !== nothing
@@ -417,13 +417,13 @@ function _op_scripting_index(request::DesktopObject, ::String)
     end
 
     if category in ("all", "formula")
-        for sym in sort!(collect(keys(JDoEData._FUNCTIONS)); by = string)
+        for sym in sort!(collect(keys(QFData._FUNCTIONS)); by = string)
             fname = string(sym)
             push!(entries, Dict{String,Any}(
                 "category" => "Formula Functions",
                 "name" => fname,
                 "syntax" => "$fname( ... )",
-                "description" => "Built-in JDoE formula function registered in JDoEData.",
+                "description" => "Built-in QingFeng formula function registered in QFData.",
                 "example" => "$fname( :X )",
             ))
         end
@@ -437,7 +437,7 @@ function _op_scripting_index(request::DesktopObject, ::String)
             ("Stack", "dt << Stack( Columns( :X1, :X2 ), Source Label Column( \"Label\" ) )", "Stack multiple columns into label/data pairs.", "Current Data Table() << Stack( Columns( :Height, :Weight ) );"),
             ("Split", "dt << Split( Split By( :G ), Split( :Y ) )", "Pivot long data into wide columns.", "Current Data Table() << Split( Split By( :Sex ), Split( :Height ) );"),
             ("Join", "dt1 << Join( With( dt2 ), By Matching Columns( :ID = :ID ) )", "Combine two tables by matching key columns.", "dt1 << Join( With( dt2 ), By Matching Columns( :ID = :ID ) );"),
-            ("Query Builder", "SELECT cols FROM table WHERE expr GROUP BY g ORDER BY c", "Visual SQL-style query over local JDoE tables.", "SELECT :Sex, MEAN(:Height) FROM table GROUP BY :Sex;"),
+            ("Query Builder", "SELECT cols FROM table WHERE expr GROUP BY g ORDER BY c", "Visual SQL-style query over local QingFeng tables.", "SELECT :Sex, MEAN(:Height) FROM table GROUP BY :Sex;"),
         )
             push!(entries, Dict{String,Any}("category" => "Table Ops", "name" => nm, "syntax" => syn, "description" => desc, "example" => ex))
         end
@@ -445,12 +445,12 @@ function _op_scripting_index(request::DesktopObject, ::String)
 
     if category in ("all", "script")
         for (nm, syn, desc, ex) in (
-            ("Open", "Open( \"path/to/file.csv\" )", "Open a CSV, XLSX, .jdoe, or sample data table.", "dt = Open( \"examples/demo.csv\" );"),
+            ("Open", "Open( \"path/to/file.csv\" )", "Open a CSV, XLSX, .qf, or sample data table.", "dt = Open( \"examples/demo.csv\" );"),
             ("New Table", "New Table( \"Title\", Add Rows( 10 ), New Column( \"X\" ) )", "Create a new in-memory data table.", "dt = New Table( \"Demo\", Add Rows( 5 ), New Column( \"X\", Values( [1,2,3,4,5] ) ) );"),
             ("Current Data Table", "Current Data Table()", "Return a reference to the active session data table.", "dt = Current Data Table(); Show( N Rows( dt ) );"),
             ("For", "For( i = 1, i <= 10, i++, ... )", "Loop while condition holds.", "For( i = 1, i <= 5, i++, Print( i ) );"),
             ("If", "If( cond, thenExpr, elseExpr )", "Conditional branch evaluation.", "If( N Rows() > 10, Print( \"Large\" ), Print( \"Small\" ) );"),
-            ("Function", "f = Function( {x, y}, x + y )", "Define a user function in JDoEScript.", "sq = Function( {x}, x * x ); Show( sq( 7 ) );"),
+            ("Function", "f = Function( {x, y}, x + y )", "Define a user function in QFScript.", "sq = Function( {x}, x * x ); Show( sq( 7 ) );"),
             ("BayesianOptimization", "BayesianOptimization( Y( :Y ), X( :X1, :X2 ) )", "Run Gaussian Process / Turing.jl Bayesian Optimization.", "BayesianOptimization( Y( :Yield ), X( :Temp, :Time ) );"),
         )
             push!(entries, Dict{String,Any}("category" => "Script Commands", "name" => nm, "syntax" => syn, "description" => desc, "example" => ex))
@@ -604,7 +604,7 @@ end
 function _op_move_to_project(request::DesktopObject, ::String)
     path = abspath(expanduser(url_to_path(_desktop_string(request, "path"))))
     action = lowercase(strip(_desktop_string(request, "action"; default = "add")))
-    proj_name = strip(_desktop_string(request, "name"; default = "JDoE Project"))
+    proj_name = strip(_desktop_string(request, "name"; default = "QingFeng Project"))
     include_table = _desktop_boolean(request, "include_table"; default = true)
     include_script = _desktop_boolean(request, "include_script"; default = true)
     p = if isfile(path)
@@ -642,7 +642,7 @@ end
 function _op_sample_folder_info(::DesktopObject, ::String)
     root = normpath(joinpath(@__DIR__, ".."))
     dirs = String[joinpath(root, d) for d in _SAMPLE_DIRS if isdir(joinpath(root, d))]
-    samples = jdoe_samples()
+    samples = qf_samples()
     return Dict{String,Any}(
         "primary_directory" => isempty(dirs) ? root : first(dirs),
         "directories" => dirs,

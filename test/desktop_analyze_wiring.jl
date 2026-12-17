@@ -33,8 +33,8 @@
         @test_throws ArgumentError run_platform(:MatchedPairs, dt, RoleSpec(y = [:Before]))
         @test_throws ArgumentError run_platform(:MatchedPairs, dt, RoleSpec(y = [:Before, :Grp]))
 
-        JDoE.SESSION[] = Session(dt, "AnalyzeWire", String[])
-        r = JDoE.desktop_dispatch(Dict{String,Any}(
+        QingFeng.SESSION[] = Session(dt, "AnalyzeWire", String[])
+        r = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "launch", "platform" => "MatchedPairs",
             "roles" => Dict("y" => ["Before", "After"]),
             "options" => Dict("alpha" => "0.1"),
@@ -58,8 +58,8 @@
         replay_ov = only(run_script(rep_ov.script[1]; table = dt))
         @test replay_ov.platform === :ProcessCapability
 
-        JDoE.SESSION[] = Session(dt, "AnalyzeWire", String[])
-        r1 = JDoE.desktop_dispatch(Dict{String,Any}(
+        QingFeng.SESSION[] = Session(dt, "AnalyzeWire", String[])
+        r1 = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "launch", "platform" => "ProcessCapability",
             "roles" => Dict("y" => ["Proc"]),
             "options" => Dict{String,Any}(),
@@ -67,14 +67,14 @@
         @test r1["ok"]
         @test !isempty(r1["snapshot"]["plot_paths"])
 
-        r2 = JDoE.desktop_dispatch(Dict{String,Any}(
+        r2 = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "launch", "platform" => "ProcessCapability",
             "roles" => Dict("y" => ["Before"]),
             "options" => Dict("lsl" => "9", "target" => "12", "usl" => "15", "alpha" => "0.05"),
         ))
         @test r2["ok"]
 
-        r_bad = JDoE.desktop_dispatch(Dict{String,Any}(
+        r_bad = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "launch", "platform" => "ProcessCapability",
             "roles" => Dict("y" => ["Before"]),
             "options" => Dict{String,Any}(),
@@ -84,7 +84,7 @@
     end
 
     @testset "ControlChart presets and options via desktop launch" begin
-        JDoE.SESSION[] = Session(dt, "AnalyzeWire", String[])
+        QingFeng.SESSION[] = Session(dt, "AnalyzeWire", String[])
         cases = [
             ("imr", "Before", String[], Dict("range_span" => "2", "median_moving_range" => false, "tests" => true)),
             ("xbar_r", "Before", ["Grp"], Dict("k" => "3", "phase" => "Phase", "oc_curve" => true)),
@@ -109,13 +109,13 @@
         for (chart, ycol, xcols, extra) in cases
             roles = isempty(xcols) ? Dict("y" => [ycol]) : Dict("y" => [ycol], "x" => xcols)
             opts = merge(Dict{String,Any}("chart" => chart), extra)
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "launch", "platform" => "ControlChart",
                 "roles" => roles, "options" => opts,
             ))
             @test r["ok"]
         end
-        r_bad = JDoE.desktop_dispatch(Dict{String,Any}(
+        r_bad = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "launch", "platform" => "ControlChart",
             "roles" => Dict("y" => ["Before"]),
             "options" => Dict("chart" => "nonexistent"),
@@ -125,7 +125,7 @@
 
     @testset "Standalone OC Curves via desktop_dispatch" begin
         # Works with no open data table.
-        JDoE.SESSION[] = Session()
+        QingFeng.SESSION[] = Session()
         for (kind, lcl, ucl, n, probe) in [
             ("xbar", "-3", "3", "5", "1.5"),
             ("p", "0", "0.2", "50", "0.12"),
@@ -133,7 +133,7 @@
             ("c", "0", "10", "1", "7"),
             ("u", "0", "2", "5", "1.2"),
         ]
-            r = JDoE.desktop_dispatch(Dict{String,Any}(
+            r = QingFeng.desktop_dispatch(Dict{String,Any}(
                 "op" => "oc_curve", "kind" => kind, "lcl" => lcl, "ucl" => ucl,
                 "n" => n, "sigma" => "1", "center" => "0", "probe" => probe,
             ))
@@ -141,19 +141,19 @@
             @test r["snapshot"]["report"]["platform"] == "OCCurve"
             @test !isempty(r["snapshot"]["plot_paths"])
         end
-        @test !JDoE.desktop_dispatch(Dict{String,Any}("op" => "oc_curve", "kind" => "xbar", "lcl" => "5", "ucl" => "2", "n" => "5"))["ok"]
-        @test !JDoE.desktop_dispatch(Dict{String,Any}("op" => "oc_curve", "kind" => "p", "lcl" => "-0.1", "ucl" => "0.5", "n" => "50"))["ok"]
+        @test !QingFeng.desktop_dispatch(Dict{String,Any}("op" => "oc_curve", "kind" => "xbar", "lcl" => "5", "ucl" => "2", "n" => "5"))["ok"]
+        @test !QingFeng.desktop_dispatch(Dict{String,Any}("op" => "oc_curve", "kind" => "p", "lcl" => "-0.1", "ucl" => "0.5", "n" => "50"))["ok"]
     end
 
     @testset "Fit Model multi-personality desktop backend" begin
-        JDoE.SESSION[] = Session(dt, "AnalyzeWire", String[])
-        ref = JDoE.desktop_dispatch(Dict{String,Any}("op" => "refresh"))
+        QingFeng.SESSION[] = Session(dt, "AnalyzeWire", String[])
+        ref = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "refresh"))
         gen = ref["snapshot"]["table_generation"]
-        src = JDoE.desktop_dispatch(Dict{String,Any}("op" => "fit_model_source", "table_generation" => gen))
+        src = QingFeng.desktop_dispatch(Dict{String,Any}("op" => "fit_model_source", "table_generation" => gen))
         @test src["ok"]
         @test all(c -> haskey(c, "numeric"), src["data"]["columns"])
 
-        r_ps = JDoE.desktop_dispatch(Dict{String,Any}(
+        r_ps = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "fit_model_run", "table_generation" => gen,
             "personality" => "parametric_survival",
             "y" => ["Time"], "effects" => [["X"]], "censor" => "Cens", "censor_code" => "1",
@@ -162,7 +162,7 @@
         @test r_ps["ok"]
         @test occursin("Parametric Survival", r_ps["snapshot"]["report_text"])
 
-        r_ph = JDoE.desktop_dispatch(Dict{String,Any}(
+        r_ph = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "fit_model_run", "table_generation" => gen,
             "personality" => "proportional_hazard",
             "y" => ["Time"], "effects" => [["X"]], "censor" => "Cens", "censor_code" => "1",
@@ -172,7 +172,7 @@
         @test r_ph["ok"]
         @test occursin("Proportional Hazards", r_ph["snapshot"]["report_text"])
 
-        r_nl = JDoE.desktop_dispatch(Dict{String,Any}(
+        r_nl = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "fit_model_run", "table_generation" => gen,
             "personality" => "nominal_logistic",
             "y" => ["Cat"], "effects" => [["X"]], "odds_ratios" => true, "save_setup" => false,
@@ -180,7 +180,7 @@
         @test r_nl["ok"]
         @test occursin("Nominal Logistic", r_nl["snapshot"]["report_text"])
 
-        r_ol = JDoE.desktop_dispatch(Dict{String,Any}(
+        r_ol = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "fit_model_run", "table_generation" => gen,
             "personality" => "ordinal_logistic",
             "y" => ["Cat"], "effects" => [["X"]], "save_setup" => false,
@@ -188,7 +188,7 @@
         @test r_ol["ok"]
         @test occursin("Ordinal Logistic", r_ol["snapshot"]["report_text"])
 
-        r_glm = JDoE.desktop_dispatch(Dict{String,Any}(
+        r_glm = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "fit_model_run", "table_generation" => gen,
             "personality" => "generalized_linear_model",
             "y" => ["Before"], "effects" => [["X"]],

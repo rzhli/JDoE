@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-qf">
+    <comment>QingFeng data table</comment>
+    <comment xml:lang="zh_CN">QingFeng 数据表</comment>
+    <glob pattern="*.qf"/>
+    <icon name="org.qingfeng.QingFeng"/>
+  </mime-type>
+</mime-info>

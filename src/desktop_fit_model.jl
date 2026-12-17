@@ -29,7 +29,7 @@ function _desktop_fit_report_setup(request)
     response = _desktop_string(request,"response";default=first(ys))
     response in ys || throw(ArgumentError("The response is no longer in the current report."))
     input = get(get(report.input,:response_models,Dict()),response,report.input)
-    parsed = JDoEStats.parse_effect.(input[:effects])
+    parsed = QFStats.parse_effect.(input[:effects])
     any(e->!isempty(e.nest) || any(a->a != :rs,e.attributes),parsed) &&
         throw(ArgumentError("This model uses effect attributes not supported in this launcher."))
     opts = get(input,:options,Dict{Symbol,Any}())
@@ -96,7 +96,7 @@ const _DESKTOP_GLM_LINKS = Set(("auto", "identity", "logit", "log", "probit", "r
 function _desktop_fit_model_script(setup)
     colref(name) = ":" * script_string(name) * "n"
     personality = get(setup, "personality", "standard_least_squares")
-    pname = get(JDoEPlatforms._PERSONALITIES, Symbol(personality), "Standard Least Squares")
+    pname = get(QFPlatforms._PERSONALITIES, Symbol(personality), "Standard Least Squares")
     parts = ["Y( " * join(colref.(setup["y"]),", ") * " )",
         "Effects( " * join([join(colref.(terms)," * ") *
             ("rs" in get(setup,"effect_attributes",[String[] for _ in setup["effects"]])[i] ? " & RS" : "")
@@ -109,13 +109,13 @@ function _desktop_fit_model_script(setup)
         censor = get(setup, "censor", "")
         isempty(censor) || push!(parts, "Censor( " * colref(censor) * " )")
         if personality == "parametric_survival"
-            dist = get(JDoEPlatforms._SURVIVAL_NAMES, Symbol(get(setup, "distribution", "weibull")), "Weibull")
+            dist = get(QFPlatforms._SURVIVAL_NAMES, Symbol(get(setup, "distribution", "weibull")), "Weibull")
             push!(parts, "Distribution( " * dist * " )")
         elseif personality == "generalized_linear_model"
-            gdist = get(JDoEPlatforms._GLM_NAMES, Symbol(get(setup, "glm_distribution", "normal")), "Normal")
+            gdist = get(QFPlatforms._GLM_NAMES, Symbol(get(setup, "glm_distribution", "normal")), "Normal")
             push!(parts, "GLM Distribution( \"" * gdist * "\" )")
             lnk = get(setup, "link", "auto")
-            lnk == "auto" || push!(parts, "Link Function( \"" * get(JDoEPlatforms._LINK_NAMES, Symbol(lnk), lnk) * "\" )")
+            lnk == "auto" || push!(parts, "Link Function( \"" * get(QFPlatforms._LINK_NAMES, Symbol(lnk), lnk) * "\" )")
         end
         freq = get(setup, "freq", String[])
         isempty(freq) || push!(parts, "Freq( " * join(colref.(freq), ", ") * " )")
@@ -146,19 +146,19 @@ function _desktop_active_sls_fits(table::DataTable)
         get(report.input, :personality, nothing) === :standard_least_squares ||
         throw(ArgumentError("The current report is not a Standard Least Squares fit."))
     ys = Symbol.(report.input[:Y])
-    fits = JDoEStats.FitModelResult[]
+    fits = QFStats.FitModelResult[]
     for y in ys
         rinput = get(get(report.input, :response_models, Dict()), String(y), report.input)
         opts = get(rinput, :options, Dict{Symbol,Any}())
         effs = String.(rinput[:effects])
         lvl = Float64(get(rinput, :level, 0.95))
-        push!(fits, JDoEStats.fit_model(table, y, effs; level = lvl,
+        push!(fits, QFStats.fit_model(table, y, effs; level = lvl,
                                         center_polynomials = get(opts, :center_polynomials, true)))
     end
     return fits
 end
 
-function _default_response_limit(table::DataTable, fit::JDoEStats.FitModelResult)
+function _default_response_limit(table::DataTable, fit::QFStats.FitModelResult)
     col = column(table, fit.response)
     rl = get_property(col, ResponseLimits)
     vals = fit.fitted .+ fit.residuals
@@ -182,7 +182,7 @@ function _default_response_limit(table::DataTable, fit::JDoEStats.FitModelResult
             low_d = 0.0183, mid_d = 0.5, high_d = 0.9819)
 end
 
-function _parse_response_limits(request, table::DataTable, fits::Vector{JDoEStats.FitModelResult})
+function _parse_response_limits(request, table::DataTable, fits::Vector{QFStats.FitModelResult})
     raw = get(request, "response_limits", nothing)
     out = NamedTuple{(:goal, :lower, :middle, :upper, :importance, :low_d, :mid_d, :high_d),
                      Tuple{Symbol,Float64,Float64,Float64,Float64,Float64,Float64,Float64}}[]
@@ -209,7 +209,7 @@ function _parse_response_limits(request, table::DataTable, fits::Vector{JDoEStat
     return out
 end
 
-function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.FitModelResult},
+function _build_sls_profile_payload(table::DataTable, fits::Vector{QFStats.FitModelResult},
                                     cur::Dict{Symbol,Any}, limits,
                                     x_factor_name::AbstractString, y_factor_name::AbstractString;
                                     feasible::Bool = true,
@@ -217,7 +217,7 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
                                     x_range::Union{Nothing,Tuple{Float64,Float64}} = nothing,
                                     y_range::Union{Nothing,Tuple{Float64,Float64}} = nothing,
                                     include_importance::Bool = false)
-    factors = JDoEStats.profile_factors(fits; dt = table)
+    factors = QFStats.profile_factors(fits; dt = table)
     for f in factors
         if !haskey(cur, f.name)
             cur[f.name] = f.continuous ? f.mean : f.levels[1]
@@ -243,11 +243,11 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
     r_out = Dict{String,Any}[]
     ds = Float64[]
     for (i, fit) in enumerate(fits)
-        pred, se = JDoEStats.predict_at(fit, cur; dt = table)
-        q = fit.df_error > 0 ? JDoEStats.Distributions.quantile(JDoEStats.Distributions.TDist(fit.df_error), 1 - (1 - fit.level) / 2) : NaN
+        pred, se = QFStats.predict_at(fit, cur; dt = table)
+        q = fit.df_error > 0 ? QFStats.Distributions.quantile(QFStats.Distributions.TDist(fit.df_error), 1 - (1 - fit.level) / 2) : NaN
         half = (isfinite(q) && isfinite(se)) ? q * se : 0.0
         lim = limits[i]
-        dval = JDoEStats.desirability(pred, lim.goal; lower = lim.lower, middle = lim.middle, upper = lim.upper,
+        dval = QFStats.desirability(pred, lim.goal; lower = lim.lower, middle = lim.middle, upper = lim.upper,
                                       low_d = lim.low_d, mid_d = lim.mid_d, high_d = lim.high_d)
         push!(ds, dval)
         col = column(table, fit.response)
@@ -276,13 +276,13 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
             "desirability" => isfinite(dval) ? dval : 0.0,
         ))
     end
-    overall = JDoEStats.overall_desirability(ds, Float64[l.importance for l in limits])
+    overall = QFStats.overall_desirability(ds, Float64[l.importance for l in limits])
 
     # Prediction Profiler curves: responses × factors (21 pts per continuous factor)
     curves = Vector{Any}()
     trial = copy(cur)
     for fit in fits
-        q = fit.df_error > 0 ? JDoEStats.Distributions.quantile(JDoEStats.Distributions.TDist(fit.df_error), 1 - (1 - fit.level) / 2) : NaN
+        q = fit.df_error > 0 ? QFStats.Distributions.quantile(QFStats.Distributions.TDist(fit.df_error), 1 - (1 - fit.level) / 2) : NaN
         rcurves = Dict{String,Any}[]
         for f in factors
             orig_val = trial[f.name]
@@ -295,7 +295,7 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
                 hi = Vector{Float64}(undef, 21)
                 for (k, xv) in enumerate(xs)
                     trial[f.name] = xv
-                    pr, se = JDoEStats.predict_at(fit, trial; dt = table)
+                    pr, se = QFStats.predict_at(fit, trial; dt = table)
                     h = (isfinite(q) && isfinite(se)) ? q * se : 0.0
                     p = isfinite(pr) ? pr : 0.0
                     ys[k] = p; lo[k] = p - h; hi[k] = p + h
@@ -306,7 +306,7 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
                 ys = Float64[]; lo = Float64[]; hi = Float64[]
                 for lv in f.levels
                     trial[f.name] = lv
-                    pr, se = JDoEStats.predict_at(fit, trial; dt = table)
+                    pr, se = QFStats.predict_at(fit, trial; dt = table)
                     h = (isfinite(q) && isfinite(se)) ? q * se : 0.0
                     p = isfinite(pr) ? pr : 0.0
                     push!(ys, p); push!(lo, p - h); push!(hi, p + h)
@@ -344,7 +344,7 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
                 trial[yf.name] = yv
                 for xv in gxs
                     trial[xf.name] = xv
-                    pr, _ = JDoEStats.predict_at(fit, trial; dt = table)
+                    pr, _ = QFStats.predict_at(fit, trial; dt = table)
                     vals[k] = isfinite(pr) ? pr : 0.0
                     k += 1
                 end
@@ -373,7 +373,7 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
         "contour" => contour_payload,
     )
     if include_importance
-        vi = JDoEStats.variable_importance(fits; dt = table, n_samples = 2048)
+        vi = QFStats.variable_importance(fits; dt = table, n_samples = 2048)
         out["variable_importance"] = Dict{String,Any}(
             "factors" => String.(vi.factors),
             "responses" => String.(vi.responses),
@@ -456,7 +456,7 @@ function _desktop_fit_model(request, operation)
             trips = _desktop_integer(request, "trips"; default = 20, min = 1, max = 200)
             max_iter = _desktop_integer(request, "max_iter"; default = 250, min = 10, max = 5000)
             tol = _doe_number(request, "tol"; default = 1e-5)
-            opt = JDoEStats.maximize_desirability(fits, limits;
+            opt = QFStats.maximize_desirability(fits, limits;
                 start = isempty(cur) ? nothing : cur, dt = table,
                 bounds = isempty(bounds) ? nothing : bounds,
                 locked = locked, linear_constraints = lcons,
@@ -490,7 +490,7 @@ function _desktop_fit_model(request, operation)
         for fit in targets
             rname = String(fit.response)
             if kind == "prediction_formula"
-                fsrc = JDoEStats.prediction_formula(fit, table)
+                fsrc = QFStats.prediction_formula(fit, table)
                 cname = unique_col("Pred Formula $(rname)")
                 col = Column(cname, Vector{Union{Missing,Float64}}(missing, nr);
                              data_type = :Numeric, modeling_type = :Continuous,
@@ -512,7 +512,7 @@ function _desktop_fit_model(request, operation)
                 add_column!(table, Column(cname, vals; data_type = :Numeric, modeling_type = :Continuous))
                 push!(created, cname)
             elseif kind in ("mean_ci", "indiv_ci", "pred_var")
-                q = fit.df_error > 0 ? JDoEStats.Distributions.quantile(JDoEStats.Distributions.TDist(fit.df_error), 1 - (1 - fit.level) / 2) : NaN
+                q = fit.df_error > 0 ? QFStats.Distributions.quantile(QFStats.Distributions.TDist(fit.df_error), 1 - (1 - fit.level) / 2) : NaN
                 lo_v = Vector{Union{Missing,Float64}}(missing, nr)
                 hi_v = Vector{Union{Missing,Float64}}(missing, nr)
                 pv_v = Vector{Union{Missing,Float64}}(missing, nr)
@@ -643,16 +643,16 @@ function _desktop_fit_model(request, operation)
     isempty(censor) || column(table,censor)
     if personality in (:standard_least_squares, :manova)
         all(name->column(table,name).data_type === :Numeric && column(table,name).modeling_type === :Continuous,ys) ||
-            throw(ArgumentError("$(JDoEPlatforms._PERSONALITIES[personality]) requires continuous numeric responses."))
+            throw(ArgumentError("$(QFPlatforms._PERSONALITIES[personality]) requires continuous numeric responses."))
         personality === :manova && length(ys) < 2 &&
             throw(ArgumentError("Manova requires at least two continuous response columns."))
-        isempty(freq) || throw(ArgumentError("$(JDoEPlatforms._PERSONALITIES[personality]) does not accept a Freq column."))
+        isempty(freq) || throw(ArgumentError("$(QFPlatforms._PERSONALITIES[personality]) does not accept a Freq column."))
     else
-        length(ys) == 1 || throw(ArgumentError("$(JDoEPlatforms._PERSONALITIES[personality]) accepts exactly one response column."))
+        length(ys) == 1 || throw(ArgumentError("$(QFPlatforms._PERSONALITIES[personality]) accepts exactly one response column."))
         ycol = column(table, first(ys))
         if personality in (:parametric_survival, :proportional_hazard, :stepwise)
             ycol.data_type === :Numeric && ycol.modeling_type === :Continuous ||
-                throw(ArgumentError("$(JDoEPlatforms._PERSONALITIES[personality]) requires a continuous numeric response."))
+                throw(ArgumentError("$(QFPlatforms._PERSONALITIES[personality]) requires a continuous numeric response."))
         elseif personality === :generalized_linear_model
             ycol.data_type === :Numeric ||
                 throw(ArgumentError("Generalized Linear Model requires a numeric response."))

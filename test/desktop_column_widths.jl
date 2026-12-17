@@ -1,4 +1,4 @@
-using Test, JDoE, JDoECore, JDoEData
+using Test, QingFeng, QFCore, QFData
 
 @testset "Column width scan: full column, bounded batches, read-only" begin
     mktempdir() do directory
@@ -9,8 +9,8 @@ using Test, JDoE, JDoECore, JDoEData
             table = DataTable("Sizing"; columns=[Column("Name", texts),Column("Numeric",collect(1.0:2050.0))])
             table.row_states.excluded[end]=true
             table.row_states.selected[4]=true
-            JDoE.SESSION[]=Session(table,"",String[])
-            call(req)=JDoE.desktop_dispatch(JDoE._desktop_native(req))
+            QingFeng.SESSION[]=Session(table,"",String[])
+            call(req)=QingFeng.desktop_dispatch(QingFeng._desktop_native(req))
             snapshot=call(Dict("op"=>"refresh"))["snapshot"]
             generation=snapshot["table_generation"]
             @test call(Dict("op"=>"page","offset"=>100))["ok"]
@@ -30,9 +30,9 @@ using Test, JDoE, JDoECore, JDoEData
             for bad in [Dict("offset"=>2051),Dict("limit"=>1001),Dict("limit"=>0),Dict("column"=>"absent"),Dict("table_generation"=>generation+1)]
                 @test !call(merge(request,bad))["ok"]
             end
-            @test JDoE.SESSION[].table===table && isequal(table["Name"],texts)
+            @test QingFeng.SESSION[].table===table && isequal(table["Name"],texts)
             @test table.row_states.excluded[end] && table.row_states.selected[4]
-            @test JDoE._DESKTOP_OFFSET[]==100 && isempty(JDoE.SESSION[].script)
+            @test QingFeng._DESKTOP_OFFSET[]==100 && isempty(QingFeng.SESSION[].script)
         end
     end
 end

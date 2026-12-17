@@ -46,7 +46,7 @@ impl Command {
             Self::Join => t("Join", "连接"),
             Self::Update => t("Update", "更新"),
             Self::Concatenate => t("Concatenate", "拼接"),
-            Self::QueryBuilder => t("JDoE Query Builder", "JDoE 查询生成器"),
+            Self::QueryBuilder => t("QingFeng Query Builder", "QingFeng 查询生成器"),
             Self::MissingPattern => t("Missing Data Pattern", "缺失数据模式"),
             Self::Compare => t("Compare Data Tables", "比较数据表"),
             Self::Anonymize => t("Anonymize", "匿名"),

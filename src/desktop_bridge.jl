@@ -1,6 +1,6 @@
 # jlrs passes native Julia records and arrays between Rust and the session.
 # Ordinary requests never execute Julia source. Only run_julia_script runs
-# explicitly submitted Julia code; run_script uses the JDoEScript interpreter.
+# explicitly submitted Julia code; run_script uses the QFScript interpreter.
 
 const _DESKTOP_LOCK = ReentrantLock()
 const _DESKTOP_OFFSET = Ref(0)
@@ -109,7 +109,7 @@ function _desktop_plot_paths()
         _DESKTOP_PLOT_PATHS[] = String[]
         _DESKTOP_PLOT_ERROR[] = ""
         try
-            _DESKTOP_PLOT_PATHS[] = String.(_desktop_checked(jdoe_report_plots()))
+            _DESKTOP_PLOT_PATHS[] = String.(_desktop_checked(qf_report_plots()))
         catch err
             # Numerical reports remain usable if an individual renderer fails.
             _DESKTOP_PLOT_ERROR[] = Base.invokelatest(sprint, showerror, err)
@@ -126,32 +126,32 @@ function _desktop_snapshot()
         _DESKTOP_TABLE_GENERATION[] += 1
         _DESKTOP_DATA_FILTER_SESSION[] = nothing
     end
-    page = jdoe_table_page(_DESKTOP_OFFSET[], _DESKTOP_LIMIT[])
+    page = qf_table_page(_DESKTOP_OFFSET[], _DESKTOP_LIMIT[])
     _DESKTOP_OFFSET[] = page["offset"]
     plots = _desktop_plot_paths()
     return Dict{String,Any}(
-        "title" => jdoe_table_title(),
+        "title" => qf_table_title(),
         "loaded" => SESSION[].table !== nothing,
         "table_generation" => _DESKTOP_TABLE_GENERATION[],
-        "columns" => jdoe_columns(),
+        "columns" => qf_columns(),
         "page" => page,
-        "rows_panel" => jdoe_rows_panel(),
-        "table_scripts" => jdoe_table_scripts(),
-        "table_variables" => jdoe_table_variables(),
+        "rows_panel" => qf_rows_panel(),
+        "table_scripts" => qf_table_scripts(),
+        "table_variables" => qf_table_variables(),
         "filter_views" => SESSION[].table === nothing ? Any[] : get(SESSION[].table.metadata, "desktop_filter_views", Any[]),
         "data_filter" => _desktop_data_filter_snapshot(),
         "data_filter_open" => _desktop_data_filter_take_open(),
         "table_options" => _desktop_table_options(),
         "column_options" => _desktop_column_menu_snapshot(),
         "import_warnings" => SESSION[].table === nothing ? String[] : get(SESSION[].table.metadata, "import_warnings", String[]),
-        "platforms" => jdoe_platforms(),
-        "recent_files" => jdoe_recent_files(),
-        "samples" => jdoe_samples(),
-        "report" => jdoe_report(),
+        "platforms" => qf_platforms(),
+        "recent_files" => qf_recent_files(),
+        "samples" => qf_samples(),
+        "report" => qf_report(),
         "report_text" => LAST_REPORT[] === nothing ? "" : render_text(LAST_REPORT[]),
         "plot_paths" => plots,
         "plot_error" => _DESKTOP_PLOT_ERROR[],
-        "script" => jdoe_script(),
+        "script" => qf_script(),
     )
 end
 
@@ -184,14 +184,14 @@ function _desktop_run_julia_script(source::String)
     # Only the explicit run_julia_script operation reaches this function.
     # Each run owns its module; source is passed as data, never interpolated
     # into a wrapper expression. DataTable results are displayed, not adopted.
-    script_module = Module(gensym(:JDoEUserScript))
+    script_module = Module(gensym(:QFUserScript))
     result_text = ""
     failure = nothing
     output = mktemp() do _, io
         redirect_stdout(io) do
             redirect_stderr(io) do
                 try
-                    value = Base.include_string(script_module, source, "JDoE Julia Script")
+                    value = Base.include_string(script_module, source, "QingFeng Julia Script")
                     value === nothing || (result_text = Base.invokelatest(sprint, show, MIME"text/plain"(), value; context = :limit => true))
                 catch err
                     failure = sprint(showerror, err)
@@ -238,7 +238,7 @@ function _desktop_launch_options(platform::Symbol, table::DataTable, raw)
             c = lowercase(strip(String(raw["chart"])))
             if !isempty(c) && c != "auto"
                 sym = Symbol(c)
-                haskey(JDoEPlatforms._CC_CHARTS, sym) ||
+                haskey(QFPlatforms._CC_CHARTS, sym) ||
                     throw(ArgumentError("Unknown control chart kind '$c'."))
                 options[:chart] = sym
             end
@@ -549,7 +549,7 @@ end
 
 # Table-driven operation dispatch: avoids compiling every subsystem handler
 # (Fit Model, Custom Design, Easy DOE, Screening, Column/Row menus, Arrow I/O)
-# into `JDoE.so` when precompiling startup operations. Populated once at module
+# into `QingFeng.so` when precompiling startup operations. Populated once at module
 # load after all `desktop_*.jl` files are included.
 const _DESKTOP_OP_HANDLERS = Dict{String,Function}()
 const _DESKTOP_PREFIX_HANDLERS = Pair{String,Function}[]
@@ -566,13 +566,13 @@ function _op_recent_remove(request::DesktopObject, ::String)
     paths = get(request, "paths", nothing)
     paths isa AbstractVector && all(p -> p isa AbstractString, paths) ||
         throw(ArgumentError("'paths' must be a list of strings."))
-    jdoe_remove_recent(paths)
+    qf_remove_recent(paths)
     return "Ready."
 end
 
 function _op_open(request::DesktopObject, ::String)
     path = _desktop_string(request, "path")
-    message = _desktop_checked(jdoe_open_file(path))
+    message = _desktop_checked(qf_open_file(path))
     _DESKTOP_OFFSET[] = 0
     _desktop_clear_report!()
     return message
@@ -584,22 +584,22 @@ function _op_sample(request::DesktopObject, ::String)
     if haskey(request, "path")
         return _DESKTOP_OP_HANDLERS["open"](request, "open")
     end
-    message = _desktop_checked(jdoe_use_sample())
+    message = _desktop_checked(qf_use_sample())
     _DESKTOP_OFFSET[] = 0
     _desktop_clear_report!()
     return message
 end
 
 function _op_save(request::DesktopObject, operation::String)
-    message = _desktop_checked(jdoe_save_table(_desktop_string(request, "path")))
+    message = _desktop_checked(qf_save_table(_desktop_string(request, "path")))
     # Export intentionally preserves source, scripts, report and identity.
     return operation == "export" ? replace(message, r"^Saved " => "Exported ") : message
 end
 
 function _op_revert(request::DesktopObject, ::String)
     path = url_to_path(_desktop_string(request, "path"))
-    lowercase(splitext(path)[2]) == ".jdoe" ||
-        throw(ArgumentError("Revert requires a saved .jdoe table."))
+    lowercase(splitext(path)[2]) == ".qf" ||
+        throw(ArgumentError("Revert requires a saved .qf table."))
     # open_table! materializes and validates the file before replacing
     # the session. Failed reads leave current edits and reports intact.
     open_table!(SESSION[], path)
@@ -623,7 +623,7 @@ function _op_set_cell(request::DesktopObject, ::String)
     value = _desktop_string(request, "value"; empty = true)
     grow = _desktop_boolean(request, "grow"; default = false)
     return _desktop_mutate() do
-        result = jdoe_set_cell(row, colname, value; grow)
+        result = qf_set_cell(row, colname, value; grow)
         result["ok"] || throw(ArgumentError(result["error"]))
         if grow && !(_DESKTOP_OFFSET[] < row <= _DESKTOP_OFFSET[] + _DESKTOP_LIMIT[])
             _DESKTOP_OFFSET[] = div(row - 1, _DESKTOP_LIMIT[]) * _DESKTOP_LIMIT[]
@@ -639,25 +639,25 @@ function _op_row_state(request::DesktopObject, ::String)
     row = _desktop_integer(request, "row")
     on = _desktop_boolean(request, "on")
     kind == "select" || _desktop_clear_report!()
-    return _desktop_checked(jdoe_row_state(kind, row, string(on)))
+    return _desktop_checked(qf_row_state(kind, row, string(on)))
 end
 
 function _op_rows_action(request::DesktopObject, ::String)
     action = _desktop_string(request, "action")
     action in ("select_all", "clear_select", "invert_select") || _desktop_clear_report!()
-    return _desktop_checked(jdoe_rows_action(action))
+    return _desktop_checked(qf_rows_action(action))
 end
 
 function _op_rename_column(request::DesktopObject, ::String)
     old = _desktop_string(request, "old")
     new = _desktop_string(request, "new")
-    return _desktop_mutate(() -> _desktop_checked(jdoe_rename_column(old, new)))
+    return _desktop_mutate(() -> _desktop_checked(qf_rename_column(old, new)))
 end
 
 function _op_sort_rows(request::DesktopObject, ::String)
     colname = _desktop_string(request, "column")
     descending = _desktop_boolean(request, "descending"; default = false)
-    return _desktop_mutate(() -> _desktop_checked(jdoe_sort_rows(colname, string(descending))))
+    return _desktop_mutate(() -> _desktop_checked(qf_sort_rows(colname, string(descending))))
 end
 
 function _op_delete_columns(request::DesktopObject, ::String)
@@ -672,7 +672,7 @@ end
 function _op_cycle_modeling_type(request::DesktopObject, ::String)
     colname = _desktop_string(request, "column")
     return _desktop_mutate() do
-        _desktop_checked(jdoe_cycle_modeling_type(colname))
+        _desktop_checked(qf_cycle_modeling_type(colname))
         "Changed modeling type for $colname."
     end
 end
@@ -701,7 +701,7 @@ end
 
 function _op_run_julia_script(request::DesktopObject, ::String)
     source = _desktop_string(request, "source")
-    # Explicit Julia code can access JDoE itself and mutate table data;
+    # Explicit Julia code can access QingFeng itself and mutate table data;
     # invalidate earlier analysis rather than present stale statistics.
     return _desktop_mutate(() -> _desktop_run_julia_script(source))
 end
@@ -725,12 +725,12 @@ function _op_database_open(request::DesktopObject, ::String)
     SESSION[] = Session(table, path, [script])
     _desktop_clear_report!()
     _DESKTOP_OFFSET[] = 0
-    jdoe_add_recent(path)
+    qf_add_recent(path)
     return load_message(SESSION[])
 end
 
 _op_column_stats(request::DesktopObject, ::String) =
-    _desktop_checked(jdoe_column_stats(_desktop_string(request, "column")))
+    _desktop_checked(qf_column_stats(_desktop_string(request, "column")))
 
 function _op_column_width_values(request::DesktopObject, ::String)
     table = require_table(SESSION[])

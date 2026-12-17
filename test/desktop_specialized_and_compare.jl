@@ -1,6 +1,6 @@
 using Test
-using JDoE
-using JDoEData
+using QingFeng
+using QFData
 
 @testset "Specialized Modeling, Extended Control Charts & Compare Designs" begin
     # 1. Text Explorer, Nonlinear, Gaussian Process, Time Series Forecast, MDS, LCA, MDMCC, Short Run, Laney P'/U'
@@ -23,14 +23,14 @@ using JDoEData
         Column("Cat2", cat2; data_type = :Character, modeling_type = :Nominal),
         Column("Notes", notes; data_type = :Character, modeling_type = :Nominal),
     ])
-    JDoE.SESSION[] = JDoE.Session()
-    JDoE.SESSION[].table = dt
-    JDoE.desktop_dispatch(Dict("op" => "refresh"))
+    QingFeng.SESSION[] = QingFeng.Session()
+    QingFeng.SESSION[].table = dt
+    QingFeng.desktop_dispatch(Dict("op" => "refresh"))
 
     function launch_ok(platform::String, roles::Dict; options = nothing)
         req = Dict{String,Any}("op" => "launch", "platform" => platform, "roles" => roles)
         options === nothing || (req["options"] = options)
-        res = JDoE.desktop_dispatch(req)
+        res = QingFeng.desktop_dispatch(req)
         @test res["ok"] == true
         @test res["snapshot"]["report"]["ok"] == true
         @test !isempty(res["snapshot"]["plot_paths"])
@@ -56,12 +56,12 @@ using JDoEData
     doe_dt = DataTable("Screen8"; columns = [
         Column("F1", f1), Column("F2", f2), Column("F3", f3), Column("Yield", resp),
     ])
-    JDoE.SESSION[].table = doe_dt
-    JDoE.desktop_dispatch(Dict("op" => "refresh"))
+    QingFeng.SESSION[].table = doe_dt
+    QingFeng.desktop_dispatch(Dict("op" => "refresh"))
 
     launch_ok("FitTwoLevelScreening", Dict("y" => ["Yield"], "x" => ["F1", "F2", "F3"]))
 
-    cmp_ref = JDoE.desktop_dispatch(Dict("op" => "compare_designs", "model" => "interactions"))
+    cmp_ref = QingFeng.desktop_dispatch(Dict("op" => "compare_designs", "model" => "interactions"))
     @test cmp_ref["ok"] == true
     @test occursin("Compared", cmp_ref["message"])
     @test cmp_ref["snapshot"]["report"]["ok"] == true
@@ -69,9 +69,9 @@ using JDoEData
 
     # Compare against an explicit second design file
     mktempdir() do dir
-        p2 = joinpath(dir, "d2.jdoe")
-        JDoEData.save_table(doe_dt, p2)
-        cmp_file = JDoE.desktop_dispatch(Dict("op" => "compare_designs", "model" => "main", "second_path" => p2))
+        p2 = joinpath(dir, "d2.qf")
+        QFData.save_table(doe_dt, p2)
+        cmp_file = QingFeng.desktop_dispatch(Dict("op" => "compare_designs", "model" => "main", "second_path" => p2))
         @test cmp_file["ok"] == true
         @test cmp_file["snapshot"]["report"]["ok"] == true
     end

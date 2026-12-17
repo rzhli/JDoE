@@ -72,19 +72,19 @@ Axis, Continuous Fit / Discrete Fit / Compare Distributions.
   Distribution( … )` per column with the non-default options, then
   `Freq( :f )`, `By( :g )`.
 * Not yet: Weight, Stem and Leaf, Quantile Box Plot, Discrete Fit / Compare
-  Distributions blocks (the kernels exist in `JDoEStats`), axis settings and
+  Distributions blocks (the kernels exist in `QFStats`), axis settings and
   the layout options (graphics, P4), Local Data Filter.
 
 ### API
 
 `run_platform(:Distribution, dt, RoleSpec(y, by, freq); level, options,
 column_options, quantiles)`; the new kernels `tolerance_interval`,
-`prediction_interval`, `process_capability` in `JDoEStats`.
+`prediction_interval`, `process_capability` in `QFStats`.
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl` (report structure, script, By /
-Freq, options, errors); `packages/JDoEStats/test/golden/intervals.jl`
+`packages/QFPlatforms/test/runtests.jl` (report structure, script, By /
+Freq, options, errors); `packages/QFStats/test/golden/intervals.jl`
 (Howe and noncentral-t factors by formula, prediction half-widths and the F
 interval, capability indices and limits for a hand case).
 
@@ -167,7 +167,7 @@ Wgts)); Lack Of Fit; Parameter Estimates; Inverse Prediction.
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl`: titles and tables for all four
+`packages/QFPlatforms/test/runtests.jl`: titles and tables for all four
 sub-platforms against the kernels (means, slope, correlation, kappa = 46/85,
 odds ratio 12.5, relative risk 30/7, inverse prediction −β₀/β₁), options
 (t Test with three levels raises, Fit Spline rejected), By groups and the
@@ -238,7 +238,7 @@ level, options)`; `input[:personality]` and `input[:effects]` record the fit.
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl`: every personality's titles and
+`packages/QFPlatforms/test/runtests.jl`: every personality's titles and
 key values against the kernels (least-squares slope, LSMeans, logistic
 whole-model χ², Poisson GLM deviance, Weibull survival scale, Cox risk
 ratio), the script grammar, By groups and the error paths.
@@ -246,7 +246,7 @@ ratio), the script grammar, By groups and the error paths.
 
 ## 4. Multivariate family (2026-11-02)
 
-Seven platforms in `packages/JDoEPlatforms/src/multivariate.jl`:
+Seven platforms in `packages/QFPlatforms/src/multivariate.jl`:
 `:Multivariate` (the correlations platform), `:PrincipalComponents`,
 `:FactorAnalysis`, `:Discriminant`, `:HierarchicalCluster`, `:KMeansCluster`
 and `:PartialLeastSquares`. The P0 `:Correlation` platform stays as the small
@@ -370,7 +370,7 @@ Leave-One-Out; van der Voet T² stays deferred (spec §11).
 * Freq: row replication through `subset_table` for `:Multivariate` only; the
   other six reject Freq, all reject Weight; By is honoured everywhere (one
   sub-report per group, titled "<Platform> g=a").
-* Kernel additions made for the platform (JDoEStats, spec §11): Correlation
+* Kernel additions made for the platform (QFStats, spec §11): Correlation
   Probability and Fisher-z limits in `multivariate(…; level)`; canonical
   eigenvalues now from the SSCP matrices W⁻¹B (the P2 version used the
   mean-square matrices, which inflated the canonical correlations); `actual`
@@ -408,7 +408,7 @@ with `nfactors`, `method`, `validation` (`:kfold`, `:loo`, `:none`), `folds`,
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl` "Multivariate family" (86
+`packages/QFPlatforms/test/runtests.jl` "Multivariate family" (86
 assertions): every table against the kernels (correlation / probability /
 inverse matrices, pairwise rows and counts, Spearman / Kendall cells,
 Cronbach's two tables, outlier distances and UCL, simple statistics,
@@ -417,7 +417,7 @@ double), By sub-reports, PCA titles per matrix, FA with and without rotation,
 Discriminant Canonical Details / Score Summaries / Discriminant Scores
 columns, single-linkage clustering history on three separated groups, k-means
 means and standard deviations, PLS summary / coefficients / VIP / loadings and
-the K-fold Root Mean PRESS table, plus the error paths. JDoEPlatforms suite:
+the K-fold Root Mean PRESS table, plus the error paths. QFPlatforms suite:
 202 assertions.
 
 ## 5. Control Chart and Pareto Plot (2026-11-02)
@@ -458,7 +458,7 @@ Across Groups, Test Rate Within Groups.
 
 ### Decisions (Inferred where the tree is silent)
 
-* Kernels (JDoEStats `control.jl`, spec §13): constants d2 / d3 / c4 / d4
+* Kernels (QFStats `control.jl`, spec §13): constants d2 / d3 / c4 / d4
   from the normal range distribution; σ̂ by the average of Rᵢ/d2(nᵢ)
   (XBar-R), the average of sᵢ/c4(nᵢ) (XBar-S), the (median) moving range
   (IMR) or the overall standard deviation (Levey Jennings); limits center ±
@@ -528,12 +528,12 @@ freq, by); options)` with `sample_size`, `percent_scale`, `cum_percent_curve`,
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl` "Control Chart and Pareto" (64
+`packages/QFPlatforms/test/runtests.jl` "Control Chart and Pareto" (64
 assertions): XBar-R / XBar-S / IMR / EWMA / CUSUM / Presummarize / Levey
 Jennings / Run / P / NP / C / U reports against the kernels, the Limits and
 Parameters tables, phases, tests, capability with the chart sigma, OC curves,
 By groups, every script form and the error paths; Pareto counts, pooled
-ordering across groups, per-unit rates and scripts. JDoEPlatforms suite: 266
+ordering across groups, per-unit rates and scripts. QFPlatforms suite: 266
 assertions.
 
 ## 6. DOE (2026-11-02)
@@ -594,7 +594,7 @@ Fraction of Design Space Plot, Alias Terms, Define Factor Constraints.
 * Desktop Augment Design (2026-11-07): DOE menu opens the data-file picker;
   source table, column roles, bounds/levels, model, added runs, D/I criterion,
   preview, before/after rank and diagnostics, and a new augmented data table.
-  Typed requests call `JDoEStats.augment_design`; source and preview IDs protect
+  Typed requests call `QFStats.augment_design`; source and preview IDs protect
   stale operations. This is not yet exposed through the generic DOE launcher
   or the `DOE(Augment Design, ...)` scripting grammar.
 * Not implemented (reference-present, pending): Prediction
@@ -616,13 +616,13 @@ Fraction of Design Space Plot, Alias Terms, Define Factor Constraints.
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl` "DOE" (37 assertions): full
+`packages/QFPlatforms/test/runtests.jl` "DOE" (37 assertions): full
 factorial (columns, levels, scripts, 100 % D efficiency, power rows),
 screening 2^(5−2) with generators and aliasing, D-optimal custom design at
 100 %, CCD run count and axial text, DSD 13 runs, simplex centroid 7 runs,
 Latin hypercube 10 runs, table-defined factors, Evaluate Design on the full
 factorial (D = 100, zero fractional CI increase, identity correlations, zero
-alias matrix, scripts) and the error paths. JDoEPlatforms suite: 303
+alias matrix, scripts) and the error paths. QFPlatforms suite: 303
 assertions.
 
 ## 7. Partition (2026-11-02)
@@ -701,13 +701,13 @@ RSquare, Misclassification Rate, RMS Error, Validation Portion, Decision Tree
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl` "Partition" (26 assertions): the
+`packages/QFPlatforms/test/runtests.jl` "Partition" (26 assertions): the
 summary, node, Leaf Report, Column Contributions and Split History tables
 against the kernel, the Candidates outlines, the exact script with Initial
 Splits, a two-split tree, a nominal response (Fit Details, Response Prob /
 Counts), a validation column (Training / Validation rows, Validation RSquare
 history), Prune Worst, By groups with Split Best, and the error paths.
-JDoEPlatforms suite: 329 assertions.
+QFPlatforms suite: 329 assertions.
 
 ## 8. Profiler and Contour Profiler (2026-11-02)
 
@@ -779,12 +779,12 @@ need two or more continuous factors").
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl` "Profiler" (27 assertions): Current
+`packages/QFPlatforms/test/runtests.jl` "Profiler" (27 assertions): Current
 X / Current Y against `predict_at`, confidence limits, trace tables at the
 range ends, nominal traces, the plot spec, the exact `Term Value` script,
 two-response desirability with limits and importances, Maximize Desirability
 settings (x = 20, g = b) and the Overall row, the Contour Profiler tables, the
-5 × 5 surface, its script and the error paths. JDoEPlatforms suite: 356
+5 × 5 surface, its script and the error paths. QFPlatforms suite: 356
 assertions.
 
 ## 9. Survival family (2026-11-02)
@@ -902,11 +902,11 @@ vector or `:all`), `fixed`, `ci_method`, `criterion`, `interval_type`,
 
 ### Tests
 
-`packages/JDoEPlatforms/test/runtests.jl` "Survival family" (53 assertions):
+`packages/QFPlatforms/test/runtests.jl` "Survival family" (53 assertions):
 every table against the kernels (product-limit summary / quantiles / tests /
 per-group table, life distribution statistics / comparisons / Weibull
 parameters / profilers, Fit Life by X estimates / acceleration factor 1 at
 the baseline / quantiles, MCF and the power model, Crow-AMSAA estimates and
 goodness of fit, degradation Model Summary and crossings 10 / 5, the Nevada
 forecast counts and rows), the seven scripts and the error paths.
-JDoEPlatforms suite: 409 assertions. P3 is complete.
+QFPlatforms suite: 409 assertions. P3 is complete.

@@ -1,4 +1,4 @@
-using Test, JDoE, JDoEData, JDoEStats, JDoECore, JDoEPlatforms
+using Test, QingFeng, QFData, QFStats, QFCore, QFPlatforms
 using LinearAlgebra, Statistics
 
 @testset "observed design excludes rows and uses explicit region and Block" begin
@@ -71,34 +71,34 @@ isfile(joinpath(@__DIR__,"..","examples","bioprocess-timing","author-day14.jmp")
         end
     end
     # Settings and rows are reusable; no response or cache is consumed in evaluation.
-    JDoE.SESSION[] = Session(table, "paper", String[])
-    JDoE._desktop_clear_report!()
-    gen = JDoE._desktop_snapshot()["table_generation"]
-    source = JDoE._desktop_evaluate(Dict("table_generation"=>gen),"evaluate_design_source")
+    QingFeng.SESSION[] = Session(table, "paper", String[])
+    QingFeng._desktop_clear_report!()
+    gen = QingFeng._desktop_snapshot()["table_generation"]
+    source = QingFeng._desktop_evaluate(Dict("table_generation"=>gen),"evaluate_design_source")
     @test source["total_rows"] == 78 && source["excluded"] == 4
     request = Dict{String,Any}("table_generation"=>gen,
         "factors"=>[Dict("name"=>f.name,"low"=>-1,"high"=>1) for f in factors],
         "block"=>"Block","model"=>"rsm","samples"=>128,"language"=>"zh","save_setup"=>true)
-    done = JDoE._desktop_evaluate(request,"evaluate_design_run")
+    done = QingFeng._desktop_evaluate(request,"evaluate_design_run")
     @test done["runs"] == 74 && done["setup_saved"]
-    report = JDoE.LAST_REPORT[]
+    report = QingFeng.LAST_REPORT[]
     @test occursin("模型秩",render_text(report)) && occursin("逐行杠杆值",render_text(report))
-    @test JDoE._desktop_evaluate(request,"evaluate_design_run")["setup_saved"] == false
-    report = JDoE.LAST_REPORT[]
+    @test QingFeng._desktop_evaluate(request,"evaluate_design_run")["setup_saved"] == false
+    report = QingFeng.LAST_REPORT[]
     settings = deepcopy(table.metadata["existing_design_evaluation"])
     bad = merge(request,Dict("table_generation"=>gen+1))
-    @test_throws ArgumentError JDoE._desktop_evaluate(bad,"evaluate_design_run")
-    @test JDoE.LAST_REPORT[] === report && table.metadata["existing_design_evaluation"] == settings
-    @test_throws ArgumentError JDoE._desktop_evaluate(merge(request,Dict("rmse"=>0)),"evaluate_design_run")
-    @test JDoE.LAST_REPORT[] === report
+    @test_throws ArgumentError QingFeng._desktop_evaluate(bad,"evaluate_design_run")
+    @test QingFeng.LAST_REPORT[] === report && table.metadata["existing_design_evaluation"] == settings
+    @test_throws ArgumentError QingFeng._desktop_evaluate(merge(request,Dict("rmse"=>0)),"evaluate_design_run")
+    @test QingFeng.LAST_REPORT[] === report
     mktempdir() do directory
-        path = joinpath(directory,"evaluated.jdoe")
+        path = joinpath(directory,"evaluated.qf")
         save_table(table,path)
         restored = load_table(path)
         @test restored.metadata["existing_design_evaluation"] == settings
         @test restored.row_states.excluded == table.row_states.excluded
         @test isequal(restored["Titer"],table["Titer"])
     end
-    JDoE._desktop_clear_report!()
+    QingFeng._desktop_clear_report!()
 end
 flush(stdout)

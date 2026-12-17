@@ -14,7 +14,7 @@ function _desktop_excel(request, operation)
     if operation == "excel_import_source"
         _DESKTOP_EXCEL_PREVIEW[] = nothing
         _DESKTOP_EXCEL_SOURCE[] = nothing
-        sheets = _optional_call(:JDoEConnectors, :excel_sheet_names, path)
+        sheets = _optional_call(:QFConnectors, :excel_sheet_names, path)
         return Dict("path"=>supplied, "table_generation"=>generation, "sheets"=>sheets)
     end
     sheet = _desktop_string(request, "sheet")
@@ -24,7 +24,7 @@ function _desktop_excel(request, operation)
     show_all = _desktop_boolean(request, "show_all_rows"; default=true)
     key = Dict("path"=>supplied, "sheet"=>sheet, "settings"=>deepcopy(settings),
         "revision"=>revision, "table_generation"=>generation, "show_all_rows"=>show_all)
-    fingerprint() = open(io -> bytes2hex(JDoEData.SHA.sha256(io)), path)
+    fingerprint() = open(io -> bytes2hex(QFData.SHA.sha256(io)), path)
     if operation == "excel_import_preview"
         # A failed refresh must not leave an older preview eligible for import.
         previous = _DESKTOP_EXCEL_PREVIEW[]
@@ -33,7 +33,7 @@ function _desktop_excel(request, operation)
         cached = _DESKTOP_EXCEL_SOURCE[]
         if cached === nothing || cached.path != path || cached.sheet != sheet || cached.digest != digest
             _DESKTOP_EXCEL_SOURCE[] = nothing
-            source = _optional_call(:JDoEConnectors, :prepare_excel_import, path; sheet)
+            source = _optional_call(:QFConnectors, :prepare_excel_import, path; sheet)
             digest == fingerprint() || throw(ArgumentError("The Excel workbook changed while being read. Refresh the preview."))
             cached = (path=path, sheet=sheet, digest=digest, source=source)
             _DESKTOP_EXCEL_SOURCE[] = cached
@@ -44,7 +44,7 @@ function _desktop_excel(request, operation)
                 previous.key["table_generation"] == generation
             previous.table
         else
-            _optional_call(:JDoEConnectors, :read_excel_import, cached.source, settings)
+            _optional_call(:QFConnectors, :read_excel_import, cached.source, settings)
         end
         digest == fingerprint() || throw(ArgumentError("The Excel workbook changed while being read. Refresh the preview."))
         # Keep FFI payloads bounded; this affects the preview only, never import.
@@ -68,7 +68,7 @@ function _desktop_excel(request, operation)
         throw(ArgumentError("The Excel workbook changed after preview. Refresh the preview before importing."))
     end
     # All validation and reading has succeeded; publish exactly the reviewed data.
-    jdoe_add_recent(path)
+    qf_add_recent(path)
     SESSION[].table = preview.table
     SESSION[].source = path
     empty!(SESSION[].script)

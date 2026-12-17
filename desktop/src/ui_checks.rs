@@ -104,7 +104,7 @@ fn fit_report_horizontal_panels_fdr_delete_and_edit() {
 fn real_julia_fit_model_author78_report_and_relaunch() {
     let (engine,worker)=Engine::start();let mut app=Workbench::new(engine,false);
     let mut probe=Probe::new(&mut app);probe.size=[1800,1200];probe.settle(&mut app);
-    let path=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/bioprocess-timing/04_Log_Lactate_JMP全78行.jdoe");
+    let path=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/bioprocess-timing/04_Log_Lactate_JMP全78行.qf");
     app.submit(native!({"op":"open","path":path}));probe.settle(&mut app);
     assert_eq!(app.snapshot.columns.len(),100);assert_eq!(app.snapshot.page.total,78);assert_eq!(app.snapshot.rows_panel.excluded,0);
     let mut prefs=app.prefs.clone();prefs.locale=crate::i18n::Locale::SimplifiedChinese;app.apply_preferences(&probe.ctx,prefs);
@@ -133,7 +133,7 @@ fn real_julia_fit_model_author78_report_and_relaunch() {
 fn real_julia_fit_model_lactate_jmp_interactions_and_saved_model() {
     let (engine,worker)=Engine::start();let mut app=Workbench::new(engine,false);
     let mut probe=Probe::new(&mut app);probe.settle(&mut app);
-    let path=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/bioprocess-timing/02_训练与验证划分.jdoe");
+    let path=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/bioprocess-timing/02_训练与验证划分.qf");
     app.submit(native!({"op":"open","path":path}));probe.settle(&mut app);
     assert_eq!(app.snapshot.page.total,78);assert_eq!(app.snapshot.columns.len(),20);assert_eq!(app.snapshot.rows_panel.excluded,4);
     let raw=app.snapshot.page.rows.clone();let states=app.snapshot.page.states.clone();
@@ -169,15 +169,15 @@ fn real_julia_fit_model_lactate_jmp_interactions_and_saved_model() {
     assert!(app.snapshot.report_text.contains("74"));assert!(app.snapshot.report_text.contains("0.910377"),"{}",app.snapshot.report_text);
     assert_eq!(app.snapshot.rows_panel.excluded,4);assert_eq!(app.snapshot.page.states,states);
     for (a,b) in app.snapshot.page.rows.iter().zip(&raw) {assert_eq!(&a[..20],b);}
-    let saved=probe.config_dir.join("lactate.jdoe");app.submit(native!({"op":"save","path":saved}));probe.settle(&mut app);
+    let saved=probe.config_dir.join("lactate.qf");app.submit(native!({"op":"save","path":saved}));probe.settle(&mut app);
     app.submit(native!({"op":"open","path":saved}));probe.settle(&mut app);
     app.tab=Tab::Data;app.show_view(Tab::Data);app.launch_dialog("FitModel");probe.settle(&mut app);
     assert_eq!(app.fit_model.as_ref().unwrap().effects.len(),14);assert_eq!(app.fit_model.as_ref().unwrap().y,vec!["Log Lactate"]);
     let mut prefs=app.prefs.clone();prefs.locale=crate::i18n::Locale::SimplifiedChinese;app.apply_preferences(&probe.ctx,prefs);
     for _ in 0..4 {probe.draw(&mut app,Tab::Data,vec![]);}
     probe.modal_text("选择角色变量");probe.modal_text("构造模型效应");probe.capture("fit-model-restored-zh.png");
-    if let Some(dir)=std::env::var_os("JDOE_UI_EVIDENCE") {
-        let output=PathBuf::from(dir).parent().unwrap().join("lactate.jdoe");std::fs::copy(&saved,output).unwrap();
+    if let Some(dir)=std::env::var_os("QF_UI_EVIDENCE") {
+        let output=PathBuf::from(dir).parent().unwrap().join("lactate.qf");std::fs::copy(&saved,output).unwrap();
     }
     app.fit_model=None;drop(app);worker.join().unwrap();
 }
@@ -224,7 +224,7 @@ fn real_julia_column_info_apply_rename_failure_and_persistence() {
     let mut app = Workbench::new(engine, false);
     let mut probe = Probe::new(&mut app);
     probe.settle(&mut app);
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/bioprocess-timing/02_训练与验证划分.jdoe");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/bioprocess-timing/02_训练与验证划分.qf");
     app.submit(native!({"op":"open","path":path}));
     probe.settle(&mut app);
     assert_eq!(app.snapshot.page.total, 78);
@@ -284,7 +284,7 @@ fn real_julia_column_info_apply_rename_failure_and_persistence() {
     for _ in 0..3 { probe.draw(&mut app, Tab::Data, vec![]); }
     probe.modal_text("训练与验证区组");
     probe.capture("column-info-applied-zh.png");
-    let saved = probe.config_dir.join("column-info.jdoe");
+    let saved = probe.config_dir.join("column-info.qf");
     app.submit(native!({"op":"save","path":saved})); probe.settle(&mut app);
     let script = app.snapshot.script.clone();
     for _ in 0..3 { probe.draw(&mut app, Tab::Data, vec![]); }
@@ -398,7 +398,7 @@ fn real_julia_red_triangle_menus_formula_and_persistence() {
     app.submit(native!({"op":"row_menu","action":"color","value":2,"table_generation":generation}));probe.settle(&mut app);
     assert_eq!(app.snapshot.page.colors,vec![2,2,2]);
     app.submit(native!({"op":"table_options","action":"set","key":"compress","value":true,"table_generation":generation}));probe.settle(&mut app);
-    let path=probe.config_dir.join("triangles.jdoe");
+    let path=probe.config_dir.join("triangles.qf");
     app.submit(native!({"op":"save","path":path}));probe.settle(&mut app);
     app.submit(native!({"op":"open","path":path}));probe.settle(&mut app);
     assert!(app.error.is_empty(),"{}",app.error);assert!(!app.dirty);
@@ -471,7 +471,7 @@ impl Probe {
 
     fn new(app: &mut Workbench) -> Self {
         let config_dir = std::env::temp_dir().join(format!(
-            "jdoe-ui-{}-{}",
+            "qingfeng-ui-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -635,7 +635,7 @@ impl Probe {
         crate::table_corner::regions(egui::Rect::from_min_size(origin,egui::vec2(width,height)),title_height)
     }
     fn capture(&mut self, name: &str) {
-        if let Some(path) = std::env::var_os("JDOE_UI_EVIDENCE") {
+        if let Some(path) = std::env::var_os("QF_UI_EVIDENCE") {
             let path = PathBuf::from(path);
             std::fs::create_dir_all(&path).unwrap();
             let mut output = self.output.clone();
@@ -709,7 +709,7 @@ fn paged_column_autofit_reads_later_pages_without_changing_table_or_selection() 
     let mut app=Workbench::new(engine,false);requests.try_recv().unwrap();app.ready=true;app.busy=false;
     let mut probe=Probe::new(&mut app);grid_fixture(&mut app,2,100);app.snapshot.page.total=2050;
     app.snapshot.columns[0].data_type="Character".into();app.snapshot.table_generation=8;
-    app.snapshot.report.ok=true;app.saved_path=Some("/tmp/keep.jdoe".into());
+    app.snapshot.report.ok=true;app.saved_path=Some("/tmp/keep.qf".into());
     for _ in 0..4 {probe.draw(&mut app,Tab::Data,vec![]);}
     let before=app.column_widths["Column 1"];
     let pos=probe.grid_text("Column 1").center()+egui::vec2(before/2.0,0.0);
@@ -966,7 +966,7 @@ fn real_julia_excel_import_two_pages_save_reopen() {
     probe.double_click(&mut app,Tab::Data,pos);
     assert!(app.rename.is_none() && app.column_widths["Block"]<width);
     probe.capture("table-autofit-zh.png");
-    let saved=probe.config_dir.join("raw-imported.jdoe");
+    let saved=probe.config_dir.join("raw-imported.qf");
     app.submit(native!({"op":"save","path":saved}));probe.settle(&mut app);
     let rows=app.snapshot.page.rows.clone();
     app.open_path(saved.to_string_lossy().into_owned());probe.settle(&mut app);
@@ -1027,7 +1027,7 @@ fn real_julia_existing_design_paper_evaluation_and_saved_setup() {
     let path=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/bioprocess-timing/author-day14.jmp");
     app.submit(native!({"op":"open","path":path}));probe.settle(&mut app);
     app.submit(native!({"op":"row_filter_apply","column":"Type","comparison":"eq","value":"Validation","action":"exclude"}));probe.settle(&mut app);
-    let saved=probe.config_dir.join("paper-evaluation.jdoe");
+    let saved=probe.config_dir.join("paper-evaluation.qf");
     app.submit(native!({"op":"save","path":saved}));probe.settle(&mut app);
     open_evaluation(&mut probe,&mut app);probe.settle(&mut app);
     for _ in 0..3 {probe.draw(&mut app,Tab::Data,vec![]);}
@@ -1052,7 +1052,7 @@ fn real_julia_existing_design_paper_evaluation_and_saved_setup() {
     assert_eq!(app.snapshot.page.total,78);assert_eq!(app.snapshot.rows_panel.excluded,4);
     for _ in 0..3 {probe.draw(&mut app,Tab::Report,vec![]);}
     probe.capture("existing-design-report-zh.png");
-    if let Some(directory)=std::env::var_os("JDOE_UI_EVIDENCE") {
+    if let Some(directory)=std::env::var_os("QF_UI_EVIDENCE") {
         let directory=PathBuf::from(directory);
         for (path,name) in app.snapshot.plot_paths.iter().zip(["existing-design-leverage.png","existing-design-fds.png","existing-design-correlations.png"]) {
             std::fs::copy(path.strip_prefix("file://").unwrap_or(path),directory.join(name)).unwrap();
@@ -1160,8 +1160,8 @@ fn real_julia_row_filter_validation_save_reopen_and_fit() {
     let mut app = Workbench::new(engine, false);
     let mut probe = Probe::new(&mut app);
     probe.settle(&mut app);
-    let path = std::env::var_os("JDOE_JMP_CASE_PATH").map(PathBuf::from).unwrap_or_else(||
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../packages/JDoEData/test/fixtures/jmp_format7_subset.jmp"));
+    let path = std::env::var_os("QF_JMP_CASE_PATH").map(PathBuf::from).unwrap_or_else(||
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../packages/QFData/test/fixtures/jmp_format7_subset.jmp"));
     app.submit(native!({"op":"open","path":path})); probe.settle(&mut app);
     assert_eq!(app.snapshot.page.total, 78);
     assert_eq!(app.snapshot.rows_panel.excluded, 0);
@@ -1187,7 +1187,7 @@ fn real_julia_row_filter_validation_save_reopen_and_fit() {
     probe.text("匹配: 4 / 78   已排除: 4"); probe.capture("row-filter-validation-zh.png");
     let pos = probe.text("关闭").center(); probe.click(&mut app, Tab::Data, pos);
     assert!(app.row_filter.is_none());
-    let saved = probe.config_dir.join("validation-excluded.jdoe");
+    let saved = probe.config_dir.join("validation-excluded.qf");
     app.submit(native!({"op":"save","path":saved})); probe.settle(&mut app);
     app.submit(native!({"op":"open","path":saved})); probe.settle(&mut app);
     assert_eq!(app.snapshot.rows_panel.excluded, 4); assert_eq!(app.snapshot.page.total, 78);
@@ -1451,7 +1451,7 @@ fn window_list_filters_kinds_selects_and_closes() {
 fn recent_files_pin_filter_menu_and_remove() {
     let (mut app, requests) = app();
     let mut probe = Probe::new(&mut app);
-    let directory = std::env::temp_dir().join(format!("jdoe-recent-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("qingfeng-recent-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let file = |name: &str| directory.join(name).to_string_lossy().into_owned();
     for name in ["Zinc.csv", "alpha.csv", "fit.jl"] {
@@ -1897,7 +1897,7 @@ fn row_context_deletes_selection_and_remaps_active_cell_without_losing_save_path
     app.snapshot.page.states[1] = "S".into();
     app.snapshot.page.states[3] = "S".into();
     app.snapshot.rows_panel.selected = 2;
-    app.saved_path = Some("existing.jdoe".into());
+    app.saved_path = Some("existing.qf".into());
     app.select_cell(5, 1);
     for _ in 0..3 {
         probe.draw(&mut app, Tab::Data, vec![]);
@@ -1944,7 +1944,7 @@ fn row_context_deletes_selection_and_remaps_active_cell_without_losing_save_path
         .unwrap();
     app.receive(&probe.ctx);
     assert_eq!(app.selected_cell, Some((3, 1)));
-    assert_eq!(app.saved_path.as_deref(), Some("existing.jdoe"));
+    assert_eq!(app.saved_path.as_deref(), Some("existing.qf"));
     assert!(app.dirty);
     probe.draw(&mut app, Tab::Data, vec![]);
     probe.capture("deleted-rows.png");
@@ -2138,7 +2138,7 @@ fn real_julia_click_grow_drag_select_and_custom_design_make_table() {
         probe.draw(&mut app, Tab::Data, vec![]);
     }
     probe.capture("row-drag-selection.png");
-    app.submit(native!({"op":"save","path":probe.config_dir.join("keep.jdoe")}));
+    app.submit(native!({"op":"save","path":probe.config_dir.join("keep.qf")}));
     probe.settle(&mut app);
     let generation = app.snapshot.table_generation;
     for _ in 0..3 {
@@ -2224,9 +2224,9 @@ fn real_julia_click_grow_drag_select_and_custom_design_make_table() {
     assert!(app.dirty);
     assert!(app.saved_path.is_none());
     assert!(app.data_open);
-    app.submit(native!({"op":"save","path":probe.config_dir.join("custom.jdoe")}));
+    app.submit(native!({"op":"save","path":probe.config_dir.join("custom.qf")}));
     probe.settle(&mut app);
-    app.submit(native!({"op":"open","path":probe.config_dir.join("custom.jdoe")}));
+    app.submit(native!({"op":"open","path":probe.config_dir.join("custom.qf")}));
     probe.settle(&mut app);
     assert_eq!(app.snapshot.page.total, 4);
     assert!(
@@ -2248,14 +2248,14 @@ fn making_a_design_table_preserves_unsaved_data_when_cancelled() {
     let (mut app, requests) = app();
     grid_fixture(&mut app, 2, 3);
     app.dirty = true;
-    app.saved_path = Some("keep.jdoe".into());
+    app.saved_path = Some("keep.qf".into());
     app.submit(native!({"op":"custom_design_table","preview_id":1}));
     assert!(app.confirm_replace.is_some());
     assert!(requests.try_recv().is_err());
     app.resolve_replace(ReplaceChoice::Cancel);
     assert!(requests.try_recv().is_err());
     assert_eq!(app.snapshot.page.total, 3);
-    assert_eq!(app.saved_path.as_deref(), Some("keep.jdoe"));
+    assert_eq!(app.saved_path.as_deref(), Some("keep.qf"));
     assert!(app.dirty);
 }
 
@@ -2332,7 +2332,7 @@ fn real_julia_custom_complete_constraints_simulation_and_reopen() {
         let parse=|i:usize|row[i].parse::<f64>().unwrap();
         assert!((parse(y)-(5.0+2.0*parse(x)+3.0*parse(z))).abs()<1e-8);
     }
-    let path=probe.config_dir.join("custom-complete.jdoe");
+    let path=probe.config_dir.join("custom-complete.qf");
     app.submit(native!({"op":"save","path":path}));probe.settle(&mut app);
     app.submit(native!({"op":"open","path":path}));probe.settle(&mut app);
     let table_generation=app.snapshot.table_generation;
@@ -2388,14 +2388,14 @@ fn easy_doe_opens_from_home_and_export_respects_unsaved_table() {
     app.active_request = None;
     grid_fixture(&mut app, 2, 3);
     app.dirty = true;
-    app.saved_path = Some("keep.jdoe".into());
+    app.saved_path = Some("keep.qf".into());
     app.submit(native!({"op":"easy_doe_export","preview_id":1}));
     assert!(app.confirm_replace.is_some());
     assert!(requests.try_recv().is_err());
     app.resolve_replace(ReplaceChoice::Cancel);
     assert!(requests.try_recv().is_err());
     assert_eq!(app.snapshot.page.total, 3);
-    assert_eq!(app.saved_path.as_deref(), Some("keep.jdoe"));
+    assert_eq!(app.saved_path.as_deref(), Some("keep.qf"));
 }
 
 #[test]
@@ -2419,7 +2419,7 @@ fn easy_guided_choices_history_flexible_mode_and_small_window() {
     // Each factor tip expands without changing the definition or the other tips.
     let tip = probe.text("显示提示").center();
     probe.click(&mut app, Tab::EasyDoe, tip);
-    let example = "例如，因子“温度”的范围在 30 到 50 之间。对于每次试验，该因子的最佳水平由 JDoE 确定。";
+    let example = "例如，因子“温度”的范围在 30 到 50 之间。对于每次试验，该因子的最佳水平由 QingFeng 确定。";
     let expanded = probe.text(example).center();
     probe.text("显示提示");
     assert!(requests.try_recv().is_err());
@@ -2767,7 +2767,7 @@ fn easy_definition_menus_open_five_file_actions_and_model_tab_submits() {
                 let sent = requests.try_recv().unwrap();
                 assert_eq!(sent["op"], op);
                 assert_eq!(sent["part"], part);
-                assert!(sent["path"].as_str().unwrap().ends_with("responses.jdoe"));
+                assert!(sent["path"].as_str().unwrap().ends_with("responses.qf"));
                 app.busy = false;
                 app.active_request = None;
             } else {
@@ -2810,7 +2810,7 @@ fn augment_menu_opens_file_picker_and_cancellation_preserves_data() {
     assert!(requests.try_recv().is_err());
     grid_fixture(&mut app, 2, 3);
     app.dirty = true;
-    app.saved_path = Some("keep.jdoe".into());
+    app.saved_path = Some("keep.qf".into());
     for request in [native!({"op":"augment_design_open","path":"design.csv"}),
                     native!({"op":"augment_design_table","source_id":1,"preview_id":1})] {
         app.submit(request);
@@ -2819,7 +2819,7 @@ fn augment_menu_opens_file_picker_and_cancellation_preserves_data() {
         app.resolve_replace(ReplaceChoice::Cancel);
         assert!(app.dirty);
         assert_eq!(app.snapshot.page.total, 3);
-        assert_eq!(app.saved_path.as_deref(), Some("keep.jdoe"));
+        assert_eq!(app.saved_path.as_deref(), Some("keep.qf"));
     }
 }
 
@@ -2857,10 +2857,10 @@ fn real_julia_easy_partial_files_and_native_replies() {
     let prediction = call(native!({"op":"easy_doe_predict", "preview_id":id, "response":"Y",
         "settings":{"X1":"1", "X2":"1"}}));
     assert!((prediction["prediction"].as_f64().unwrap()-17.0).abs() < 0.03);
-    let dir = std::env::temp_dir().join(format!("jdoe-native-easy-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("qingfeng-native-easy-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     for part in ["responses", "factors"] {
-        let path = dir.join(format!("{part}.jdoe"));
+        let path = dir.join(format!("{part}.qf"));
         call(native!({"op":"easy_doe_definition_save", "part":part, "path":path,
             "responses":responses, "factors":factors}));
         let loaded = call(native!({"op":"easy_doe_definition_load", "part":part, "path":path,
@@ -2870,7 +2870,7 @@ fn real_julia_easy_partial_files_and_native_replies() {
         assert_eq!(easy.stage, 0);
     }
     call(native!({"op":"easy_doe_export", "preview_id":id}));
-    let path = dir.join("design.jdoe");
+    let path = dir.join("design.qf");
     call(native!({"op":"save", "path":path}));
     let loaded = call(native!({"op":"easy_doe_load_design", "path":path}));
     assert_eq!(loaded["preview"]["rows"], preview["rows"]);
@@ -2947,7 +2947,7 @@ fn real_julia_augment_file_to_appended_table() {
     assert_eq!(app.snapshot.page.rows[0][yi].parse::<f64>().unwrap(), 10.0);
     assert_eq!(app.snapshot.page.rows[1][yi].parse::<f64>().unwrap(), 12.0);
     assert!(app.snapshot.page.rows[2..].iter().all(|r| r[yi].is_empty()));
-    let native = probe.config_dir.join("augmented.jdoe");
+    let native = probe.config_dir.join("augmented.qf");
     app.submit(native!({"op":"save","path":native}));
     probe.settle(&mut app);
     app.submit(native!({"op":"open","path":native}));
@@ -3103,7 +3103,7 @@ fn real_julia_easy_doe_entry_prediction_and_jmp_case() {
         .position(|s| s == "Y")
         .unwrap();
     assert!(app.snapshot.page.rows.iter().all(|r| !r[yi].is_empty()));
-    let path = probe.config_dir.join("easy.jdoe");
+    let path = probe.config_dir.join("easy.qf");
     app.submit(native!({"op":"save","path":path}));
     probe.settle(&mut app);
     app.submit(native!({"op":"open","path":path}));
@@ -3117,7 +3117,7 @@ fn real_julia_easy_doe_entry_prediction_and_jmp_case() {
         probe.draw(&mut app, Tab::EasyDoe, vec![]);
     }
     probe.capture("easy-doe-report-zh.png");
-    if let Some(case) = std::env::var_os("JDOE_CASE_JMP") {
+    if let Some(case) = std::env::var_os("QF_CASE_JMP") {
         app.submit(native!({"op":"open","path":PathBuf::from(case)}));
         probe.settle(&mut app);
         assert_eq!(app.snapshot.page.total, 78);
@@ -3128,9 +3128,9 @@ fn real_julia_easy_doe_entry_prediction_and_jmp_case() {
             probe.draw(&mut app, Tab::Data, vec![]);
         }
         probe.capture("bioprocess-jmp-case.png");
-        app.submit(native!({"op":"save","path":probe.config_dir.join("case.jdoe")}));
+        app.submit(native!({"op":"save","path":probe.config_dir.join("case.qf")}));
         probe.settle(&mut app);
-        app.submit(native!({"op":"open","path":probe.config_dir.join("case.jdoe")}));
+        app.submit(native!({"op":"open","path":probe.config_dir.join("case.qf")}));
         probe.settle(&mut app);
         assert_eq!(app.snapshot.columns.len(), 99);
         assert_eq!(app.snapshot.page.total, 78);
@@ -3362,7 +3362,7 @@ fn real_julia_table_filter_and_row_editor() {
     let pos=probe.modal_text("▶").center();probe.click(&mut app,Tab::Data,pos);probe.settle(&mut app);
     assert_eq!(app.row_editor.as_ref().unwrap().row,17);
     app.row_editor=None;app.table_filter=None;
-    let path=probe.config_dir.join("edited-view.jdoe");
+    let path=probe.config_dir.join("edited-view.qf");
     app.submit(native!({"op":"save","path":path.to_string_lossy().as_ref()}));probe.settle(&mut app);
     app.open_path(path.to_string_lossy().into_owned());probe.settle(&mut app);
     assert_eq!(app.snapshot.page.rows[15][4],"0.25");assert_eq!(app.snapshot.filter_views.len(),1);
@@ -3420,8 +3420,8 @@ fn real_julia_global_data_filter_from_raw_excel_save_reopen_fit_and_restore() {
     assert_eq!(app.snapshot.page.total, 78);
     assert_eq!(app.snapshot.columns.len(), 20);
     let raw = app.snapshot.page.rows.clone();
-    let saved = std::env::var_os("JDOE_DATA_FILTER_OUTPUT").map(PathBuf::from)
-        .unwrap_or_else(|| probe.config_dir.join("02_训练与验证划分.jdoe"));
+    let saved = std::env::var_os("QF_DATA_FILTER_OUTPUT").map(PathBuf::from)
+        .unwrap_or_else(|| probe.config_dir.join("02_训练与验证划分.qf"));
     // Start from a saved baseline so opening and previewing must keep it clean.
     app.submit(native!({"op":"save","path":saved})); probe.settle(&mut app);
     assert!(!app.dirty);
@@ -3663,7 +3663,7 @@ fn real_julia_table_statistics_header_and_row_formula_save_reopen() {
     for _ in 0..3 {probe.draw(&mut app,Tab::Home,vec![]);probe.settle(&mut app);}
     let pos=probe.modal_text("导入").center();probe.click(&mut app,Tab::Home,pos);probe.settle(&mut app);
     app.submit(native!({"op":"cycle_modeling_type","column":"Bioreactor"}));probe.settle(&mut app);
-    let path=probe.config_dir.join("table-statistics.jdoe");
+    let path=probe.config_dir.join("table-statistics.qf");
     app.submit(native!({"op":"save","path":path}));probe.settle(&mut app);
     probe.size=[2400,1250];
     for col in &app.snapshot.columns {app.column_widths.insert(col.name.clone(),90.0);}
@@ -3761,7 +3761,7 @@ fn global_filter_flushes_latest_modes_before_save_and_retains_failed_close() {
     filter.add("Block"); filter.include = true;
     filter.terms[0].values = vec!["v:0".into()]; filter.changed();
     filter.terms[0].values.push("v:1".into()); filter.changed();
-    app.submit(native!({"op":"save","path":"saved.jdoe"}));
+    app.submit(native!({"op":"save","path":"saved.qf"}));
     assert!(requests.try_recv().is_err());
     replies.send(response("refresh", true, None, app.snapshot.clone())).unwrap();
     app.receive(&probe.ctx);
@@ -3894,9 +3894,9 @@ fn menu_bar_follows_reference_order_separators_and_states() {
         }
     };
     let cases: [(&str, &str, &[&str], Option<(&str, &[&str])>); 12] = [
-        ("文件(F)", "file", &["新建(N)", "打开(O)...", "快速打开(Q)", "导入多个文件...", "连接至", "关闭(C)", "保存(S)", "另存为(A)...", "恢复", "导出...", "发布", "从 Internet 打开...", "首选项(F)", "打印(P)...", "打印预览(V)", "页面设置(G)...", "最近使用的文件(E)", "保存会话脚本...", "退出 JDoE(X)"], None),
+        ("文件(F)", "file", &["新建(N)", "打开(O)...", "快速打开(Q)", "导入多个文件...", "连接至", "关闭(C)", "保存(S)", "另存为(A)...", "恢复", "导出...", "发布", "从 Internet 打开...", "首选项(F)", "打印(P)...", "打印预览(V)", "页面设置(G)...", "最近使用的文件(E)", "保存会话脚本...", "退出 QingFeng(X)"], None),
         ("编辑(E)", "edit", &["撤销(U)", "恢复(R)", "剪切(T)", "复制(C)", "以全精度复制", "带列名一起复制", "粘贴(P)", "带列名一起粘贴", "清除", "编辑", "全选(A)", "将选定内容另存为...", "搜索(H)", "记录(J)"], None),
-        ("表(T)", "tables", &["汇总", "子集", "排序", "堆叠", "拆分", "转置", "连接", "更新", "拼接", "JDoE 查询生成器", "缺失数据模式", "比较数据表", "匿名"], None),
+        ("表(T)", "tables", &["汇总", "子集", "排序", "堆叠", "拆分", "转置", "连接", "更新", "拼接", "QingFeng 查询生成器", "缺失数据模式", "比较数据表", "匿名"], None),
         ("行(R)", "rows", &["隐藏和排除", "排除/撤销排除", "隐藏/撤销隐藏", "添加标签/撤销标签", "着色", "标记", "下一选定行", "上一选定行", "行选择", "清除行状态", "清除选定行状态", "按列设定颜色或标记...", "行编辑器", "删除行", "添加行...", "移动行...", "数据过滤器"], None),
         ("列(C)", "cols", &["新建列...", "列选择", "列重新排序", "列信息...", "列管理器", "标准化特性...", "预选择角色", "公式...", "添加标签/撤销标签", "滚动锁定/撤销锁定", "隐藏/撤销隐藏", "排除/撤销排除", "用于标记", "重新编码...", "实用工具", "列名称", "清除单元格颜色", "重置显示宽度", "组合列", "取消组合列", "展开所有列组", "折叠所有列组", "删除列"],
             Some(("实用工具", &["压缩选定列", "生成文本列...", "生成指示符列...", "组合列...", "生成分箱公式...", "通过文本匹配新建列...", "标签转换为代码...", "代码转换为标签..."]))),
@@ -3906,17 +3906,17 @@ fn menu_bar_follows_reference_order_separators_and_states() {
             Some(("质量和过程", &["控制图生成器", "控制图", "模型驱动的多元控制图", "过程筛选", "过程能力", "测量系统分析", "变异性/计数量具图", "Pareto 图", "关系图", "管理限值", "OC 曲线"]))),
         ("图形(G)", "graph", &["图形生成器", "气泡图", "散点图矩阵", "平行图", "方格图", "三维散点图", "等高线图", "三元图", "曲面图", "刻画器", "等高线刻画器", "混料刻画器", "定制刻画器", "Excel 刻画器"], None),
         ("工具(O)", "tools", &["箭头", "帮助", "选择", "抓手", "笔刷", "套索", "放大镜", "十字准线", "标尺", "注释", "线条", "多边形", "简单形状"], None),
-        ("视图(V)", "view", &["JDoE 起始页(J)", "主窗口(H)", "窗口列表(W)", "日志(L)", "重新调用最后一个平台(R)", "状态栏(S)", "工具栏(T)", "正在运行的查询", "插件(A)...", "定制"],
+        ("视图(V)", "view", &["QingFeng 起始页(J)", "主窗口(H)", "窗口列表(W)", "日志(L)", "重新调用最后一个平台(R)", "状态栏(S)", "工具栏(T)", "正在运行的查询", "插件(A)...", "定制"],
             Some(("工具栏(T)", &["SAS", "报表", "笔记本", "表", "分析", "工具", "脚本编辑器", "入门", "实验设计", "数据表", "数据表列表", "图形", "文件编辑", "项目", "应用程序生成器", "主窗口", "显示文本标签", "恢复工具栏(R)"]))),
         ("窗口(W)", "window", &["新建数据视图(N)", "显示", "全部关闭(C)", "全部最小化(M)", "全部还原(E)", "全部移至前面(F)", "排列(A)", "组合窗口...", "移至项目/从项目移动...", "刷新(R)", "字体大小", "设置标题(T)", "移至最后(B)", "隐藏(H)", "撤销隐藏(U)"], None),
-        ("帮助(H)", "help", &["搜索 JDoE", "JDoE 联机帮助", "帮助工具", "快速入门", "JDoE 功能", "学习 JDoE", "JDoE 用户社区", "JDoE Marketplace", "JDoE 中的新功能", "样本数据文件夹", "样本索引", "脚本索引", "My JDoE", "取消授权...", "关于 JDoE(A)"], None),
+        ("帮助(H)", "help", &["搜索 QingFeng", "QingFeng 联机帮助", "帮助工具", "快速入门", "QingFeng 功能", "学习 QingFeng", "QingFeng 用户社区", "QingFeng Marketplace", "QingFeng 中的新功能", "样本数据文件夹", "样本索引", "脚本索引", "My QingFeng", "取消授权...", "关于 QingFeng(A)"], None),
     ];
     for (title, name, labels, cascade) in cases {
         let pos = probe.text(title).center();
         probe.click(&mut app, Tab::Design, pos);
         ordered(&probe, labels);
         // Reference rows are 32 px apart, or 37–38 px across a separator.
-        // At JDoE's 13-point menu font those measurements map to 23 and 28.
+        // At QingFeng's 13-point menu font those measurements map to 23 and 28.
         let gaps: &[(&str, &str, f32)] = match name {
             "file" => &[("新建(N)", "打开(O)...", 28.0), ("打开(O)...", "快速打开(Q)", 23.0)],
             "rows" => &[("标记", "下一选定行", 28.0), ("上一选定行", "行选择", 23.0)],
@@ -3925,7 +3925,7 @@ fn menu_bar_follows_reference_order_separators_and_states() {
             "analyze" => &[("以 X 拟合 Y", "制表", 28.0), ("拟合模型", "预测建模", 28.0)],
             "tools" => &[("选择", "抓手", 28.0)],
             "window" => &[("移至项目/从项目移动...", "刷新(R)", 28.0)],
-            "help" => &[("搜索 JDoE", "JDoE 联机帮助", 28.0)],
+            "help" => &[("搜索 QingFeng", "QingFeng 联机帮助", 28.0)],
             _ => &[],
         };
         for &(above, below, expected) in gaps {
@@ -4004,7 +4004,7 @@ fn menu_bar_window_class_visibility_cascades_and_window_commands() {
     );
     let publish_items = find_sub(&file, "Publish");
     assert!(publish_items.iter().all(|l| !l.contains("JMP")));
-    assert!(publish_items.iter().any(|l| l == "Publish Reports to JDoE Live..."));
+    assert!(publish_items.iter().any(|l| l == "Publish Reports to QingFeng Live..."));
     assert_eq!(
         find_sub(&file, "Internet Open..."),
         vec!["Web Page...", "Google Sheets..."]
