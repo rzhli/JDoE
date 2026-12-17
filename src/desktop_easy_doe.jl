@@ -378,7 +378,7 @@ function _desktop_easy_doe(request, operation)
         for model in ("main", "partial_interactions", "interactions", "rsm")
             try
                 spec, _ = _easy_spec(request, model)
-                # A transparent recommendation, not JMP's proprietary design selection.
+                # A transparent recommendation based on the design specification.
                 recommended = max(spec.parameters + 2, 2spec.parameters)
                 push!(models, Dict("key" => model, "parameters" => spec.parameters,
                     "minimum_runs" => spec.parameters + (model == "partial_interactions" ? 2 : 1), "recommended_runs" => recommended))

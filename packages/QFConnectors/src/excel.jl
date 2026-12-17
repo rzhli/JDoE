@@ -1,7 +1,6 @@
 # ---------------------------------------------------------------------------
 # Excel (.xlsx) connector — `XLSX.jl` underneath, with a tolerance fallback:
-# JMP-written workbooks may omit the `r` attribute on <row> elements
-# (observed in `Samples/Import Data/Restaurant Tips.xlsx`, 158/158 rows) and
+# some exported workbooks omit the `r` attribute on <row> elements, and
 # XLSX.jl's streaming reader rejects those. We repackage the workbook in
 # memory with sequential row numbers and read the copy.
 #
@@ -13,8 +12,8 @@
 # ---------------------------------------------------------------------------
 
 # Insert the `r` attributes XLSX.jl insists on, for every <row> and <c>
-# element that lacks one (the JMP-written workbook omits both; cells are in
-# document order, so columns number sequentially with the row number).
+# element that lacks one (cells are in document order, so columns number
+# sequentially with the row number).
 _col_letters(n::Int) = n <= 26 ? string(Char(Int('A') + n - 1)) :
                        _col_letters((n - 1) ÷ 26) * string(Char(Int('A') + (n - 1) % 26))
 

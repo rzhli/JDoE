@@ -1,5 +1,5 @@
 # ---------------------------------------------------------------------------
-# Workflow (.qfflow) — a recorded step sequence (reference `.jmpflow`).
+# Workflow (.qfflow) — a recorded step sequence.
 #
 # The reference document is one `Workflow( ... )` call: `References(...)`
 # declares the tables/columns the steps touch, `Assets(...)` embeds data
@@ -219,7 +219,7 @@ end
 """
     workflow_from_text(text) -> Workflow
 
-Parse workflow document text (the reference `.jmpflow` shape or a file
+Parse workflow document text written by `save_workflow`.
 written by `save_workflow`).
 """
 function workflow_from_text(text::AbstractString)
@@ -337,7 +337,7 @@ end
 """
     load_workflow(path) -> Workflow
 
-Read a `.qfflow` file (or a reference `.jmpflow` document).
+Read a `.qfflow` workflow document.
 """
 load_workflow(path::AbstractString) = workflow_from_text(_read_doc_text(path))
 

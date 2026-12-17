@@ -1,5 +1,5 @@
 # Design construction and evaluation: full factorial counts and patterns, the
-# reference 2^(5-2) pattern set ("Reactor 8 Runs.jmp"), resolutions and
+# reference 2^(5-2) pattern set, resolutions and
 # aliasing, Plackett-Burman orthogonality, CCD axial values and Box-Behnken
 # structure, D-/I-optimal custom designs, Evaluate Design diagnostics.
 using Distributions
@@ -69,7 +69,7 @@ using LinearAlgebra
               [(8, "Fractional Factorial", 3), (16, "Fractional Factorial", 5), (12, "Plackett-Burman", 3), (32, "Full Factorial", nothing)]
         d = screening_design(five; choice = 1, responses = [y], seed = 23456)
         @test d.info[:runs] == 8 && d.info[:resolution] == 3 && d.label == "Fractional Factorial"
-        reference = Set(["++−−−", "−++−+", "+−+−−", "−+−+−", "−−++−", "−−−−+", "+++++", "+−−++"])   # Reactor 8 Runs.jmp
+        reference = Set(["++−−−", "−++−+", "+−+−−", "−+−+−", "−−++−", "−−−−+", "+++++", "+−−++"])
         @test Set(d.patterns) == reference
         @test d.info[:generators] == ["Temperature = Feed Rate*Catalyst*Stir Rate", "Concentration = Catalyst*Stir Rate"]
         @test length(d.info[:defining_relation]) == 3

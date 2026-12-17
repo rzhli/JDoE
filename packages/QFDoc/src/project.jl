@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
 # Project (.qfprj) — tables plus a window layout.
 #
-# Observed grammar (`Samples/Projects/Pizza.jmpprj`):
+# Project (.qfprj) document grammar:
 #   /* header */
 #   New Project(
 #       Run Script( Open( "path", Set Window ID( "uuid" ) ); ... ),
@@ -196,7 +196,7 @@ end
 """
     project_from_text(text; name) -> Project
 
-Parse project document text (the reference `.jmpprj` shape or a file written
+Parse project document text written by `save_project`.
 by `save_project`).
 """
 function project_from_text(text::AbstractString; name::AbstractString = "Project")
@@ -239,7 +239,7 @@ end
 """
     load_project(path; name) -> Project
 
-Read a `.qfprj` file (or a reference `.jmpprj` project text).
+Read a `.qfprj` project file.
 """
 function load_project(path::AbstractString; name::AbstractString = _table_name(path))
     return project_from_text(_read_doc_text(path; zip_entry = "project.jsl"); name = name)

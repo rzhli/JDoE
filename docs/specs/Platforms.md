@@ -4,7 +4,7 @@ Every platform is `run_platform(platform, dt, roles; options…)` returning an
 `AnalysisReport` (report tree + `PlotSpec` placeholders + the reproducing
 script statement). The report titles, table columns and the script grammar
 follow the reference's string table and the scripts embedded in its sample
-tables (`strings` on `Samples/Data/*.jmp` exposes them); where the installed
+tables (sample table scripts expose them); where the installed
 tree is silent the choice is marked *Inferred*. Tests assert on the tree
 (titles, columns, values), never on rendered strings.
 
@@ -428,7 +428,7 @@ Sample scripts: `Control Chart( Chart Col( Height, XBar, R ), Sample Size( 5 ),
 K Sigma( 3 ) )`, `Chart Col( Height, XBar( Box Plots ) )`, `KSigma( 3 )`,
 `Chart Col( :Sample Red, NP( Avg( ppp ) ) )` (`demoSixQualityGraphs.jsl`,
 `demoRedBeads.jsl`); `Pareto Plot()` and `Control Chart Builder()` launches in
-`JMPStarter.jsl`. No control chart is embedded in the sample tables. String
+platform starter. No control chart is embedded in the sample tables. String
 table: launch roles Process, Sample Label, Sample Size (Constant / column),
 Unit Size, Phase; chart types XBar, R, S, Individual Measurement (IR), Moving
 Range, Median Moving Range, P, NP, C, U, UWMA, EWMA, CUSUM, Levey Jennings,
@@ -551,7 +551,7 @@ Set Sample Size(n), Optimality Criterion(Make D-Optimal Design | Make
 I-Optimal Design), Make Design(choice), Center Points(n), Replicates(r), Set
 Axial Choice(k), Number of Extra Runs(n), Set Run Order(…), Make Table})`;
 the launcher names `DOE( Custom Design )`, `DOE( Screening Design )` … in
-`JMPStarter.jsl`; window titles = the design names; design tables with
+platform starter; window titles = the design names; design tables with
 "Pattern", the factor columns and the "DOE Dialog" / "Model" / "Evaluate
 Design" scripts. String table: Design Generation, Make Design, Make Table,
 Number of Runs, Design Diagnostics (D Efficiency, G Efficiency, A Efficiency,

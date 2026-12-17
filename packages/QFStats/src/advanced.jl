@@ -12,128 +12,448 @@
 
 # 1. Stepwise Regression ------------------------------------------------------
 
+_canonical_effect_key(e::Effect) = (sort(collect(e.terms)), sort(collect(e.nest)))
+
+function _is_strict_sub_multiset(a::Vector{Symbol}, b::Vector{Symbol})
+    length(a) < length(b) || return false
+    isempty(a) && return false
+    for t in unique(a)
+        count(==(t), a) <= count(==(t), b) || return false
+    end
+    return true
+end
+
+function _proper_sub_multisets(terms::Vector{Symbol})
+    sorted = sort(collect(terms))
+    k = length(sorted)
+    k <= 1 && return Vector{Symbol}[]
+    seen = Set{Vector{Symbol}}()
+    out = Vector{Symbol}[]
+    for mask in 1:((1 << k) - 2)
+        sub = Symbol[sorted[j] for j in 1:k if (mask >> (j - 1)) & 1 == 1]
+        if !(sub in seen)
+            push!(seen, sub)
+            push!(out, sub)
+        end
+    end
+    sort!(out; by = v -> (length(v), v))
+    return out
+end
+
+function _stepwise_eval(X_all::Matrix{Float64}, yv::Vector{Float64}, sst::Float64,
+                        eff_cols::Vector{Vector{Int}}, idxs::Vector{Int})
+    n = length(yv)
+    col_idxs = Int[1]
+    for ei in idxs
+        append!(col_idxs, eff_cols[ei])
+    end
+    ls = _ls(X_all[:, col_idxs], yv)
+    r = ls.rank
+    sse = max(ls.sse, 0.0)
+    dfe = n - r
+    rsq = sst > 0 ? clamp((sst - sse) / sst, 0.0, 1.0) : 0.0
+    k = r + 1
+    neg2ll = sse > 0 ? n * (log(2pi) + 1.0 + log(sse / n)) : -Inf
+    aicc = n > k + 1 ? neg2ll + 2k + 2k * (k + 1) / (n - k - 1) : Inf
+    bic = neg2ll + k * log(n)
+    return (sse = sse, rank = r, dfe = dfe, rsquare = rsq, aicc = aicc, bic = bic)
+end
+
+function _stepwise_partial_f_p(ev_small, ev_large)
+    df_diff = ev_large.rank - ev_small.rank
+    dfe = ev_large.dfe
+    (df_diff > 0 && dfe > 0) || return 1.0
+    ev_large.sse <= 0.0 && return (ev_small.sse > 0.0 ? 0.0 : 1.0)
+    num = max(0.0, ev_small.sse - ev_large.sse) / df_diff
+    den = ev_large.sse / dfe
+    F = den > 0 ? num / den : Inf
+    return isfinite(F) ? Distributions.ccdf(Distributions.FDist(df_diff, dfe), F) : 0.0
+end
+
+"""
+    stepwise_fit(dt, y, effects; direction = :forward, criterion = :pvalue,
+                 rule = :no_rules, heredity = nothing, p_enter = 0.25, p_leave = 0.10,
+                 center_polynomials = true, level = 0.95)
+
+Stepwise variable selection over Fit Model candidate `effects`.
+
+- `direction`: `:forward`, `:backward`, `:mixed`, or `:pruned_forward`
+  (Pruned Forward Selection: forward exploration along the path followed
+  by backward pruning and mixed polish).
+- `criterion`: `:pvalue` (`P-value Threshold`), `:aicc` (`Minimum AICc`), or `:bic` (`Minimum BIC`).
+- `rule` (Stepwise Regression Control `Rules`):
+  - `:combine` (`Combine`): Strong Heredity — entering a higher-order interaction or
+    quadratic term automatically brings in any missing lower-order parent effects as
+    a combined group; a lower-order effect cannot be removed while any active
+    higher-order descendant depends on it.
+  - `:restrict` (`Restrict`): Strong Heredity — higher-order terms are restricted
+    from entering until all of their lower-order parent effects are already in the
+    model; a lower-order effect cannot be removed while any active higher-order
+    descendant depends on it.
+  - `:no_rules` (`No Rules`): unrestricted entry and removal.
+  - `:whole_effects` (`Whole Effects`): multi-DF categorical effects enter/leave as a whole.
+- `heredity`: optional alias (`:strong` maps to `rule = :combine`, `:none` to `:no_rules`).
+"""
 function stepwise_fit(dt::DataTable, y, effects::AbstractVector{<:AbstractString};
                       direction::Symbol = :forward, criterion::Symbol = :pvalue,
+                      rule::Symbol = :no_rules,
+                      heredity::Union{Nothing,Symbol} = nothing,
                       p_enter::Real = 0.25, p_leave::Real = 0.10,
                       center_polynomials::Bool = true, level::Real = 0.95)
-    direction in (:forward, :backward, :mixed) ||
-        throw(ArgumentError("Stepwise direction must be :forward, :backward or :mixed."))
+    direction in (:forward, :backward, :mixed, :pruned_forward) ||
+        throw(ArgumentError("Stepwise direction must be :forward, :backward, :mixed or :pruned_forward."))
     criterion in (:pvalue, :aicc, :bic) ||
         throw(ArgumentError("Stepwise criterion must be :pvalue, :aicc or :bic."))
-    cand = String[String(e) for e in effects]
-    isempty(cand) && throw(ArgumentError("Stepwise requires at least one candidate effect."))
-    # Null model metrics (intercept only)
-    yv = Float64[Float64(v) for v in column(dt, Symbol(y)).data if v isa Real && isfinite(v)]
-    n0 = length(yv)
-    n0 >= 3 || throw(ArgumentError("Stepwise requires at least 3 finite observations."))
-    sse0 = sum((yv .- mean(yv)).^2)
-    null_aicc = n0 * log(max(sse0 / n0, 1e-300)) + 4.0 + (n0 > 3 ? 12.0 / (n0 - 3) : 0.0)
-    null_bic = n0 * log(max(sse0 / n0, 1e-300)) + 2.0 * log(n0)
-
-    active = direction === :backward ? copy(cand) : String[]
-    history = NamedTuple[]
-    step_num = 0
-    max_steps = 4 * length(cand)
-
-    current_fit() = isempty(active) ? nothing :
-        fit_model(dt, y, active; center_polynomials = center_polynomials, level = level)
-
-    cur_score(f) = f === nothing ? (criterion === :bic ? null_bic : null_aicc) :
-                   (criterion === :bic ? f.bic : f.aicc)
-
-    while step_num < max_steps
-        changed = false
-        cf = current_fit()
-        c_sc = cur_score(cf)
-
-        # Try forward enter
-        if direction in (:forward, :mixed)
-            remaining = [e for e in cand if !(e in active)]
-            if !isempty(remaining)
-                best_e = ""; best_p = Inf; best_f = nothing; best_sc = Inf
-                for e in remaining
-                    trial = vcat(active, [e])
-                    f = try fit_model(dt, y, trial; center_polynomials = center_polynomials, level = level) catch; continue end
-                    # Find p-value for the newly added effect
-                    et = findfirst(t -> true, reverse(f.effect_tests))
-                    p_val = isempty(f.effect_tests) ? 1.0 : f.effect_tests[end].p
-                    sc = cur_score(f)
-                    if criterion === :pvalue
-                        if isfinite(p_val) && p_val < best_p
-                            best_p = p_val; best_e = e; best_f = f; best_sc = sc
-                        end
-                    else
-                        if isfinite(sc) && sc < best_sc
-                            best_sc = sc; best_p = p_val; best_e = e; best_f = f
-                        end
-                    end
-                end
-                admit = best_f !== nothing && (criterion === :pvalue ? best_p <= p_enter : best_sc < c_sc - 1e-9)
-                if admit
-                    push!(active, best_e)
-                    step_num += 1
-                    push!(history, (step = step_num, effect = best_e, action = "Entered",
-                                    pvalue = best_p, rsquare = best_f.rsquare, aicc = best_f.aicc, bic = best_f.bic))
-                    changed = true
-                    cf = best_f; c_sc = best_sc
-                end
-            end
+    if heredity !== nothing
+        heredity in (:none, :strong) ||
+            throw(ArgumentError("Stepwise heredity must be :none or :strong."))
+        if heredity === :strong && rule === :no_rules
+            rule = :combine
         end
-
-        # Try backward remove
-        if direction in (:backward, :mixed) && !isempty(active)
-            f = cf === nothing ? current_fit() : cf
-            if f !== nothing && !isempty(f.effect_tests)
-                worst_idx = 0; worst_p = -1.0; best_rem_sc = Inf; best_rem_f = nothing
-                if criterion === :pvalue
-                    for (i, t) in enumerate(f.effect_tests)
-                        if isfinite(t.p) && t.p > worst_p
-                            worst_p = t.p; worst_idx = i
-                        end
-                    end
-                    if worst_idx > 0 && worst_p > p_leave
-                        rem_e = active[worst_idx]
-                        deleteat!(active, worst_idx)
-                        nf = current_fit()
-                        step_num += 1
-                        push!(history, (step = step_num, effect = rem_e, action = "Removed",
-                                        pvalue = worst_p,
-                                        rsquare = nf === nothing ? 0.0 : nf.rsquare,
-                                        aicc = nf === nothing ? null_aicc : nf.aicc,
-                                        bic = nf === nothing ? null_bic : nf.bic))
-                        changed = true
-                    end
-                else
-                    for i in eachindex(active)
-                        trial = [active[j] for j in eachindex(active) if j != i]
-                        nf = isempty(trial) ? nothing :
-                             (try fit_model(dt, y, trial; center_polynomials = center_polynomials, level = level) catch; continue end)
-                        sc = cur_score(nf)
-                        if sc < best_rem_sc
-                            best_rem_sc = sc; worst_idx = i; best_rem_f = nf
-                            worst_p = i <= length(f.effect_tests) ? f.effect_tests[i].p : NaN
-                        end
-                    end
-                    if worst_idx > 0 && best_rem_sc < c_sc - 1e-9
-                        rem_e = active[worst_idx]
-                        deleteat!(active, worst_idx)
-                        step_num += 1
-                        push!(history, (step = step_num, effect = rem_e, action = "Removed",
-                                        pvalue = worst_p,
-                                        rsquare = best_rem_f === nothing ? 0.0 : best_rem_f.rsquare,
-                                        aicc = best_rem_f === nothing ? null_aicc : best_rem_f.aicc,
-                                        bic = best_rem_f === nothing ? null_bic : best_rem_f.bic))
-                        changed = true
-                    end
-                end
-            end
-        end
-        changed || break
     end
-    final_fit = isempty(active) ? nothing :
-        fit_model(dt, y, active; center_polynomials = center_polynomials, level = level)
-    return (selected = active, history = history, fit = final_fit,
-            direction = direction, criterion = criterion, p_enter = Float64(p_enter), p_leave = Float64(p_leave))
+    rule in (:combine, :restrict, :no_rules, :whole_effects) ||
+        throw(ArgumentError("Stepwise rule must be :combine, :restrict, :no_rules or :whole_effects."))
+    use_heredity = rule in (:combine, :restrict)
+    heredity_eff = use_heredity ? :strong : :none
+    isempty(effects) && throw(ArgumentError("Stepwise requires at least one candidate effect."))
+
+    # Parse and deduplicate candidates while preserving order; under Combine/Restrict,
+    # ensure every required lower-order parent effect is in the candidate pool.
+    cand = String[]
+    parsed_cand = Effect[]
+    cand_keys = Tuple{Vector{Symbol},Vector{Symbol}}[]
+    key_to_idx = Dict{Tuple{Vector{Symbol},Vector{Symbol}},Int}()
+
+    function ensure_candidate!(e::Effect, raw::String)
+        key = _canonical_effect_key(e)
+        if !haskey(key_to_idx, key)
+            push!(cand, raw)
+            push!(parsed_cand, e)
+            push!(cand_keys, key)
+            key_to_idx[key] = length(cand)
+        end
+        return key_to_idx[key]
+    end
+
+    for raw in effects
+        e = parse_effect(String(raw))
+        if use_heredity
+            for nc in unique(e.nest)
+                ensure_candidate!(Effect([nc], Symbol[], Symbol[]), effect_label(Effect([nc], Symbol[], Symbol[])))
+            end
+            for sub in _proper_sub_multisets(e.terms)
+                pe = Effect(sub, copy(e.nest), Symbol[])
+                ensure_candidate!(pe, effect_label(pe))
+            end
+        end
+        ensure_candidate!(e, String(raw))
+    end
+
+    m = length(cand)
+    parents_of = [Int[] for _ in 1:m]
+    children_of = [Int[] for _ in 1:m]
+    if use_heredity
+        for i in 1:m
+            ti, ni = cand_keys[i]
+            for j in 1:m
+                i == j && continue
+                tj, nj = cand_keys[j]
+                is_parent = (ni == nj && _is_strict_sub_multiset(tj, ti)) ||
+                            (!isempty(ni) && isempty(nj) && length(tj) == 1 && tj[1] in ni)
+                if is_parent
+                    push!(parents_of[i], j)
+                    push!(children_of[j], i)
+                end
+            end
+            sort!(parents_of[i]; by = j -> (length(cand_keys[j][1]), j))
+        end
+    end
+
+    # Build a single common model frame respecting excluded rows and missing values.
+    yname = Symbol(y)
+    has_column(dt, yname) || throw(ArgumentError("Unknown response column $yname."))
+    ycol = column(dt, yname)
+    (modeling_type(ycol) === :Continuous && data_type(ycol) === :Numeric) ||
+        throw(ArgumentError("The response $yname must be a continuous numeric column."))
+    mf = _model_frame(dt, parsed_cand; required = [yname], center = center_polynomials)
+    n0 = mf.n
+    n0 >= 3 || throw(ArgumentError("Stepwise requires at least 3 finite observations."))
+    yv = Float64[Float64(ycol.data[r]) for r in mf.rows]
+    gm = mean(yv)
+    sst = sum((yv .- gm).^2)
+    X_all = mf.X
+
+    eff_cols = [Int[] for _ in 1:m]
+    for (j, dc) in enumerate(mf.cols)
+        push!(eff_cols[dc.effect], j + 1)
+    end
+
+    null_eval = _stepwise_eval(X_all, yv, sst, eff_cols, Int[])
+    score_of(ev) = criterion === :bic ? ev.bic : ev.aicc
+
+    enter_group(i::Int, active::Vector{Int}) = begin
+        aset = Set(active)
+        grp = Int[p for p in parents_of[i] if !(p in aset)]
+        push!(grp, i)
+        grp
+    end
+
+    can_remove(i::Int, active::Vector{Int}) = begin
+        isempty(children_of[i]) && return true
+        aset = Set(active)
+        return all(c -> !(c in aset), children_of[i])
+    end
+
+    group_label(grp::Vector{Int}) = length(grp) == 1 ? cand[grp[1]] : join(cand[grp], " + ")
+
+    state_key(active::Vector{Int}) = sort(copy(active))
+
+    # Helper: best single forward addition (with Combine / Restrict heredity rule) from `active`
+    function best_forward_step(active::Vector{Int}, cur_ev)
+        aset = Set(active)
+        best_grp = Int[]; best_ev = nothing; best_p = Inf; best_sc = Inf
+        for i in 1:m
+            i in aset && continue
+            if rule === :restrict && any(p -> !(p in aset), parents_of[i])
+                continue
+            end
+            grp = enter_group(i, active)
+            trial = vcat(active, grp)
+            ev = _stepwise_eval(X_all, yv, sst, eff_cols, trial)
+            ev.dfe >= 1 || continue
+            p_val = _stepwise_partial_f_p(cur_ev, ev)
+            sc = score_of(ev)
+            if criterion === :pvalue
+                if isfinite(p_val) && (p_val < best_p - 1e-12 || (abs(p_val - best_p) <= 1e-12 && (best_ev === nothing || ev.sse < best_ev.sse)))
+                    best_p = p_val; best_sc = sc; best_grp = grp; best_ev = ev
+                end
+            else
+                better = if isfinite(sc) && isfinite(best_sc)
+                    sc < best_sc - 1e-12 || (abs(sc - best_sc) <= 1e-12 && (best_ev === nothing || ev.sse < best_ev.sse))
+                elseif isfinite(sc)
+                    true
+                elseif !isfinite(best_sc)
+                    best_ev === nothing || ev.sse < best_ev.sse
+                else
+                    false
+                end
+                if better
+                    best_sc = sc; best_p = p_val; best_grp = grp; best_ev = ev
+                end
+            end
+        end
+        return (grp = best_grp, ev = best_ev, p = best_p, sc = best_sc)
+    end
+
+    # Helper: best single removable backward step from `active`
+    function best_backward_step(active::Vector{Int}, cur_ev)
+        best_pos = 0; best_ev = nothing; best_p = -1.0; best_sc = Inf
+        for pos in eachindex(active)
+            ei = active[pos]
+            can_remove(ei, active) || continue
+            trial = Int[active[j] for j in eachindex(active) if j != pos]
+            ev = _stepwise_eval(X_all, yv, sst, eff_cols, trial)
+            p_val = _stepwise_partial_f_p(ev, cur_ev)
+            sc = score_of(ev)
+            if criterion === :pvalue
+                if isfinite(p_val) && p_val > best_p + 1e-12
+                    best_p = p_val; best_sc = sc; best_pos = pos; best_ev = ev
+                end
+            else
+                if isfinite(sc) && (sc < best_sc - 1e-12 || (abs(sc - best_sc) <= 1e-12 && p_val > best_p))
+                    best_sc = sc; best_p = p_val; best_pos = pos; best_ev = ev
+                end
+            end
+        end
+        return (pos = best_pos, ev = best_ev, p = best_p, sc = best_sc)
+    end
+
+    function prune_and_polish(init_active::Vector{Int}, init_ev, init_hist::Vector{NamedTuple};
+                              allow_polish::Bool = true)
+        act = copy(init_active)
+        cev = init_ev
+        hist = copy(init_hist)
+        visited = Set{Vector{Int}}([state_key(act)])
+        max_iter = 4 * m + 10
+        iter = 0
+        # Phase A: backward pruning
+        while !isempty(act) && iter < max_iter
+            iter += 1
+            b = best_backward_step(act, cev)
+            b.pos > 0 || break
+            should_drop = criterion === :pvalue ? (b.p > p_leave) : (b.sc < score_of(cev) - 1e-9)
+            should_drop || break
+            rem_e = cand[act[b.pos]]
+            deleteat!(act, b.pos)
+            sk = state_key(act)
+            sk in visited && break
+            push!(visited, sk)
+            cev = b.ev
+            push!(hist, (step = length(hist) + 1, effect = rem_e, action = "Pruned",
+                         pvalue = b.p, rsquare = cev.rsquare, aicc = cev.aicc, bic = cev.bic))
+        end
+        # Phase B: mixed forward-backward polish
+        if allow_polish
+            while iter < max_iter
+                iter += 1
+                changed = false
+                f = best_forward_step(act, cev)
+                admit = f.ev !== nothing && (criterion === :pvalue ? (f.p <= p_enter) : (isfinite(f.sc) && f.sc < score_of(cev) - 1e-9))
+                if admit
+                    cand_act = vcat(act, f.grp)
+                    sk = state_key(cand_act)
+                    if !(sk in visited)
+                        act = cand_act
+                        push!(visited, sk)
+                        cev = f.ev
+                        push!(hist, (step = length(hist) + 1, effect = group_label(f.grp), action = "Entered",
+                                     pvalue = f.p, rsquare = cev.rsquare, aicc = cev.aicc, bic = cev.bic))
+                        changed = true
+                    end
+                end
+                if !isempty(act)
+                    b = best_backward_step(act, cev)
+                    drop = b.pos > 0 && (criterion === :pvalue ? (b.p > p_leave) : (b.sc < score_of(cev) - 1e-9))
+                    if drop
+                        cand_act = Int[act[j] for j in eachindex(act) if j != b.pos]
+                        sk = state_key(cand_act)
+                        if !(sk in visited)
+                            rem_e = cand[act[b.pos]]
+                            act = cand_act
+                            push!(visited, sk)
+                            cev = b.ev
+                            push!(hist, (step = length(hist) + 1, effect = rem_e, action = "Pruned",
+                                         pvalue = b.p, rsquare = cev.rsquare, aicc = cev.aicc, bic = cev.bic))
+                            changed = true
+                        end
+                    end
+                end
+                changed || break
+            end
+        end
+        return (active = act, ev = cev, history = hist)
+    end
+
+    active = Int[]
+    history = NamedTuple[]
+
+    if direction === :pruned_forward
+        cur_ev = null_eval
+        fwd_hist = NamedTuple[]
+        checkpoints = [(active = copy(active), ev = cur_ev, history = copy(fwd_hist))]
+        best_fwd_sc = score_of(cur_ev)
+        best_fwd_idx = 1
+        no_improve = 0
+        max_fwd = min(m, max(1, n0 - 2))
+        for _ in 1:max_fwd
+            length(active) >= m && break
+            f = best_forward_step(active, cur_ev)
+            f.ev === nothing && break
+            if criterion === :pvalue
+                f.p <= p_enter || break
+            else
+                # Allow exploring beyond a local AICc/BIC bump so backward pruning can
+                # uncover better models, while guarding against saturated DF exhaustion.
+                f.ev.dfe >= 2 || break
+                isfinite(f.sc) || break
+                if f.sc < best_fwd_sc - 1e-9
+                    best_fwd_sc = f.sc
+                    no_improve = 0
+                else
+                    no_improve += 1
+                    (no_improve >= 10 && f.sc > best_fwd_sc + 20.0) && break
+                end
+            end
+            append!(active, f.grp)
+            cur_ev = f.ev
+            push!(fwd_hist, (step = length(fwd_hist) + 1, effect = group_label(f.grp), action = "Entered",
+                             pvalue = f.p, rsquare = cur_ev.rsquare, aicc = cur_ev.aicc, bic = cur_ev.bic))
+            push!(checkpoints, (active = copy(active), ev = cur_ev, history = copy(fwd_hist)))
+            if criterion !== :pvalue && score_of(cur_ev) <= best_fwd_sc + 1e-9
+                best_fwd_idx = length(checkpoints)
+            end
+        end
+        if criterion === :pvalue
+            best_fwd_idx = length(checkpoints)
+        end
+        # Prune from the best forward checkpoint plus richer checkpoints further along the path
+        n_cp = length(checkpoints)
+        cp_indices = unique(Int[
+            best_fwd_idx,
+            min(n_cp, best_fwd_idx + 1),
+            min(n_cp, best_fwd_idx + 3),
+            min(n_cp, best_fwd_idx + 6),
+            n_cp,
+        ])
+        best_res = nothing
+        best_final_sc = Inf
+        for idx in cp_indices
+            cp = checkpoints[idx]
+            res = prune_and_polish(cp.active, cp.ev, cp.history; allow_polish = true)
+            sc = criterion === :bic ? res.ev.bic : res.ev.aicc
+            if best_res === nothing || (isfinite(sc) && sc < best_final_sc - 1e-9)
+                best_res = res
+                best_final_sc = sc
+            end
+        end
+        active = best_res.active
+        history = NamedTuple[merge(h, (step = k,)) for (k, h) in enumerate(best_res.history)]
+    else
+        active = direction === :backward ? collect(1:m) : Int[]
+        cur_ev = _stepwise_eval(X_all, yv, sst, eff_cols, active)
+        visited = Set{Vector{Int}}([state_key(active)])
+        max_steps = 4 * m + 4
+        step_num = 0
+
+        while step_num < max_steps
+            changed = false
+            if direction in (:forward, :mixed) && length(active) < m
+                f = best_forward_step(active, cur_ev)
+                admit = f.ev !== nothing && (criterion === :pvalue ? (f.p <= p_enter) : (isfinite(f.sc) && f.sc < score_of(cur_ev) - 1e-9))
+                if admit
+                    trial_act = vcat(active, f.grp)
+                    sk = state_key(trial_act)
+                    if !(sk in visited)
+                        active = trial_act
+                        push!(visited, sk)
+                        cur_ev = f.ev
+                        step_num += 1
+                        push!(history, (step = step_num, effect = group_label(f.grp), action = "Entered",
+                                        pvalue = f.p, rsquare = cur_ev.rsquare, aicc = cur_ev.aicc, bic = cur_ev.bic))
+                        changed = true
+                    end
+                end
+            end
+
+            if direction in (:backward, :mixed) && !isempty(active)
+                b = best_backward_step(active, cur_ev)
+                drop = b.pos > 0 && (criterion === :pvalue ? (b.p > p_leave) : (b.sc < score_of(cur_ev) - 1e-9))
+                if drop
+                    trial_act = Int[active[j] for j in eachindex(active) if j != b.pos]
+                    sk = state_key(trial_act)
+                    if !(sk in visited)
+                        rem_e = cand[active[b.pos]]
+                        active = trial_act
+                        push!(visited, sk)
+                        cur_ev = b.ev
+                        step_num += 1
+                        push!(history, (step = step_num, effect = rem_e, action = "Removed",
+                                        pvalue = b.p, rsquare = cur_ev.rsquare, aicc = cur_ev.aicc, bic = cur_ev.bic))
+                        changed = true
+                    end
+                end
+            end
+            changed || break
+        end
+    end
+
+    selected_names = String[cand[i] for i in active]
+    final_fit = isempty(selected_names) ? nothing :
+        fit_model(dt, y, selected_names; center_polynomials = center_polynomials, level = level)
+    return (selected = selected_names, history = history, fit = final_fit,
+            direction = direction, criterion = criterion, rule = rule, heredity = heredity_eff,
+            p_enter = Float64(p_enter), p_leave = Float64(p_leave),
+            null_aicc = null_eval.aicc, null_bic = null_eval.bic)
 end
 
 # 2. Multi-Response MANOVA ----------------------------------------------------

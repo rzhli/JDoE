@@ -3,7 +3,7 @@ use super::*;
 use crate::recent_files::Sort;
 use crate::window_list::Target;
 
-// Source-list clicks follow JMP: ordinary click replaces, Ctrl adds, Shift extends.
+// Source-list clicks: ordinary click replaces, Ctrl adds, Shift extends.
 fn fit_click(probe: &mut Probe, app: &mut Workbench, label: &str) {
     let pos = probe.modal_text(label).center(); probe.click(app,Tab::Data,pos);
 }
@@ -27,7 +27,7 @@ fn fit_columns(probe: &mut Probe, app: &mut Workbench, names: &[&str]) {
     }
 }
 #[test]
-fn fit_model_jmp_layout_cross_macros_remove_and_failure() {
+fn fit_model_spec_layout_cross_macros_remove_and_failure() {
     let (engine,requests,replies)=Engine::mock();let mut app=Workbench::new(engine,false);
     requests.try_recv().unwrap();app.ready=true;app.busy=false;
     let mut probe=Probe::new(&mut app);probe.size=[1138,860];grid_fixture(&mut app,3,20);app.tab=Tab::Data;
@@ -130,7 +130,7 @@ fn real_julia_fit_model_author78_report_and_relaunch() {
 
 #[test]
 #[ignore = "requires the embedded Julia engine and the local project environment"]
-fn real_julia_fit_model_lactate_jmp_interactions_and_saved_model() {
+fn real_julia_fit_model_lactate_interactions_and_saved_model() {
     let (engine,worker)=Engine::start();let mut app=Workbench::new(engine,false);
     let mut probe=Probe::new(&mut app);probe.settle(&mut app);
     let path=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../examples/bioprocess-timing/02_训练与验证划分.qf");
@@ -2577,7 +2577,7 @@ fn easy_design_grid_accepts_keyboard_edits_and_retains_rejected_input() {
 }
 
 #[test]
-fn easy_jmp_design_data_grids_and_simulation_controls() {
+fn easy_doe_design_data_grids_and_simulation_controls() {
     let (mut app,requests)=app();
     let mut probe=Probe::new(&mut app);
     probe.size=[1540,1080];
@@ -2966,7 +2966,7 @@ fn real_julia_augment_file_to_appended_table() {
 
 #[test]
 #[ignore = "requires JULIA_PROJECT and the real embedded Julia runtime"]
-fn real_julia_easy_doe_entry_prediction_and_jmp_case() {
+fn real_julia_easy_doe_entry_prediction_and_case() {
     let (engine, worker) = Engine::start();
     let mut app = Workbench::new(engine, false);
     let mut probe = Probe::new(&mut app);
@@ -3980,7 +3980,7 @@ fn menu_bar_window_class_visibility_cascades_and_window_commands() {
     prefs.locale = crate::i18n::Locale::English;
     app.apply_preferences(&probe.ctx, prefs);
 
-    // 1. Zero JMP/JSL branding in File menu + completed cascades (Connect To, Internet Open, New).
+    // 1. Clean QingFeng branding in File menu + completed cascades (Connect To, Internet Open, New).
     app.show_view(Tab::Data);
     app.tab = Tab::Data;
     let file = app.file_menu();
@@ -4010,7 +4010,7 @@ fn menu_bar_window_class_visibility_cascades_and_window_commands() {
         vec!["Web Page...", "Google Sheets..."]
     );
 
-    // 2. Edit > Search cascade matches jmp.exe (0x1481b7990).
+    // 2. Edit > Search cascade.
     let edit_data = app.edit_menu();
     assert_eq!(
         find_sub(&edit_data, "Search"),
@@ -4036,7 +4036,7 @@ fn menu_bar_window_class_visibility_cascades_and_window_commands() {
     assert!(view_data_labels.iter().any(|l| l == "Thumbnail Panel"));
     assert!(!view_data_labels.iter().any(|l| l == "Associated Data"));
 
-    // 4. Analyze > Consumer Research matches jmp.exe (0x148245860).
+    // 4. Analyze > Consumer Research cascade.
     let analyze_labels = labels(&app.analyze_menu());
     assert!(analyze_labels.iter().any(|l| l == "Consumer Research"));
     assert!(!analyze_labels.iter().any(|l| l == "Consumer Studies"));

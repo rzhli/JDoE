@@ -1,7 +1,7 @@
 # ---------------------------------------------------------------------------
-# App (.qfapp) — application-builder source (reference `.jmpappsource`).
+# App (.qfapp) — application-builder source.
 #
-# The document is one `JMP App( ... )` call: header settings (`Set Name`,
+# The document is one `QF App( ... )` call: header settings (`Set Name`,
 # `Auto Launch`, ...), `Parameters`, `Tables( DataTable1 = GuiTable( Set
 # Path( ... ), ... ) )`, `Thumbnail( New Image( Char To Blob( "base64" ) )
 # )`, then the module tree (box assignments and `Initialize( ... )` blocks).
@@ -84,13 +84,12 @@ end
 """
     app_from_text(text) -> AppSource
 
-Parse app document text (a reference `.jmpappsource` or a file written by
-`save_app`).
+Parse app document text written by `save_app`.
 """
 function app_from_text(text::AbstractString)
     root, src, spans = _parse_doc(text)
-    _whead(root) === :jmpapp ||
-        throw(ArgumentError("Not an app document (expected JMP App( ... ))."))
+    _whead(root) === :qfapp ||
+        throw(ArgumentError("Not an app document (expected QF App( ... ))."))
     a = AppSource()
     phase = :head
     for arg in _cargs(root)
@@ -150,7 +149,7 @@ end
 """
     app_text(app) -> String
 
-The app source as document text (header line + one `JMP App( ... )` call).
+The app source as document text (header line + one `QF App( ... )` call).
 """
 function app_text(a::AppSource)
     items = String[]
@@ -169,7 +168,7 @@ function app_text(a::AppSource)
         push!(items, "Thumbnail( New Image( Char To Blob( " *
                      QFScript.script_string(base64encode(a.thumbnail)) * " ) ) )")
     append!(items, a.body)
-    return _doc_header("app") * "\n" * "JMP App(\n\t" * join(items, ",\n\t") * "\n)\n"
+    return _doc_header("app") * "\n" * "QF App(\n\t" * join(items, ",\n\t") * "\n)\n"
 end
 
 # ---------------------------------------------------------------------------
@@ -311,6 +310,6 @@ end
 """
     load_app(path) -> AppSource
 
-Read a `.qfapp` file (or a reference `.jmpappsource` document).
+Read a `.qfapp` application document.
 """
 load_app(path::AbstractString) = app_from_text(_read_doc_text(path))

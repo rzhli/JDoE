@@ -1,4 +1,4 @@
-//! Fit Model launch window: JMP 19 Model Specification layout and selection workflow.
+//! Fit Model launch window: Model Specification layout and selection workflow.
 use crate::{i18n::t, model::Snapshot, native, payload::Value};
 use eframe::egui;
 use std::collections::HashSet;
@@ -62,6 +62,7 @@ pub struct FitModel {
     overdispersion: bool,
     step_direction: String,
     step_criterion: String,
+    step_rule: String,
     p_enter: String,
     p_leave: String,
 }
@@ -84,7 +85,8 @@ impl FitModel {
             risk_ratios: true, baseline_survival: false, odds_ratios: true,
             likelihood_ratio_tests: true, wald_tests: false,
             glm_distribution: "normal".into(), link: "auto".into(), overdispersion: false,
-            step_direction: "forward".into(), step_criterion: "pvalue".into(),
+            step_direction: "forward".into(), step_criterion: "aicc".into(),
+            step_rule: "combine".into(),
             p_enter: "0.25".into(), p_leave: "0.10".into() }
     }
     fn restore(&mut self, setup: &Value) {
@@ -121,6 +123,14 @@ impl FitModel {
         if let Some(d) = setup["glm_distribution"].as_str() { self.glm_distribution = d.into(); }
         if let Some(l) = setup["link"].as_str() { self.link = l.into(); }
         self.overdispersion = setup["overdispersion"].as_bool().unwrap_or(false);
+        if let Some(d) = setup["direction"].as_str() { self.step_direction = d.into(); }
+        if let Some(c) = setup["criterion"].as_str() { self.step_criterion = c.into(); }
+        if let Some(r) = setup["rule"].as_str() { self.step_rule = r.into(); }
+        else if setup["heredity"].as_str() == Some("strong") { self.step_rule = "combine".into(); }
+        if let Some(pe) = setup["p_enter"].as_f64() { self.p_enter = pe.to_string(); }
+        else if let Some(pe) = setup["p_enter"].as_str() { self.p_enter = pe.into(); }
+        if let Some(pl) = setup["p_leave"].as_f64() { self.p_leave = pl.to_string(); }
+        else if let Some(pl) = setup["p_leave"].as_str() { self.p_leave = pl.into(); }
         self.selected_effects.clear(); self.role_selection = None; self.error.clear();
     }
     pub fn receive_source(&mut self, data: &Value) {
@@ -233,6 +243,7 @@ impl FitModel {
             } else if self.personality == "stepwise" {
                 req["direction"] = native!(self.step_direction.clone());
                 req["criterion"] = native!(self.step_criterion.clone());
+                req["rule"] = native!(self.step_rule.clone());
                 req["p_enter"] = native!(self.p_enter.clone());
                 req["p_leave"] = native!(self.p_leave.clone());
             } else if self.personality == "generalized_linear_model" {
@@ -395,26 +406,50 @@ impl FitModel {
         if let Some(id) = next { self.set_personality(id); }
         match self.personality.as_str() {
             "stepwise" => {
-                ui.label(t("Direction:", "方向:"));
-                egui::ComboBox::from_id_salt("fit_step_dir").width(192.0)
-                    .selected_text(&self.step_direction).show_ui(ui, |ui| {
-                        for d in ["forward", "backward", "mixed"] {
-                            ui.selectable_value(&mut self.step_direction, d.into(), d);
+                let dir_label = |id: &str| match id {
+                    "pruned_forward" => t("Pruned Forward Selection", "剪除向前选择"),
+                    "backward" => t("Backward", "后退"),
+                    "mixed" => t("Mixed", "混合"),
+                    _ => t("Forward", "前进"),
+                };
+                let crit_label = |id: &str| match id {
+                    "aicc" => t("Minimum AICc", "最小 AICc"),
+                    "bic" => t("Minimum BIC", "最小 BIC"),
+                    _ => t("P-value Threshold", "p 值阈值"),
+                };
+                let rule_label = |id: &str| match id {
+                    "combine" => t("Combine", "合并"),
+                    "restrict" => t("Restrict", "限制"),
+                    "whole_effects" => t("Whole Effects", "整体效应"),
+                    _ => t("No Rules", "无规则"),
+                };
+                ui.label(t("Stopping Rule:", "停止规则:"));
+                egui::ComboBox::from_id_salt("fit_step_crit").width(192.0)
+                    .selected_text(crit_label(&self.step_criterion)).show_ui(ui, |ui| {
+                        for c in ["aicc", "bic", "pvalue"] {
+                            ui.selectable_value(&mut self.step_criterion, c.into(), crit_label(c));
                         }
                     });
-                ui.label(t("Stopping Rule:", "停止准则:"));
-                egui::ComboBox::from_id_salt("fit_step_crit").width(192.0)
-                    .selected_text(&self.step_criterion).show_ui(ui, |ui| {
-                        for c in ["pvalue", "aicc", "bic"] {
-                            ui.selectable_value(&mut self.step_criterion, c.into(), c);
+                ui.label(t("Direction:", "方向:"));
+                egui::ComboBox::from_id_salt("fit_step_dir").width(192.0)
+                    .selected_text(dir_label(&self.step_direction)).show_ui(ui, |ui| {
+                        for d in ["forward", "pruned_forward", "backward", "mixed"] {
+                            ui.selectable_value(&mut self.step_direction, d.into(), dir_label(d));
+                        }
+                    });
+                ui.label(t("Rules:", "规则:"));
+                egui::ComboBox::from_id_salt("fit_step_rule").width(192.0)
+                    .selected_text(rule_label(&self.step_rule)).show_ui(ui, |ui| {
+                        for r in ["combine", "restrict", "no_rules", "whole_effects"] {
+                            ui.selectable_value(&mut self.step_rule, r.into(), rule_label(r));
                         }
                     });
                 if self.step_criterion == "pvalue" {
                     ui.horizontal(|ui| {
-                        ui.label("P Enter:");
-                        ui.add(egui::TextEdit::singleline(&mut self.p_enter).desired_width(48.0));
-                        ui.label("Leave:");
-                        ui.add(egui::TextEdit::singleline(&mut self.p_leave).desired_width(48.0));
+                        ui.label(t("Prob to Enter:", "进入的概率:"));
+                        ui.add(egui::TextEdit::singleline(&mut self.p_enter).desired_width(44.0));
+                        ui.label(t("Prob to Leave:", "剔除的概率:"));
+                        ui.add(egui::TextEdit::singleline(&mut self.p_leave).desired_width(44.0));
                     });
                 }
             }
@@ -636,7 +671,7 @@ impl FitModel {
                                 ui.set_width(200.0); self.personality_ui(ui);
                                 ui.add_space(8.0);
                                 ui.horizontal(|ui| {
-                                    if ui.button(t("Help", "帮助")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab("https://www.jmp.com/support/help/en/19.0/jmp/construct-model-effects.shtml")); }
+                                    let _ = ui.button(t("Help", "帮助")).on_hover_text(t("Assign Y responses, construct model effects (Add / Cross / Macros), choose a Personality, and click Run.", "指定 Y 响应列，构造模型效应（添加/交叉/宏），选择特质后点击“运行”。"));
                                     if ui.add_enabled(valid,egui::Button::new(egui::RichText::new(t("Run", "运行")).color(egui::Color32::WHITE)).min_size(egui::vec2(60.0,24.0)).fill(egui::Color32::from_rgb(0,105,190))).clicked() {request=Some(self.request("fit_model_run"));}
                                 });
                                 ui.horizontal(|ui| {

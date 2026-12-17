@@ -1,8 +1,5 @@
 # ---------------------------------------------------------------------------
-# Parquet export — `Parquet2.jl` underneath. The reference (JMP 16/17) has
-# no Parquet vocabulary at all, so this is an export-only extension beyond
-# the reference-only scope (*Inferred*, user decision 2026-11-03; P1 already
-# demoted Parquet to a P7 export format).
+# Parquet export — `Parquet2.jl` underneath.
 # ---------------------------------------------------------------------------
 
 """

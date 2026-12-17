@@ -732,7 +732,7 @@ function fit_model(dt::DataTable, y::Union{Symbol,AbstractString}, effects;
                                                 fdr_pvalue = fdr[i], effect_index = i) for i in 1:m]
     sort!(summary; by = s -> isfinite(s.logworth) ? -s.logworth : Inf)
     # Gaussian maximum likelihood counts the fitted variance as a parameter.
-    # JMP's SLS AICc/BIC include the normal log-likelihood constant.
+    # SLS AICc/BIC include the normal log-likelihood constant.
     k = r + 1
     neg2ll = sse > 0 ? n * (log(2pi) + 1 + log(sse / n)) : -Inf
     aicc = n > k + 1 ? neg2ll + 2k + 2k * (k + 1) / (n - k - 1) : NaN

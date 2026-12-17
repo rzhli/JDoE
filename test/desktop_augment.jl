@@ -104,7 +104,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
         @test only(filter(c->c["name"]=="Y", opened2["data"]["columns"]))["role"] == "response"
     end
     if haskey(ENV, "QF_CASE_JMP")
-        @testset "Original bioprocess JMP case" begin
+        @testset "Original bioprocess case" begin
             opened = augment_call("augment_design_open"; path=ENV["QF_CASE_JMP"])
             @test opened["ok"]
             original = deepcopy(QingFeng.SESSION[].table)

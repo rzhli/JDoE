@@ -8,7 +8,7 @@ impl Workbench {
         let mut chosen = None;
         egui::MenuBar::new().ui(ui, |ui| {
             ui.set_min_height(26.0);
-            // Matches JMPMenuProvider::includeTopLevelMenu (0x144d572c0):
+            // Top-level menu visibility per active window kind:
             // Home (type 6) hides Edit, Rows and Cols; Script/Log (type 4)
             // keeps Edit and hides Rows and Cols.
             let show_edit = self.tab != Tab::Home;
@@ -226,7 +226,7 @@ impl Workbench {
         let data = self.tab == Tab::Data && self.snapshot.loaded && !self.busy;
         let copy = self.tab == Tab::EasyDoe && self.easy_doe.can_copy()
             || self.tab == Tab::Data && self.selected_cell.is_some();
-        // Matches JMPMenuProvider::includeItem (0x144a69e40):
+        // Menu item visibility rules per active window kind:
         // Script/Log (type 4), Report (type 3), DataTable/Dialogs (type 1).
         let is_script = self.tab == Tab::Script;
         let is_report = self.tab == Tab::Report;
@@ -1666,7 +1666,7 @@ impl Workbench {
             ]),
         ]);
         let mut nodes: Vec<Node> = Vec::new();
-        // Matches WinHost/JMPSubMenu.cs (30258): shown on non-DataTable views
+        // Shown on non-DataTable views
         // when an associated data table is open.
         if !matches!(self.tab, Tab::Home | Tab::Data) && self.snapshot.loaded {
             nodes.push(
@@ -1690,7 +1690,7 @@ impl Workbench {
             item("Log", "日志(L)").key("Ctrl+Shift+L").cmd(Cmd::Log),
             Sep,
         ]);
-        // Matches JMPMenuProvider::includeItem (30241, 30242): Script/Log only.
+        // Script/Log views only.
         if self.tab == Tab::Script {
             nodes.extend(nodes![
                 item("SAS Log", "SAS 日志"),
@@ -1706,7 +1706,7 @@ impl Workbench {
                 .checked(self.show_status_bar)
                 .cmd(Cmd::ToggleStatusBar),
         ]);
-        // Matches WinHost/JMPSubMenu.cs (30255): Data Table window only.
+        // Data Table window only.
         if self.tab == Tab::Data {
             nodes.push(
                 item("Thumbnail Panel", "缩略图面板(U)")
@@ -1757,7 +1757,7 @@ impl Workbench {
         let mut arrange = nodes![text(arrange_label)
             .cmd(Cmd::ArrangeSelected)
             .when(sel_n > 0)];
-        // Matches WinHost/JMPSubMenu.cs (30271): shown when active view has a
+        // Shown when active view has a
         // parent data table (Report with associated table).
         if self.tab == Tab::Report && self.snapshot.loaded {
             arrange.push(
@@ -1825,7 +1825,7 @@ impl Workbench {
                 .when(self.online() && !self.busy),
             Sep,
         ];
-        // Matches JMPMenuProvider::includeItem (30277, 30281): excluded on Home.
+        // Excluded on Home view.
         if self.tab != Tab::Home {
             nodes.push(
                 item("Redraw", "刷新(R)")

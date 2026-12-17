@@ -1,9 +1,7 @@
 # ---------------------------------------------------------------------------
-# Database clients — the reference's "Create Database Connection" family.
-# Chosen 2026-11-03 (user): `Postgres.jl` for PostgreSQL and `ODBC.jl` for
-# the `DataConnectors/*.jmpdc` ODBC family. Tests use the locally installed
-# PostgreSQL when reachable and skip otherwise; the ODBC path is guarded on
-# installed drivers/DSNs.
+# Database clients — `Postgres.jl` for PostgreSQL and `ODBC.jl` for ODBC data
+# sources. Tests use the locally installed PostgreSQL when reachable and skip
+# otherwise; the ODBC path is guarded on installed drivers/DSNs.
 # ---------------------------------------------------------------------------
 
 """

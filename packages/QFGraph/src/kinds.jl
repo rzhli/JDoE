@@ -205,7 +205,7 @@ function _sls_scatter!(ax, spec, x, y)
     colors = get(spec.data, "colors", zeros(Int, length(x)))
     markers = get(spec.data, "markers", zeros(Int, length(x)))
     # These slots use QingFeng's row-state palette (the same as the data grid),
-    # not the as-yet uninterpreted codes in a raw imported JMP row-state block.
+    # not raw uninterpreted codes in an imported row-state block.
     palette = ["#4b75b1", "#d6463d", "#3a945f", "#ab64be", "#e0972b", "#3aa5b0",
                "#cf6b99", "#817748", "#646464", "#414b96", "#9b394d", "#488685"]
     shapes = [:circle, :rect, :utriangle, :diamond, :cross, :xcross, :circle, :rect]
@@ -255,7 +255,7 @@ function _draw!(fig, ::Val{:actual_by_predicted}, spec, data)
             "\n" * (zh ? "p值" : "PValue") * _sls_p(get(spec.data, "p", NaN))
     end
     ax = Axis(fig[1, 1]; xlabel = xlabel, ylabel = "$y " * (zh ? "实际值" : "Actual"),
-        title = _opt(spec, "jmp_report", false) ? "" : "Actual by Predicted Plot",
+        title = _opt(spec, "compact_report", false) ? "" : "Actual by Predicted Plot",
         xlabelsize = 13, ylabelsize = 13, xticklabelsize = 12, yticklabelsize = 12,
         xgridvisible = false, ygridvisible = false)
     _sls_curves!(ax, spec)
@@ -294,7 +294,7 @@ function _draw!(fig, ::Val{:residual_by_predicted}, spec, data)
     y = string(_opt(spec, "y", ""))
     zh = _sls_zh(spec)
     ax = Axis(fig[1, 1]; xlabel = "$y " * (zh ? "预测值" : "Predicted"), ylabel = "$y " * (zh ? "残差" : "Residual"),
-        title = _opt(spec, "jmp_report", false) ? "" : "Residual by Predicted Plot",
+        title = _opt(spec, "compact_report", false) ? "" : "Residual by Predicted Plot",
         xlabelsize = 13, ylabelsize = 13, xticklabelsize = 12, yticklabelsize = 12,
         xgridvisible = false, ygridvisible = false)
     _sls_scatter!(ax, spec, fitted, resid)
@@ -311,7 +311,7 @@ function _draw!(fig, ::Val{:studentized_residuals}, spec, data)
     ax = Axis(fig[1, 1];
         xlabel = zh ? "行号" : "Row Number",
         ylabel = zh ? "学生化残差" : "Studentized Residual",
-        title = _opt(spec, "jmp_report", false) ? "" : "Studentized Residuals",
+        title = _opt(spec, "compact_report", false) ? "" : "Studentized Residuals",
         xlabelsize = 13, ylabelsize = 13, xticklabelsize = 12, yticklabelsize = 12,
         xgridvisible = false, ygridvisible = false)
     _sls_scatter!(ax, spec, rows, vals)

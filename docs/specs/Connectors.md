@@ -1,7 +1,7 @@
 # Connector and integration layer (P7) — `QFConnectors`: text, Excel, SQLite, HDF5, Parquet, databases, automation
 
 P7 adds the packages the reference ships around its data readers: Excel,
-SQLite and HDF5 import, database connectivity for the `.jmpdc` family, an
+SQLite and HDF5 import, database connectivity (PostgreSQL / ODBC), an
 export side for delimited text and Parquet, and the external automation API
 (build plan L1 tail + L6). Delimited-text *import* already lives in
 `QFData` (P1); this layer mirrors the reference's dialogs and script
@@ -22,28 +22,13 @@ stays replayable. Where the installed tree is silent the choice is marked
 - **SQLite**: dialog vocabulary "Open SQLite Database" / "Create a SQLite
   database file from the data in the table" in the string table.
 - **HDF5**: "Import HDF5 Tables" (with a 50+ pages prompt and 3-dimension /
-  column-count limits); the install root ships `jmpImportHDF5.dll` /
-  `hdf5.dll`; no HDF5 sample in the vault.
-- **Databases**: `DataConnectors/` holds 32 `.jmpdc` connectors
-  (Type=ODBC in the majority; `postgre_sql.jmpdc` = ODBC, double-quoted
-  identifiers, lowercase names, `ORDER BY RANDOM() LIMIT n`; SAS and
-  Snowflake are special types); the JSL `Create Database Connection` family
-  is in the string table.
-- **Parquet**: zero vocabulary in the installed tree — reading is left out
-  entirely and writing is an *Inferred* convenience.
-- **Automation**: the type library `jmp.tlb` (strings `Application`,
-  `OpenDocument`, `RunJSL`, `RunJSLFile`, `GetDataTable`,
-  `GetNumberOfAutomationDatatables`) and `Samples/Automation/` (VB.NET
-  projects Analysis, Data Table, DOE, FitModel, ODBC, Text Import, Word
-  Demo, plus `Visual CSharp Sample/JMPStarter`). The observed session:
-  `myJMP = Application` -> `doc = myJMP.OpenDocument(path)` ->
-  `dt = doc.GetDataTable` -> analyses through personality objects
-  (`JMP.Oneway`, `JMP.DistribFit`, `JMP.FitModel`, `JMP.Partition`, ...) or
-  `RunJSL(text)` / `RunJSLFile(path)` -> table edits (`SetCellVal`,
-  `NewColumn`, `SetColumnType`, `SelectRows`, `SaveAs`) -> `myJMP.Quit`.
-  Also `JMP.AUTODB`, `CreateTextImportObject`, `CreateDOECustom`. The
-  embedded Python 3.13 (`jmp_python.exe`, `python313.dll`) and `jsite.py`
-  back the (deferred) Python bridge.
+  column-count limits); backed by `HDF5.jl`.
+- **Databases**: PostgreSQL and ODBC data connectors (double-quoted
+  identifiers, lowercase names, `ORDER BY RANDOM() LIMIT n`).
+- **Parquet**: write-only convenience via `Parquet2.jl`.
+- **Automation**: object-model API (`Application`, `OpenDocument`, `RunScript`,
+  `RunScriptFile`, `GetDataTable`, `SetCellVal`, `NewColumn`, `SetColumnType`,
+  `SelectRows`, `SaveAs`, `Quit`) for programmatic control.
 
 ## 2. Decisions (Inferred unless noted)
 
@@ -125,5 +110,5 @@ multi-document switching → `export_script` → `quit!`.
 - Python interop (`PythonCall.jl`) and R interop (`RCall.jl`) — user
   decision 2026-11-03 (environment reasons above).
 - The COM transport and the small RPC for the automation API.
-- A read-only `.jmp` importer (build-plan U1: feasible, not scheduled).
+- A read-only legacy binary table importer.
 - Snowflake / SAS connector specifics beyond the ODBC path.

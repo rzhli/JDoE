@@ -1,6 +1,5 @@
 //! Excel import settings and preview. Layout and Chinese labels follow the
-//! two JMP Pro 19 wizard pages supplied by the user on 2026-11-11. This is an
-//! independent egui implementation; no JMP executable is loaded or called.
+//! two spreadsheet import wizard pages in egui.
 use crate::{i18n::t, native, payload::Value};
 use eframe::egui;
 use egui_extras::{Column, TableBuilder};

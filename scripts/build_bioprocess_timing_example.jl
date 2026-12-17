@@ -6,12 +6,11 @@
 
 using QFData, QFStats, QFPlatforms, QFScript, QFCore
 
-src_root = "/home/custompkgs/JMP案例"
-src_dir = only(filter(d -> occursin("Multivariate", d), readdir(src_root; join = true)))
-jmp_path = only(filter(f -> endswith(f, ".jmp"), readdir(src_dir; join = true)))
+src_path = get(ENV, "QF_BIOPROCESS_SOURCE", length(ARGS) >= 1 ? ARGS[1] : "")
+isempty(src_path) && error("Set QF_BIOPROCESS_SOURCE or pass the source data file path as ARGS[1].")
 out_path = joinpath(dirname(@__DIR__), "examples", "bioprocess-timing.qf")
 
-raw = read_table(jmp_path)
+raw = read_table(src_path)
 
 keep_cols = [
     "Block", "Type", "Bioreactor", "Culture Day",
@@ -68,7 +67,7 @@ factor_cols = Set(["T1", "T2", "T3", "DO1", "DO2", "DO3", "SCD", "Feed", "T", "D
 
 cols = Column[]
 for cname in keep_cols
-    has_column(raw, cname) || error("Expected column '$cname' not found in $(jmp_path)")
+    has_column(raw, cname) || error("Expected column '$cname' not found in $(src_path)")
     c = column(raw, cname)
     props = ColumnProperty[]
     if cname == "Block"
@@ -91,7 +90,7 @@ for cname in keep_cols
         properties = props))
 end
 
-# Extract exact author Data Filter & Fit Group scripts from official .jmp
+# Extract exact author Data Filter & Fit Group scripts from the source table
 function extract_script(dt, prefix)
     idx = findfirst(s -> startswith(s.name, prefix), dt.table_scripts)
     idx === nothing && error("Script with prefix '$prefix' not found.")

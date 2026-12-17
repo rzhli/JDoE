@@ -1,4 +1,4 @@
-//! Custom Design editor, following the supplied JMP recording.
+//! Custom Design editor and specification workflow.
 //! All design construction, parameter counts and diagnostics come from Julia.
 use crate::i18n::t;
 use crate::{native, payload::Value};

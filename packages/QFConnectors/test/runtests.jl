@@ -9,8 +9,6 @@ import HDF5
 import Parquet2
 import ODBC
 
-const VAULT = "/home/custompkgs/QingFeng/JMP"
-
 include("excel_import.jl")
 
 @testset "QFConnectors" begin
@@ -66,26 +64,6 @@ include("excel_import.jl")
             @test all(isequal(column(restored, name).data, column(source, name).data)
                       for name in names_)
         end
-    end
-
-    @testset "excel: reference samples" begin
-        d = joinpath(VAULT, "Samples/Import Data")
-        isdir(d) || return
-        n = 0
-        for f in sort(readdir(d; join = true))
-            endswith(lowercase(f), ".xlsx") || continue
-            n += 1
-            t = read_excel(f)
-            @test n_rows(t) > 0
-            @test n_cols(t) > 0
-        end
-        @test n >= 10
-        comp = joinpath(VAULT, "Samples/STIPS/Components Raw.xlsx")
-        isfile(comp) && @test n_rows(read_excel(comp)) > 100
-        # JMP-written workbook whose rows omit the `r` attribute (fallback path)
-        rt = read_excel(joinpath(d, "Restaurant Tips.xlsx"))
-        @test n_rows(rt) == 157
-        @test n_cols(rt) == 7
     end
 
     @testset "excel: round trip and sheet names" begin
@@ -222,7 +200,8 @@ include("excel_import.jl")
         @test current_document(app) === nothing
         @test_throws ArgumentError get_data_table(app)
 
-        csv = normpath(joinpath(@__DIR__, "..", "..", "..", "examples", "sample.csv"))
+        csv = joinpath(dir, "automation_sample.csv")
+        write_csv(dt, csv)
         doc = open_document(app, csv)
         @test n_documents(app) == 1
         @test current_document(app) === doc

@@ -1,19 +1,10 @@
 # ---------------------------------------------------------------------------
 # External automation API — the object model an external program drives.
 #
-# The reference drives external programs through Windows COM (`IApplication`
-# and the `IAuto*` family). Observed evidence in the vault: the type library
-# `jmp.tlb` (strings `Application`, `OpenDocument`, `RunJSL`, `RunJSLFile`,
-# `GetDataTable`, `GetNumberOfAutomationDatatables`) and the VB.NET samples
-# under `Samples/Automation/`, whose sessions are always
-# `myJMP = New Application` -> `doc = myJMP.OpenDocument(path)` ->
-# `dt = doc.GetDataTable` -> analysis calls or `myJMP.RunJSL(text)` ->
-# table-level `SetCellVal` / `NewColumn` / `SaveAs` -> `myJMP.Quit`. The COM
-# transport is Windows-only and is not replicated (cross-process use would
-# need the small RPC, deferred); the object model below is the same design
-# in Julia: an `Application` owns the open documents and one scripting
-# environment, and every operation records script so a driven session stays
-# replayable.
+# Provides an `Application` object model in Julia: `Application` owns the open
+# documents and one scripting environment (`OpenDocument`, `RunScript`,
+# `RunScriptFile`, `GetDataTable`, `SetCellVal`, `NewColumn`, `SaveAs`, `Quit`),
+# and every operation records script so a driven session stays replayable.
 # ---------------------------------------------------------------------------
 
 import QFData: add_column!, column, column_names, n_cols, n_rows

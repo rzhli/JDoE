@@ -5,7 +5,7 @@ Fit continuous screening factors by least squares. `:bic` retains every main
 effect and adds squares/two-factor interactions by forward BIC, with at least
 two residual degrees of freedom for every added term. All candidates use the
 same complete, non-excluded rows. This is an explicit hierarchical selection
-method, not the proprietary JMP Fit Definitive Screening algorithm.
+method for two-stage main-effect and second-order screening.
 """
 function fit_definitive_screening(table::DataTable, response, factors;
                                   method::Symbol = :main, max_added::Integer = 4)

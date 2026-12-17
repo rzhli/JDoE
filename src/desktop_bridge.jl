@@ -33,7 +33,9 @@ const _DESKTOP_OPERATIONS = Set((
     "row_filter_preview", "row_filter_apply", "table_filter", "table_filter_save", "row_editor", "data_filter",
     "evaluate_design_source", "evaluate_design_run",
     "fit_model_source", "fit_model_run", "fit_model_save", "fit_model_delete",
-    "fit_model_profile", "fit_model_optimize", "fit_model_save_column", "fit_model_edit_effects",
+    "fit_model_profile", "fit_model_optimize", "fit_model_compare_opt",
+    "fit_model_validation", "fit_model_stepwise_to_sls",
+    "fit_model_save_column", "fit_model_edit_effects",
     "excel_import_source", "excel_import_preview", "excel_import_run",
     "custom_design_spec", "custom_design_preview", "custom_design_evaluate", "custom_design_table", "custom_design_restore",
     "easy_doe_spec", "easy_doe_preview", "easy_doe_data", "easy_doe_set_cell", "easy_doe_set_design_cell",
@@ -935,7 +937,7 @@ function desktop_dispatch(request)
                 "message" => message)
             # Width scans do not change the page, row states or report. Avoid
             # retransmitting the whole visible table for each column batch.
-            operation in ("column_width_values", "table_filter", "table_summary", "row_statistics_preview", "formula_source", "formula_preview", "fit_model_profile", "fit_model_optimize") ||
+            operation in ("column_width_values", "table_filter", "table_summary", "row_statistics_preview", "formula_source", "formula_preview", "fit_model_profile", "fit_model_optimize", "fit_model_compare_opt", "fit_model_validation") ||
                 (operation == "data_filter" && get(parsed, "action", "read") == "read") ||
                 (operation == "row_editor" && !value["changed"]) || (response["snapshot"] = _desktop_snapshot())
             value isa AbstractDict && (response["data"] = value)

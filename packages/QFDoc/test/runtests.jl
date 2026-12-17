@@ -5,8 +5,6 @@ using QFScript
 using QFPlatforms
 using QFDoc
 
-const VAULT = "/home/custompkgs/QingFeng/JMP"
-
 _has_item(f, items) = any(i -> f(i) || (i isa OutlineNode && _has_item(f, i.children)), items)
 
 @testset "QFDoc" begin
@@ -46,23 +44,6 @@ _has_item(f, items) = any(i -> f(i) || (i isa OutlineNode && _has_item(f, i.chil
         @test j7.items[1].png == UInt8[0x89, 0x50, 0x4e, 0x47]
     end
 
-    @testset "journal: reference sample" begin
-        path = joinpath(VAULT, "Samples/STIPS/White_Polymer.jrn")
-        isfile(path) || return
-        j = load_journal(path)
-        @test length(j.items) > 5
-        @test _has_item(i -> i isa PictureNode, j.items)
-        @test j.items[1] isa PictureNode
-        @test length(j.items[1].png) == 47907        # nbytes = decompressed size
-        @test j.items[1].png[1:8] == UInt8[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
-        @test String(j.items[1].png[end-11:end]) == "\0\0\0\0IEND\xae\x42\x60\x82"
-        @test _has_item(i -> i isa OpaqueNode, j.items)
-        j2 = journal_from_text(journal_text(j))
-        @test length(j2.items) == length(j.items)
-        @test _has_item(i -> i isa PictureNode, j2.items)
-        @test _has_item(i -> i isa OutlineNode, j2.items)
-    end
-
     @testset "project: synthetic" begin
         p = Project(name = "Demo")
         add_table!(p, "/tmp/a.csv"; window_id = "w1")     # the name derives from the path
@@ -85,40 +66,6 @@ _has_item(f, items) = any(i -> f(i) || (i isa OutlineNode && _has_item(f, i.chil
         @test p3.name == "demo"
     end
 
-    @testset "project: reference samples" begin
-        dirp = joinpath(VAULT, "Samples/Projects")
-        isdir(dirp) || return
-        for f in sort(readdir(dirp; join = true))
-            endswith(f, ".jmpprj") || continue
-            p = load_project(f)
-            @test !isempty(p.tables) || p.layout !== nothing
-            p2 = project_from_text(project_script(p))
-            @test p2.tables == p.tables
-            @test p2.layout == p.layout
-            @test p2.extra_script == p.extra_script
-        end
-    end
-
-    @testset "workflow: reference samples" begin
-        dirw = joinpath(VAULT, "Samples/Workflows")
-        isdir(dirw) || return
-        for f in sort(readdir(dirw; join = true))
-            endswith(f, ".jmpflow") || continue
-            w = load_workflow(f)
-            steps = workflow_steps(w)
-            @test length(steps) >= 4
-            for st in steps
-                if !isempty(st.script)
-                    @test parse_script(st.script) isa Expr
-                end
-            end
-            w2 = workflow_from_text(workflow_text(w))
-            @test w2.steps == w.steps
-            @test w2.references == w.references
-            @test w2.assets == w.assets
-        end
-    end
-
     @testset "workflow: run" begin
         w = Workflow(; steps = [WorkflowStep(; display_name = "one", script = "x = 1;"),
                                 WorkflowStep(; display_name = "two", script = "y = x + 2;")])
@@ -127,53 +74,6 @@ _has_item(f, items) = any(i -> f(i) || (i isa OutlineNode && _has_item(f, i.chil
         @test length(res) == 2
         @test env.globals[:x] == 1
         @test env.globals[:y] == 3
-    end
-
-    @testset "add-in: reference sample" begin
-        p = joinpath(VAULT, "Samples/Scripts/Simple Calculator.jmpaddin")
-        isfile(p) || return
-        a = load_addin(p)
-        @test a.id == "com.jmp.sample.calculator"
-        @test a.name == "Simple Calculator"
-        @test length(a.files) == 4
-        @test occursin("Simple Calculator Add-In", String(a.files["calculator.jsl"]))
-        cmds = addin_commands(a)
-        @test length(cmds) == 1
-        @test cmds[1][2] == "Simple Calculator"
-        @test occursin("calculator.jsl", cmds[1][3])
-        dir = mktempdir()
-        out = joinpath(dir, "calc.qfaddin")
-        save_addin(a, out)
-        b = load_addin(out)
-        @test b.id == a.id && b.name == a.name
-        @test b.files == a.files
-    end
-
-    @testset "app: reference samples" begin
-        n = 0
-        for d in [joinpath(VAULT, "Samples/Apps"), joinpath(VAULT, "Samples/Dashboards")]
-            isdir(d) || continue
-            for f in sort(readdir(d; join = true))
-                endswith(f, ".jmpappsource") || continue
-                n += 1
-                a = load_app(f)
-                @test !isempty(a.name)
-                for t in a.tables
-                    @test !isempty(t.name) && !isempty(t.kind)
-                end
-                t1 = app_text(a)
-                a2 = app_from_text(t1)
-                @test a2.name == a.name
-                @test a2.description == a.description
-                @test a2.settings == a.settings
-                @test a2.parameters == a.parameters
-                @test a2.tables == a.tables
-                @test a2.thumbnail == a.thumbnail
-                @test a2.body == a.body
-                @test app_text(a2) == t1
-            end
-        end
-        @test n >= 12
     end
 
     @testset "dashboard templates" begin

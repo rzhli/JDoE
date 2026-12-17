@@ -13,7 +13,7 @@ silent the choice is marked *Inferred*.
 
 ### Evidence (Observed)
 
-- **Vocabulary.** The reference's string table (`Resources/JMP-en.xstr`) and
+- **Vocabulary.** The UI string table and
   the scripts embedded in its sample tables name the graphs the platforms
   emit — Outlier Box Plot, Quantile Box Plot, Normal Quantile Plot, CDF Plot,
   Mosaic Plot, Density Ellipse, Scatterplot Matrix, and control-chart titles

@@ -88,6 +88,96 @@ pub struct ContourData {
 pub struct LinearConstraint {
     pub coeffs: BTreeMap<String, String>,
     pub rhs: String,
+    pub sense: String, // "le" (<=) or "eq" (=)
+}
+
+#[derive(Clone)]
+pub struct EqualGroup {
+    pub members: Vec<String>,
+    pub enabled: bool,
+}
+
+#[derive(Clone)]
+pub struct OptCompFactor {
+    pub name: String,
+    pub unconstrained_num: f64,
+    pub constrained_num: f64,
+    pub unconstrained_str: String,
+    pub constrained_str: String,
+}
+
+#[derive(Clone)]
+pub struct OptCompResponse {
+    pub name: String,
+    pub unconstrained: f64,
+    pub constrained: f64,
+    pub delta: f64,
+    pub unconstrained_d: f64,
+    pub constrained_d: f64,
+}
+
+#[derive(Clone, Default)]
+pub struct OptComparison {
+    pub equal_groups: Vec<Vec<String>>,
+    pub unconstrained_overall: f64,
+    pub constrained_overall: f64,
+    pub gain_overall: f64,
+    pub factors: Vec<OptCompFactor>,
+    pub responses: Vec<OptCompResponse>,
+}
+
+#[derive(Clone)]
+pub struct ValidationEntry {
+    pub label: String,
+    pub group: String,
+    pub actual: Option<f64>,
+    pub predicted: Option<f64>,
+    pub residual: Option<f64>,
+    pub ci_low: Option<f64>,
+    pub ci_high: Option<f64>,
+    pub pi_low: Option<f64>,
+    pub pi_high: Option<f64>,
+    pub in_ci: bool,
+    pub in_pi: bool,
+}
+
+#[derive(Clone)]
+pub struct ValidationResponse {
+    pub name: String,
+    pub units: String,
+    pub n: u64,
+    pub rmsep: Option<f64>,
+    pub mae: Option<f64>,
+    pub bias: Option<f64>,
+    pub ci_coverage: Option<f64>,
+    pub pi_coverage: Option<f64>,
+    pub entries: Vec<ValidationEntry>,
+}
+
+#[derive(Clone)]
+pub struct ValidationNominalCol {
+    pub name: String,
+    pub levels: Vec<String>,
+}
+
+#[derive(Clone)]
+pub struct ValidationGroupDiff {
+    pub name: String,
+    pub obs_pd_mean: Option<f64>,
+    pub obs_static_mean: Option<f64>,
+    pub obs_delta: Option<f64>,
+    pub pred_delta: Option<f64>,
+    pub pi_half: Option<f64>,
+    pub in_pi: bool,
+}
+
+#[derive(Clone, Default)]
+pub struct ValidationReport {
+    pub level: f64,
+    pub n_rows: usize,
+    pub responses: Vec<ValidationResponse>,
+    pub nominal_columns: Vec<ValidationNominalCol>,
+    pub group_diff: Vec<ValidationGroupDiff>,
 }
 
 #[derive(Clone)]
@@ -124,6 +214,7 @@ pub struct FitProfilersState {
     pub show_surfaces: bool,
     pub show_contour_lines: bool,
     pub show_optimization: bool,
+    pub show_validation: bool,
     pub loaded: bool,
     pub pending: bool,
     pub error: String,
@@ -135,6 +226,11 @@ pub struct FitProfilersState {
     pub overall_desirability: f64,
     pub feasible: bool,
     pub constraints: Vec<LinearConstraint>,
+    pub equal_groups: Vec<EqualGroup>,
+    pub comparison: Option<OptComparison>,
+    pub validation_scope: String,
+    pub validation_overrides: BTreeMap<String, String>,
+    pub validation_report: Option<ValidationReport>,
     pub remembered: Vec<RememberedSetting>,
     pub trips: String,
     pub max_iter: String,
@@ -153,6 +249,7 @@ impl Default for FitProfilersState {
             show_surfaces: true,
             show_contour_lines: false,
             show_optimization: false,
+            show_validation: false,
             loaded: false,
             pending: false,
             error: String::new(),
@@ -164,6 +261,11 @@ impl Default for FitProfilersState {
             overall_desirability: 0.0,
             feasible: true,
             constraints: Vec::new(),
+            equal_groups: Vec::new(),
+            comparison: None,
+            validation_scope: "validation".into(),
+            validation_overrides: BTreeMap::new(),
+            validation_report: None,
             remembered: Vec::new(),
             trips: "20".into(),
             max_iter: "250".into(),
@@ -534,7 +636,44 @@ impl FitProfilersState {
         self.curves.clear();
         self.contour = ContourData::default();
         self.importance = VariableImportance::default();
+        self.equal_groups.clear();
+        self.comparison = None;
+        self.validation_report = None;
+        self.validation_overrides.clear();
         self.remembered.clear();
+    }
+
+    pub fn detect_phase_groups(&mut self) {
+        let mut by_prefix: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for f in &self.factors {
+            if !f.continuous {
+                continue;
+            }
+            let bytes = f.name.as_bytes();
+            let mut split = bytes.len();
+            while split > 0 && bytes[split - 1].is_ascii_digit() {
+                split -= 1;
+            }
+            if split > 0 && split < bytes.len() {
+                let prefix = f.name[..split].to_string();
+                by_prefix.entry(prefix).or_default().push(f.name.clone());
+            }
+        }
+        let mut groups = Vec::new();
+        for (_, mut members) in by_prefix {
+            if members.len() >= 2 {
+                members.sort();
+                groups.push(EqualGroup { members, enabled: true });
+            }
+        }
+        if !groups.is_empty() {
+            self.equal_groups = groups;
+        }
+    }
+
+    pub fn has_active_equality_constraints(&self) -> bool {
+        self.equal_groups.iter().any(|g| g.enabled && g.members.len() >= 2)
+            || self.constraints.iter().any(|c| c.sense == "eq")
     }
 
     pub fn build_profile_request(&self) -> Value {
@@ -626,15 +765,186 @@ impl FitProfilersState {
                 if cmap.is_empty() {
                     None
                 } else {
-                    Some(native!({"coeffs": Value::Object(cmap), "rhs": rhs}))
+                    Some(native!({"coeffs": Value::Object(cmap), "rhs": rhs, "sense": c.sense.clone()}))
                 }
             })
             .collect();
         req["linear_constraints"] = Value::Array(cons);
+        let egs: Vec<Value> = self
+            .equal_groups
+            .iter()
+            .filter(|g| g.enabled && g.members.len() >= 2)
+            .map(|g| Value::Array(g.members.iter().cloned().map(Value::String).collect()))
+            .collect();
+        req["equal_groups"] = Value::Array(egs);
         req["trips"] = native!(self.trips.trim().parse::<u64>().unwrap_or(20).clamp(1, 200));
         req["max_iter"] = native!(self.max_iter.trim().parse::<u64>().unwrap_or(250).clamp(10, 5000));
         req["tol"] = native!(self.tol.trim().parse::<f64>().unwrap_or(1e-5).clamp(1e-9, 1e-1));
         req
+    }
+
+    pub fn build_compare_opt_request(&self) -> Value {
+        let mut req = self.build_optimize_request();
+        req["op"] = Value::String("fit_model_compare_opt".into());
+        req
+    }
+
+    pub fn build_validation_request(&self) -> Value {
+        let mut ov = BTreeMap::new();
+        for (k, v) in &self.validation_overrides {
+            if !v.is_empty() && v != "(auto)" {
+                ov.insert(k.clone(), Value::String(v.clone()));
+            }
+        }
+        native!({
+            "op": "fit_model_validation",
+            "table_generation": self.generation,
+            "scope": self.validation_scope.clone(),
+            "unseen_nominal": "zero",
+            "nominal_overrides": Value::Object(ov),
+        })
+    }
+
+    pub fn receive_comparison(&mut self, data: &Value) {
+        self.pending = false;
+        self.error.clear();
+        let equal_groups = data["equal_groups"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|g| {
+                g.as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .collect();
+        let factors = data["factors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|f| {
+                let continuous = f["continuous"].as_bool().unwrap_or(true);
+                let unconstrained_num = f["unconstrained"].as_f64().unwrap_or(0.0);
+                let constrained_num = f["constrained"].as_f64().unwrap_or(0.0);
+                let unconstrained_str = if continuous {
+                    format!("{unconstrained_num:.4}")
+                } else {
+                    f["unconstrained"].as_str().unwrap_or("").to_string()
+                };
+                let constrained_str = if continuous {
+                    format!("{constrained_num:.4}")
+                } else {
+                    f["constrained"].as_str().unwrap_or("").to_string()
+                };
+                OptCompFactor {
+                    name: f["name"].as_str().unwrap_or("").to_string(),
+                    unconstrained_num,
+                    constrained_num,
+                    unconstrained_str,
+                    constrained_str,
+                }
+            })
+            .collect();
+        let responses = data["responses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| OptCompResponse {
+                name: r["name"].as_str().unwrap_or("").to_string(),
+                unconstrained: r["unconstrained"].as_f64().unwrap_or(0.0),
+                constrained: r["constrained"].as_f64().unwrap_or(0.0),
+                delta: r["delta"].as_f64().unwrap_or(0.0),
+                unconstrained_d: r["unconstrained_d"].as_f64().unwrap_or(0.0),
+                constrained_d: r["constrained_d"].as_f64().unwrap_or(0.0),
+            })
+            .collect();
+        self.comparison = Some(OptComparison {
+            equal_groups,
+            unconstrained_overall: data["unconstrained_overall"].as_f64().unwrap_or(0.0),
+            constrained_overall: data["constrained_overall"].as_f64().unwrap_or(0.0),
+            gain_overall: data["gain_overall"].as_f64().unwrap_or(0.0),
+            factors,
+            responses,
+        });
+    }
+
+    pub fn receive_validation(&mut self, data: &Value) {
+        self.pending = false;
+        self.error.clear();
+        let responses = data["responses"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let entries = r["entries"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|e| ValidationEntry {
+                        label: e["label"].as_str().unwrap_or("").to_string(),
+                        group: e["group"].as_str().unwrap_or("").to_string(),
+                        actual: e["actual"].as_f64(),
+                        predicted: e["predicted"].as_f64(),
+                        residual: e["residual"].as_f64(),
+                        ci_low: e["ci_low"].as_f64(),
+                        ci_high: e["ci_high"].as_f64(),
+                        pi_low: e["pi_low"].as_f64(),
+                        pi_high: e["pi_high"].as_f64(),
+                        in_ci: e["in_ci"].as_bool().unwrap_or(false),
+                        in_pi: e["in_pi"].as_bool().unwrap_or(false),
+                    })
+                    .collect();
+                ValidationResponse {
+                    name: r["name"].as_str().unwrap_or("").to_string(),
+                    units: r["units"].as_str().unwrap_or("").to_string(),
+                    n: r["n"].as_u64().unwrap_or(0),
+                    rmsep: r["rmsep"].as_f64(),
+                    mae: r["mae"].as_f64(),
+                    bias: r["bias"].as_f64(),
+                    ci_coverage: r["ci_coverage"].as_f64(),
+                    pi_coverage: r["pi_coverage"].as_f64(),
+                    entries,
+                }
+            })
+            .collect();
+        let nominal_columns = data["nominal_columns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|c| ValidationNominalCol {
+                name: c["name"].as_str().unwrap_or("").to_string(),
+                levels: c["levels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect(),
+            })
+            .collect();
+        let n_rows = data["rows"].as_array().map_or(0, Vec::len);
+        let group_diff = data["group_diff"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|g| ValidationGroupDiff {
+                name: g["name"].as_str().unwrap_or("").to_string(),
+                obs_pd_mean: g["obs_pd_mean"].as_f64(),
+                obs_static_mean: g["obs_static_mean"].as_f64(),
+                obs_delta: g["obs_delta"].as_f64(),
+                pred_delta: g["pred_delta"].as_f64(),
+                pi_half: g["pi_half"].as_f64(),
+                in_pi: g["in_pi"].as_bool().unwrap_or(false),
+            })
+            .collect();
+        self.validation_report = Some(ValidationReport {
+            level: data["level"].as_f64().unwrap_or(0.95),
+            n_rows,
+            responses,
+            nominal_columns,
+            group_diff,
+        });
     }
 
     pub fn receive(&mut self, data: &Value) {
@@ -856,6 +1166,14 @@ impl FitProfilersState {
                     req = Some(self.build_profile_request());
                 }
             }
+            let v_btn = ui.selectable_label(self.show_validation, t("Validation Comparison", "独立验证集对照"));
+            if v_btn.clicked() {
+                self.show_validation = !self.show_validation;
+                if self.show_validation && self.validation_report.is_none() && !self.pending && !busy {
+                    self.pending = true;
+                    req = Some(self.build_validation_request());
+                }
+            }
             if (self.show_profiler || self.show_contour) && self.loaded {
                 if ui.selectable_label(self.show_optimization, t("Optimization", "优化")).clicked() {
                     self.show_optimization = !self.show_optimization;
@@ -871,6 +1189,11 @@ impl FitProfilersState {
         });
         if !self.error.is_empty() {
             ui.colored_label(Color32::DARK_RED, &self.error);
+        }
+        if self.show_validation {
+            if let Some(r) = self.show_validation_panel(ui, busy) {
+                req = Some(r);
+            }
         }
         if !self.loaded {
             if self.show_profiler || self.show_contour {
@@ -1001,10 +1324,12 @@ impl FitProfilersState {
                 let desir_row_h = 74.0_f32;
                 let tick_font = bold_font(ui, 9.5);
                 let title_font = bold_font(ui, 11.5);
+                let val_font = bold_font(ui, 11.0);
+                let ci_font = bold_font(ui, 10.0);
                 let sep_stroke = Stroke::new(0.7_f32, Color32::from_gray(160));
                 let show_d = self.show_desirability && !vis_r.is_empty();
 
-                // Explicit zero-gap rows with extended dashed cell dividers (Paper Fig. 3 / JMP style)
+                // Explicit zero-gap rows with extended dashed cell dividers
                 // and optional Desirability curve column + bottom Desirability row.
                 egui::ScrollArea::horizontal().id_salt("prof_grid_scroll").show(ui, |ui| {
                     ui.vertical(|ui| {
@@ -1036,12 +1361,12 @@ impl FitProfilersState {
                                     let g_title = lp.layout_job(title_job);
                                     let g_val = lp.layout_no_wrap(
                                         format!("{:.4}", resp.current_y),
-                                        egui::FontId::proportional(11.0),
+                                        val_font.clone(),
                                         Color32::from_rgb(196, 38, 52),
                                     );
                                     let g_ci = lp.layout_no_wrap(
                                         format!("[{:.3}, {:.3}]", resp.ci_low, resp.ci_high),
-                                        egui::FontId::proportional(10.0),
+                                        ci_font.clone(),
                                         Color32::from_gray(80),
                                     );
                                     let total_h = g_title.size().y + 3.0 + g_val.size().y + 2.0 + g_ci.size().y;
@@ -1246,7 +1571,7 @@ impl FitProfilersState {
                                     );
                                     let g_v = lp.layout_no_wrap(
                                         format!("{:.6}", self.overall_desirability),
-                                        egui::FontId::proportional(11.0),
+                                        val_font.clone(),
                                         Color32::from_rgb(196, 38, 52),
                                     );
                                     let total_h = g_t.size().y + 3.0 + g_v.size().y;
@@ -1603,6 +1928,21 @@ impl FitProfilersState {
                             let n = self.remembered.len() + 1;
                             self.remember_current(format!("Setting {n}"));
                         }
+                        let has_eq = self.has_active_equality_constraints();
+                        if ui
+                            .add_enabled(
+                                !busy && !self.pending && has_eq,
+                                egui::Button::new(t("Compare Locked vs Free", "对比锁定 vs 自由最优")),
+                            )
+                            .on_disabled_hover_text(t(
+                                "Add or enable at least one Equality / Phase-Lock group in the Factors tab.",
+                                "请先在“因子”选项卡中添加或启用至少一个等式/阶段锁定组。",
+                            ))
+                            .clicked()
+                        {
+                            self.pending = true;
+                            req = Some(self.build_compare_opt_request());
+                        }
                     });
                     ui.separator();
                     ui.vertical(|ui| {
@@ -1674,17 +2014,72 @@ impl FitProfilersState {
                                         ui.end_row();
                                     }
                                 });
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.strong(t(
+                                        "Equality / Phase-Lock Groups (e.g. T1 = T2 = T3)",
+                                        "等式约束 / 阶段锁定组 (如 T1 = T2 = T3)",
+                                    ));
+                                    if ui
+                                        .small_button(t("Auto-Detect Phases", "自动识别阶段组"))
+                                        .clicked()
+                                    {
+                                        self.detect_phase_groups();
+                                    }
+                                    if ui.small_button(t("+ Add Group", "+ 添加相等组")).clicked() {
+                                        self.equal_groups.push(EqualGroup {
+                                            members: Vec::new(),
+                                            enabled: true,
+                                        });
+                                    }
+                                });
+                                let cont_names: Vec<String> = self
+                                    .factors
+                                    .iter()
+                                    .filter(|f| f.continuous)
+                                    .map(|f| f.name.clone())
+                                    .collect();
+                                let mut rm_eg = None;
+                                for (gi, grp) in self.equal_groups.iter_mut().enumerate() {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.checkbox(&mut grp.enabled, "");
+                                        for fname in &cont_names {
+                                            let is_in = grp.members.contains(fname);
+                                            if ui.selectable_label(is_in, fname).clicked() {
+                                                if is_in {
+                                                    grp.members.retain(|x| x != fname);
+                                                } else {
+                                                    grp.members.push(fname.clone());
+                                                }
+                                            }
+                                        }
+                                        if grp.members.len() >= 2 {
+                                            ui.colored_label(
+                                                Color32::from_rgb(16, 98, 148),
+                                                grp.members.join(" = "),
+                                            );
+                                        } else {
+                                            ui.weak(t("pick ≥ 2 factors", "选择 ≥ 2 个因子"));
+                                        }
+                                        if ui.small_button("×").clicked() {
+                                            rm_eg = Some(gi);
+                                        }
+                                    });
+                                }
+                                if let Some(gi) = rm_eg {
+                                    self.equal_groups.remove(gi);
+                                }
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
-                                    ui.strong(t("Linear Constraints (∑ a_i X_i ≤ rhs)", "线性约束 (∑ a_i X_i ≤ 右端值)"));
-                                    if ui.small_button(t("+ Add Constraint", "+ 添加线性约束")).clicked() {
+                                    ui.strong(t("Linear Constraints", "线性约束"));
+                                    if ui.small_button(t("Add Linear Constraint", "添加线性约束")).clicked() {
                                         let mut coeffs = BTreeMap::new();
                                         for f in &self.factors {
                                             if f.continuous {
                                                 coeffs.insert(f.name.clone(), "0".into());
                                             }
                                         }
-                                        self.constraints.push(LinearConstraint { coeffs, rhs: "0".into() });
+                                        self.constraints.push(LinearConstraint { coeffs, rhs: "0".into(), sense: "le".into() });
                                     }
                                 });
                                 let mut rm = None;
@@ -1697,7 +2092,18 @@ impl FitProfilersState {
                                             crate::text_menu::attach(&er, entry, true);
                                             ui.small(format!("× {} +", f.name));
                                         }
-                                        ui.label("≤");
+                                        egui::ComboBox::from_id_salt(("opt_con_sense", ci))
+                                            .width(42.0)
+                                            .selected_text(match con.sense.as_str() {
+                                                "eq" => "=",
+                                                "ge" => "≥",
+                                                _ => "≤",
+                                            })
+                                            .show_ui(ui, |ui| {
+                                                ui.selectable_value(&mut con.sense, "le".into(), "≤");
+                                                ui.selectable_value(&mut con.sense, "ge".into(), "≥");
+                                                ui.selectable_value(&mut con.sense, "eq".into(), "=");
+                                            });
                                         let rr = ui.add(egui::TextEdit::singleline(&mut con.rhs).desired_width(56.0));
                                         crate::text_menu::attach(&rr, &mut con.rhs, true);
                                         if ui.small_button("×").clicked() {
@@ -1728,7 +2134,295 @@ impl FitProfilersState {
                         }
                     });
                 });
+                if let Some(comp) = self.comparison.clone() {
+                    ui.separator();
+                    let eq_desc = comp
+                        .equal_groups
+                        .iter()
+                        .map(|g| g.join(" = "))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(t(
+                            "Static (Phase-Locked) vs Phase-Dependent (Free) Optimization",
+                            "静态（阶段锁定）vs 阶段依赖（自由）优化对比",
+                        ));
+                        if !eq_desc.is_empty() {
+                            ui.weak(format!("({eq_desc})"));
+                        }
+                        if ui
+                            .add_enabled(!busy && !self.pending, egui::Button::new(t("Apply Free", "应用自由最优")))
+                            .clicked()
+                        {
+                            for cf in &comp.factors {
+                                if let Some(f) = self.factors.iter_mut().find(|x| x.name == cf.name) {
+                                    if f.continuous { f.current = cf.unconstrained_num; } else { f.current_level = cf.unconstrained_str.clone(); }
+                                }
+                            }
+                            self.pending = true;
+                            req = Some(self.build_profile_request());
+                        }
+                        if ui
+                            .add_enabled(!busy && !self.pending, egui::Button::new(t("Apply Locked", "应用锁定最优")))
+                            .clicked()
+                        {
+                            for cf in &comp.factors {
+                                if let Some(f) = self.factors.iter_mut().find(|x| x.name == cf.name) {
+                                    if f.continuous { f.current = cf.constrained_num; } else { f.current_level = cf.constrained_str.clone(); }
+                                }
+                            }
+                            self.pending = true;
+                            req = Some(self.build_profile_request());
+                        }
+                    });
+                    ui.horizontal_top(|ui| {
+                        egui::Grid::new("opt_comp_resp_grid").striped(true).spacing([10.0, 2.0]).show(ui, |ui| {
+                            ui.strong(t("Response", "响应"));
+                            ui.strong(t("Locked (Static)", "锁定（静态）"));
+                            ui.strong(t("Free (Phase-Dep.)", "自由（阶段依赖）"));
+                            ui.strong(t("Δ Gain (Free − Locked)", "增益 (自由 − 锁定)"));
+                            ui.strong(t("d (Locked → Free)", "意愿 (锁定 → 自由)"));
+                            ui.end_row();
+                            ui.strong(t("Overall Desirability", "综合意愿"));
+                            ui.strong(format!("{:.4}", comp.constrained_overall));
+                            ui.strong(format!("{:.4}", comp.unconstrained_overall));
+                            let gcol = if comp.gain_overall >= 0.0 { Color32::from_rgb(24, 130, 56) } else { Color32::DARK_RED };
+                            ui.colored_label(gcol, format!("{:+.4}", comp.gain_overall));
+                            ui.label("");
+                            ui.end_row();
+                            for r in &comp.responses {
+                                ui.label(&r.name);
+                                ui.label(format!("{:.3}", r.constrained));
+                                ui.label(format!("{:.3}", r.unconstrained));
+                                ui.label(format!("{:+.3}", r.delta));
+                                ui.label(format!("{:.3} → {:.3}", r.constrained_d, r.unconstrained_d));
+                                ui.end_row();
+                            }
+                        });
+                        ui.add_space(16.0);
+                        egui::Grid::new("opt_comp_fac_grid").striped(true).spacing([10.0, 2.0]).show(ui, |ui| {
+                            ui.strong(t("Factor", "因子"));
+                            ui.strong(t("Locked", "锁定"));
+                            ui.strong(t("Free", "自由"));
+                            ui.end_row();
+                            for f in &comp.factors {
+                                ui.label(&f.name);
+                                ui.label(&f.constrained_str);
+                                ui.label(&f.unconstrained_str);
+                                ui.end_row();
+                            }
+                        });
+                    });
+                }
             });
+        req
+    }
+
+    fn show_validation_panel(&mut self, ui: &mut Ui, busy: bool) -> Option<Value> {
+        let mut req = None;
+        egui::CollapsingHeader::new(t(
+            "Independent Validation Set Comparison (Actual vs Predicted & 95% CI / PI)",
+            "独立验证集对照（实测值 vs 预测值、95% 置信区间 / 预测区间与残差）",
+        ))
+        .id_salt("sls_validation_panel")
+        .default_open(true)
+        .show(ui, |ui| {
+            let mut needs_refresh = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(t("Rows:", "验证行范围:"));
+                egui::ComboBox::from_id_salt("val_scope_combo")
+                    .width(150.0)
+                    .selected_text(if self.validation_scope == "excluded" {
+                        t("All Excluded Rows", "全部已排除行")
+                    } else {
+                        t("Validation Rows", "Validation 标记行")
+                    })
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_value(
+                                &mut self.validation_scope,
+                                "validation".into(),
+                                t("Validation Rows", "Validation 标记行"),
+                            )
+                            .clicked()
+                        {
+                            needs_refresh = true;
+                        }
+                        if ui
+                            .selectable_value(
+                                &mut self.validation_scope,
+                                "excluded".into(),
+                                t("All Excluded Rows", "全部已排除行"),
+                            )
+                            .clicked()
+                        {
+                            needs_refresh = true;
+                        }
+                    });
+                if let Some(vr) = self.validation_report.clone() {
+                    for nc in &vr.nominal_columns {
+                        ui.label(format!("{}:", nc.name));
+                        let entry = self
+                            .validation_overrides
+                            .entry(nc.name.clone())
+                            .or_insert_with(|| "(auto)".into());
+                        let sel_txt = if entry == "(auto)" {
+                            t("Population Mean (0)", "总体均值 (效应=0)").to_string()
+                        } else {
+                            entry.clone()
+                        };
+                        egui::ComboBox::from_id_salt(("val_nom_ov", &nc.name))
+                            .width(135.0)
+                            .selected_text(sel_txt)
+                            .show_ui(ui, |ui| {
+                                if ui
+                                    .selectable_value(
+                                        entry,
+                                        "(auto)".into(),
+                                        t("Population Mean (0)", "总体均值 (效应=0)"),
+                                    )
+                                    .clicked()
+                                {
+                                    needs_refresh = true;
+                                }
+                                for lv in &nc.levels {
+                                    if ui.selectable_value(entry, lv.clone(), lv).clicked() {
+                                        needs_refresh = true;
+                                    }
+                                }
+                            });
+                    }
+                }
+                if ui
+                    .add_enabled(!busy && !self.pending, egui::Button::new(t("Refresh", "刷新对照")))
+                    .clicked()
+                {
+                    needs_refresh = true;
+                }
+            });
+            if needs_refresh && !busy && !self.pending {
+                self.pending = true;
+                req = Some(self.build_validation_request());
+            }
+            let Some(vr) = &self.validation_report else {
+                ui.weak(t("Evaluating validation runs...", "正在计算验证集预测与区间..."));
+                return;
+            };
+            if vr.n_rows == 0 {
+                ui.weak(t(
+                    "No excluded validation rows found in the active data table.",
+                    "当前数据表中未找到已排除的验证行。",
+                ));
+                return;
+            }
+            let pct = (vr.level * 100.0).round() as i64;
+            let fmt_opt = |v: Option<f64>| v.map_or_else(|| "—".to_string(), |x| format!("{x:.3}"));
+            let fmt_pair = |a: Option<f64>, b: Option<f64>| match (a, b) {
+                (Some(lo), Some(hi)) => format!("[{lo:.3}, {hi:.3}]"),
+                _ => "—".to_string(),
+            };
+            egui::ScrollArea::horizontal()
+                .id_salt("val_tables_scroll")
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    if !vr.group_diff.is_empty() {
+                        egui::CollapsingHeader::new(t(
+                            "Block-Invariant Difference Comparison: Δ(Phase-Dependent − Static) ± 95% PI",
+                            "去区组效应差值对照：Δ(阶段依赖 − 静态) ± 95% 预测区间",
+                        ))
+                        .id_salt("val_group_diff_hdr")
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            egui::Grid::new("val_group_diff_grid")
+                                .striped(true)
+                                .spacing([10.0, 2.0])
+                                .show(ui, |ui| {
+                                    ui.strong(t("Response", "响应"));
+                                    ui.strong(t("Static Mean", "静态实测均值"));
+                                    ui.strong(t("Phase-Dep. Mean", "阶段依赖实测均值"));
+                                    ui.strong(t("Predicted Δ ± PI", "预测差值 Δ ± PI"));
+                                    ui.strong(t("Validation Δ", "实测差值 Δ"));
+                                    ui.strong(t("In PI", "在PI内"));
+                                    ui.end_row();
+                                    for g in &vr.group_diff {
+                                        ui.label(&g.name);
+                                        ui.label(fmt_opt(g.obs_static_mean));
+                                        ui.label(fmt_opt(g.obs_pd_mean));
+                                        let pred_txt = match (g.pred_delta, g.pi_half) {
+                                            (Some(d), Some(h)) => format!("{d:.3} ± {h:.3}"),
+                                            (Some(d), None) => format!("{d:.3}"),
+                                            _ => "—".to_string(),
+                                        };
+                                        ui.label(pred_txt);
+                                        ui.label(fmt_opt(g.obs_delta));
+                                        ui.colored_label(
+                                            if g.in_pi { Color32::from_rgb(24, 130, 56) } else { Color32::from_rgb(196, 42, 42) },
+                                            if g.in_pi { "✓" } else { "✗" },
+                                        );
+                                        ui.end_row();
+                                    }
+                                });
+                        });
+                        ui.add_space(4.0);
+                    }
+                    for (ri, r) in vr.responses.iter().enumerate() {
+                        let title = if r.units.is_empty() {
+                            r.name.clone()
+                        } else {
+                            format!("{} ({})", r.name, r.units)
+                        };
+                        let summary = format!(
+                            "N={} · RMSEP={} · MAE={} · Bias={} · {}% CI={:.0}% · {}% PI={:.0}%",
+                            r.n,
+                            fmt_opt(r.rmsep),
+                            fmt_opt(r.mae),
+                            fmt_opt(r.bias),
+                            pct,
+                            r.ci_coverage.unwrap_or(0.0) * 100.0,
+                            pct,
+                            r.pi_coverage.unwrap_or(0.0) * 100.0,
+                        );
+                        egui::CollapsingHeader::new(format!("{title}  —  {summary}"))
+                            .id_salt(("val_resp", ri, &r.name))
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                egui::Grid::new(("val_resp_grid", ri))
+                                    .striped(true)
+                                    .spacing([10.0, 2.0])
+                                    .show(ui, |ui| {
+                                        ui.strong(t("Run", "实验"));
+                                        ui.strong(t("Group", "组别"));
+                                        ui.strong(t("Actual", "实测值"));
+                                        ui.strong(t("Predicted", "预测值"));
+                                        ui.strong(t("Residual", "残差"));
+                                        ui.strong(format!("{pct}% CI"));
+                                        ui.strong(format!("{pct}% PI"));
+                                        ui.strong(t("In CI", "在CI内"));
+                                        ui.strong(t("In PI", "在PI内"));
+                                        ui.end_row();
+                                        for e in &r.entries {
+                                            ui.label(&e.label);
+                                            ui.label(&e.group);
+                                            ui.label(fmt_opt(e.actual));
+                                            ui.label(fmt_opt(e.predicted));
+                                            ui.label(fmt_opt(e.residual));
+                                            ui.label(fmt_pair(e.ci_low, e.ci_high));
+                                            ui.label(fmt_pair(e.pi_low, e.pi_high));
+                                            ui.colored_label(
+                                                if e.in_ci { Color32::from_rgb(24, 130, 56) } else { Color32::from_gray(120) },
+                                                if e.in_ci { "✓" } else { "—" },
+                                            );
+                                            ui.colored_label(
+                                                if e.in_pi { Color32::from_rgb(24, 130, 56) } else { Color32::from_rgb(196, 86, 20) },
+                                                if e.in_pi { "✓" } else { "✗" },
+                                            );
+                                            ui.end_row();
+                                        }
+                                    });
+                            });
+                    }
+                });
+        });
         req
     }
 
@@ -2591,5 +3285,37 @@ mod tests {
         let req = st.build_optimize_request();
         assert_eq!(req["op"].as_str(), Some("fit_model_optimize"));
         assert_eq!(req["locked"].as_array().map(|a| a.len()), Some(1));
+    }
+
+    #[test]
+    fn profiler_state_detects_phase_groups_and_builds_compare_and_validation_requests() {
+        let mut st = FitProfilersState::default();
+        st.generation = 7;
+        for name in ["T1", "T2", "T3", "DO1", "DO2", "DO3", "SCD", "Feed"] {
+            st.factors.push(ProfilerFactor {
+                name: name.into(),
+                continuous: true,
+                low: -1.0,
+                high: 1.0,
+                view_low: -1.0,
+                view_high: 1.0,
+                bound_low: -1.0,
+                bound_high: 1.0,
+                current: 0.0,
+                current_level: String::new(),
+                levels: Vec::new(),
+                locked: false,
+                show: true,
+            });
+        }
+        st.detect_phase_groups();
+        assert_eq!(st.equal_groups.len(), 2);
+        assert!(st.has_active_equality_constraints());
+        let cmp = st.build_compare_opt_request();
+        assert_eq!(cmp["op"].as_str(), Some("fit_model_compare_opt"));
+        assert_eq!(cmp["equal_groups"].as_array().map(|a| a.len()), Some(2));
+        let val = st.build_validation_request();
+        assert_eq!(val["op"].as_str(), Some("fit_model_validation"));
+        assert_eq!(val["scope"].as_str(), Some("validation"));
     }
 }

@@ -44,7 +44,8 @@ include("pro_specialized.jl")
 include("survival.jl")
 
 export RoleSpec, run_platform, platform_names, by_groups,
-       PlatformRole, platform_roles, platform_defaults, platform_display_name
+       PlatformRole, platform_roles, platform_defaults, platform_display_name,
+       stepwise_to_sls
 
 """
     platform_names() -> Vector{Symbol}

@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Add-In (.qfaddin) — a plugin bundle: a zip container with `addin.def`
-# (`id="..."` / `name="..."`), `addin.jmpcust` (menu customisation XML whose
+# (`id="..."` / `name="..."`), `addin.qfcust` (menu customisation XML whose
 # actions point at `$ADDIN_HOME(id)/...`), script files and icons. Reading
 # keeps every entry verbatim; `addin_commands` is a small regex view over
 # the XML (*Inferred*; installing menus is P8).
@@ -42,7 +42,7 @@ addin_definition(a::AddIn) = "id=\"" * a.id * "\"\nname=\"" * a.name * "\""
 """
     load_addin(path) -> AddIn
 
-Read a `.qfaddin` (or reference `.jmpaddin`) zip bundle.
+Read a `.qfaddin` zip bundle.
 """
 function load_addin(path::AbstractString)
     bytes = read(path)
@@ -90,10 +90,10 @@ end
     addin_commands(addin) -> Vector{Tuple{String, String, String}}
 
 Menu commands of the add-in as `(name, caption, action)` triples, read from
-`addin.jmpcust` (*Inferred* view; installing the menus is P8).
+`addin.qfcust`.
 """
 function addin_commands(a::AddIn)
-    xml = String(get(a.files, "addin.jmpcust", UInt8[]))
+    xml = String(get(a.files, "addin.qfcust", UInt8[]))
     out = Tuple{String, String, String}[]
     pat = r"<jm:name>([^<]*)</jm:name>\s*<jm:caption>([^<]*)</jm:caption>\s*<jm:action[^>]*>([^<]*)</jm:action>"
     for m in eachmatch(pat, xml)

@@ -3,19 +3,19 @@
 Status: **scope A chosen (2026-10-31) and implemented** — `rowstate.jl`,
 `operations.jl`, `.qf` row-state metadata; `Sort`/`Update` deferred (§5).
 Evidence tags follow the build plan: *Observed* = read from the reference
-tree; *Inferred* = engineering judgment. v2 adds the `.jmp` embedded-script
+tree; *Inferred* = engineering judgment. v2 adds embedded-script
 evidence that v1 lacked.
 
 ## 0. How the reference implementation handles table operations (Observed)
 
 1. **An operation is a recorded script, and a derived table carries its
-   provenance.** Every derived table in `Samples/Data/*.jmp` holds a table
+   provenance.** Every derived table in the sample library holds a table
    script named `Source` containing the *complete* JSL that produced it —
-   e.g. `AdverseR Split.jmp`:
-   `Try(Close(Data Table("AdverseR"), NoSave)); dt = Open("$Sample_Data/AdverseR.jmp"); dt << New Column("Indicator"); dt:Indicator << Set Each Value(1); dt << Split(...)`.
-   `Source(Web("http://www.adiamor.com/"))` (`Diamonds Data.jmp`) shows the
+   e.g. `AdverseR Split`:
+   `Try(Close(Data Table("AdverseR"), NoSave)); dt = Open("$Sample_Data/AdverseR.qf"); dt << New Column("Indicator"); dt:Indicator << Set Each Value(1); dt << Split(...)`.
+   `Source(Web("http://www.adiamor.com/"))` (`Diamonds Data`) shows the
    same slot records non-table origins.
-2. **Eleven dialogs** (`JMP-en.xstr`): `Subset Split Sort Stack Transpose Join
+2. **Eleven dialogs**: `Subset Split Sort Stack Transpose Join
    Merge Update Summary Concatenate` + `Missing Data Pattern`.
 3. **New table by default** (`Output Table(...)` / `Output Table Name(...)` /
    `OutputTableName(...)` in every dialog — spaces in JSL names are not
@@ -27,7 +27,7 @@ evidence that v1 lacked.
    `Row State(i)`, predicates `Selected|Excluded|Hidden|Labeled( Row State() )`,
    `Color Of|Marker Of( Row State() )`, cast `As Row State(x)`, assignment
    `Row State(r) = Labeled State(1)`. Mutators: `Select Where` (13 `.jsl`),
-   `Set Selected` (12 `.jmp`), `Invert Row Selection`, `Select Rows`,
+   `Set Selected` (12 tables), `Invert Row Selection`, `Select Rows`,
    `Exclude`, `Hide`. **Selecting rows produces no table**; `Subset` with bare
    `Rows` consumes the current selection.
 5. **Formula propagation is an operation parameter**: `Suppress formula
@@ -35,13 +35,13 @@ evidence that v1 lacked.
 
 ## 1. Usage evidence
 
-| operation            | `.jsl` uses (121 files) | `.jmp` embedded script | grammar status |
+| operation            | script uses (121 files) | table embedded script | grammar status |
 |----------------------|:--:|:--:|---|
 | `New Column`         | 55 | yes | item 3 (formulas) |
 | `Select Where`       | 13 | —   | Observed |
 | `Set Selected`       | —  | 12 (`<< Set Selected(`) | Observed |
 | `Set Name`           |  7 | —   | Observed |
-| `Subset`             |  3 | yes (`Uniformity Trial.jmp`) | Observed, two forms |
+| `Subset`             |  3 | yes (`Uniformity Trial`) | Observed, two forms |
 | `Invert Row Selection` | 2 | — | Observed |
 | `Delete Columns`     |  2 | —   | done (`delete_columns!`) |
 | `Add Rows`           |  2 | —   | Observed |
@@ -50,7 +50,7 @@ evidence that v1 lacked.
 | `Join`               |  0 | yes (7 `<< Join(`) | Observed, 3 modes |
 | `Transpose`          |  0 | yes | Observed |
 | `Concatenate`        |  1 | yes | Observed |
-| `Summary`            |  1 | **no** (`.jmp` hits were `Summary Statistics` false positives) | Observed ×1 |
+| `Summary`            |  1 | **no** (hits were `Summary Statistics` false positives) | Observed ×1 |
 | `Missing Data Pattern` | 0 | yes | Observed ×1 |
 | `Move Rows`, `Select Rows` | 1 each | — | Observed |
 | `Sort`, `Update`     | **0** | **0** | **Inferred only** (dialog vocabulary) |

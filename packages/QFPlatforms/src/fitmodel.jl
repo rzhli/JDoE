@@ -158,7 +158,7 @@ function _sls_report_with_fit(dt::DataTable, y::Symbol, effects::Vector{String},
     uprop = get_property(column(dt, y), Units)
     units = uprop !== nothing ? uprop.text : ""
     y_disp = isempty(units) ? string(y) : "$(y) ($(units))"
-    common = Dict{String,Any}("y" => y_disp, "jmp_report" => true, "language" => get(opts, :language, "en"))
+    common = Dict{String,Any}("y" => y_disp, "compact_report" => true, "language" => get(opts, :language, "en"))
     adata = _sls_plot_data(res, res.fitted, actual; center_x = res.mean_response,
         slope = 1.0, ss_x = sum(abs2, res.fitted .- res.mean_response), df = res.df_model, p = res.p)
     adata["fitted"] = res.fitted
@@ -214,6 +214,39 @@ function _sls_report_with_fit(dt::DataTable, y::Symbol, effects::Vector{String},
     get(opts, :press, false) && push!(kids, OutlineNode("Press", TableNode(["Press", "Press RMSE"], Any[Any[res.press, res.press_rmse]])))
     get(opts, :durbin_watson, false) && push!(kids, OutlineNode("Durbin-Watson", TableNode(
         ["Durbin-Watson", "Number of Obs.", "AutoCorrelation"], Any[Any[res.durbin_watson, res.n, res.autocorrelation]])))
+    if get(opts, :validation_comparison, false)
+        vrows = get(opts, :validation_rows, nothing)
+        vover = get(opts, :nominal_overrides, Dict{Symbol,Any}())
+        v = QFStats.validate_fit(res, dt; rows = vrows, level = level, nominal_overrides = vover)
+        if !isempty(v.entries)
+            pct = @sprintf("%g", 100 * v.level)
+            id_col = has_column(dt, :Bioreactor) ? column(dt, :Bioreactor).data : nothing
+            v_tbl_rows = Any[]
+            for e in v.entries
+                row_lbl = id_col === nothing ? string(e.row) : string(id_col[e.row])
+                push!(v_tbl_rows, Any[
+                    row_lbl, _val(e.actual), _val(e.predicted), _val(e.residual),
+                    _val(e.ci_low), _val(e.ci_high), _val(e.pi_low), _val(e.pi_high),
+                    e.in_ci ? "Yes" : "No", e.in_pi ? "Yes" : "No",
+                ])
+            end
+            sum_tbl = TableNode(["Statistic", "Value"], Any[
+                Any["Validation Runs (N)", v.n],
+                Any["RMSEP", _val(v.rmsep)],
+                Any["MAE", _val(v.mae)],
+                Any["Mean Bias", _val(v.bias)],
+                Any["$(pct)% CI Coverage", _val(v.ci_coverage)],
+                Any["$(pct)% PI Coverage", _val(v.pi_coverage)],
+            ])
+            id_hdr = id_col === nothing ? "Row" : "Bioreactor"
+            detail_tbl = TableNode(
+                [id_hdr, "Actual", "Predicted", "Residual",
+                 "Lower $(pct)% CI", "Upper $(pct)% CI",
+                 "Lower $(pct)% PI", "Upper $(pct)% PI",
+                 "In CI", "In PI"], v_tbl_rows)
+            push!(kids, OutlineNode("Validation Set Comparison", ReportNode[detail_tbl, sum_tbl]))
+        end
+    end
     lsm = get(opts, :lsmeans, false)
     if lsm !== false
         wanted = lsm === true ? [lab for (i, lab) in enumerate(res.effect_labels)
@@ -458,15 +491,29 @@ function _run(::Val{:FitModel}, dt::DataTable, roles::RoleSpec; personality::Sym
         elseif personality === :stepwise
             dir = Symbol(get(opts, :direction, :forward))
             crit = Symbol(get(opts, :criterion, :pvalue))
+            rule_raw = get(opts, :rule, nothing)
+            her_raw = get(opts, :heredity, nothing)
+            rule = rule_raw !== nothing ? Symbol(rule_raw) :
+                   (her_raw !== nothing && Symbol(her_raw) === :strong ? :combine : :no_rules)
             pe = Float64(get(opts, :p_enter, 0.25))
             pl = Float64(get(opts, :p_leave, 0.10))
             sw = QFStats.stepwise_fit(sub, roles.y[1], effs; direction = dir, criterion = crit,
-                                        p_enter = pe, p_leave = pl,
+                                        rule = rule, p_enter = pe, p_leave = pl,
                                         center_polynomials = get(opts, :center_polynomials, true), level = lvl)
+            opts[:selected_effects] = copy(sw.selected)
+            opts[:rule] = sw.rule
+            dir_disp = dir === :pruned_forward ? "Pruned Forward" :
+                       dir === :backward ? "Backward" :
+                       dir === :mixed ? "Mixed" : "Forward"
+            crit_disp = crit === :aicc ? "Minimum AICc" :
+                        crit === :bic ? "Minimum BIC" : "P-value Threshold"
+            rule_disp = sw.rule === :combine ? "Combine" :
+                        sw.rule === :restrict ? "Restrict" :
+                        sw.rule === :whole_effects ? "Whole Effects" : "No Rules"
             hist_rows = Any[Any[h.step, h.effect, h.action, _val(h.pvalue), _val(h.rsquare), _val(h.aicc), _val(h.bic)]
                             for h in sw.history]
             skids = ReportNode[
-                TextNode("Direction: $(dir)   Criterion: $(crit)   Selected Effects: " *
+                TextNode("Direction: $(dir_disp)   Stopping Rule: $(crit_disp)   Rules: $(rule_disp)   Selected Effects ($(length(sw.selected))): " *
                          (isempty(sw.selected) ? "(Intercept Only)" : join(sw.selected, ", "))),
                 OutlineNode("Step History", isempty(hist_rows) ? TextNode("No steps taken.") :
                     TableNode(["Step", "Parameter", "Action", "Sig Prob", "RSquare", "AICc", "BIC"], hist_rows)),
@@ -474,7 +521,12 @@ function _run(::Val{:FitModel}, dt::DataTable, roles::RoleSpec; personality::Sym
             if sw.fit !== nothing
                 append!(skids, _sls_core_nodes(sw.fit, lvl; intervals = get(opts, :confidence_intervals, true)))
             end
-            push!(nodes, OutlineNode("Stepwise Fit for $(roles.y[1])", skids))
+            sel_terms = [String.(parse_effect(e).terms) for e in sw.selected]
+            push!(nodes, OutlineNode("Stepwise Fit for $(roles.y[1])", skids;
+                meta = Dict("layout" => "stepwise_fit", "response" => string(roles.y[1]),
+                            "selected_effects" => sel_terms,
+                            "direction" => string(dir), "criterion" => string(crit),
+                            "rule" => string(sw.rule), "heredity" => string(sw.heredity))))
         elseif personality === :manova
             mv = QFStats.manova_fit(sub, roles.y, effs; center_polynomials = get(opts, :center_polynomials, true))
             mkids = ReportNode[
@@ -523,9 +575,52 @@ function _run(::Val{:FitModel}, dt::DataTable, roles::RoleSpec; personality::Sym
     get(opts, :likelihood_ratio_tests, true) || push!(runopts, "Likelihood Ratio Tests( 0 )")
     push!(parts, isempty(runopts) ? "Run" : "Run( " * join(runopts, ", ") * " )")
     statements = [string("Fit Model( ", join(parts, ", "), " );")]
-    return AnalysisReport(:FitModel, Dict(:Y => roles.y, :effects => effs, :personality => personality,
-                                          :By => roles.by, :Freq => roles.freq, :level => lvl, :options => opts),
-                          personality === :standard_least_squares ?
-                              OutlineNode("Fit Group", children; meta = Dict("layout" => "fit_group")) :
-                              OutlineNode("Fit Model", children); script = statements)
+    input_dict = Dict{Symbol,Any}(:Y => roles.y, :effects => effs, :personality => personality,
+                                  :By => roles.by, :Freq => roles.freq, :level => lvl, :options => opts)
+    if personality === :stepwise && haskey(opts, :selected_effects)
+        input_dict[:selected_effects] = opts[:selected_effects]
+    end
+    root_node = if personality === :standard_least_squares
+        OutlineNode("Fit Group", children; meta = Dict("layout" => "fit_group"))
+    elseif personality === :stepwise
+        sel = String.(get(opts, :selected_effects, String[]))
+        OutlineNode("Fit Model", children; meta = Dict(
+            "layout" => "stepwise_report",
+            "response" => string(roles.y[1]),
+            "selected_effects" => [String.(parse_effect(e).terms) for e in sel],
+            "can_make_model" => !isempty(sel),
+        ))
+    else
+        OutlineNode("Fit Model", children)
+    end
+    return AnalysisReport(:FitModel, input_dict, root_node; script = statements)
+end
+
+"""
+    stepwise_to_sls(dt, report; options = Dict()) -> AnalysisReport
+
+Generate a full Standard Least Squares Fit Model report directly from a completed
+Stepwise `AnalysisReport` using its selected effects.
+"""
+function stepwise_to_sls(dt::DataTable, report::AnalysisReport; options::AbstractDict = Dict{Symbol,Any}())
+    report.platform === :FitModel && get(report.input, :personality, nothing) === :stepwise ||
+        throw(ArgumentError("stepwise_to_sls requires a FitModel Stepwise report."))
+    sel = String.(get(report.input, :selected_effects, String[]))
+    isempty(sel) && throw(ArgumentError("Stepwise selected an intercept-only model (no effects to fit in Standard Least Squares)."))
+    ys = Symbol.(report.input[:Y])
+    by = Symbol.(get(report.input, :By, Symbol[]))
+    lvl = Float64(get(report.input, :level, 0.95))
+    old_opts = get(report.input, :options, Dict{Symbol,Any}())
+    sls_opts = Dict{Symbol,Any}(
+        :center_polynomials => get(old_opts, :center_polynomials, true),
+        :confidence_intervals => get(old_opts, :confidence_intervals, true),
+        :press => get(old_opts, :press, true),
+        :language => get(old_opts, :language, "en"),
+    )
+    for (k, v) in options
+        sls_opts[Symbol(k)] = v
+    end
+    return run_platform(:FitModel, dt, RoleSpec(y = ys, by = by);
+                        personality = :standard_least_squares, effects = sel,
+                        level = lvl, options = sls_opts)
 end

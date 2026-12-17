@@ -56,7 +56,7 @@ function _replicate_rows(dt::DataTable, freq::Symbol)
     return subset_table(dt; rows = idx)
 end
 
-# A variable-by-variable matrix, JMP style: "Variable" + one column per variable.
+# A variable-by-variable matrix: "Variable" + one column per variable.
 _mv_matrix_rows(names::Vector{Symbol}, M::AbstractMatrix) =
     Any[Any[String(names[i]); Any[_val(M[i, j]) for j in 1:size(M, 2)]] for i in 1:size(M, 1)]
 

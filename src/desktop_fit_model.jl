@@ -20,10 +20,32 @@ function _desktop_fit_report_options(raw)
 end
 
 # Restore the displayed analysis, rather than a potentially unrelated table setup.
+# Also supports Stepwise "Make Model" action, opening the Fit Model launcher
+# pre-populated with the Stepwise-selected effects under Standard Least Squares.
 function _desktop_fit_report_setup(request)
     report = LAST_REPORT[]
-    report !== nothing && report.platform === :FitModel &&
-        get(report.input,:personality,nothing) === :standard_least_squares ||
+    report !== nothing && report.platform === :FitModel ||
+        throw(ArgumentError("The current report is not a Fit Model report."))
+    pers = get(report.input, :personality, nothing)
+    if pers === :stepwise
+        sel = String.(get(report.input, :selected_effects, String[]))
+        isempty(sel) && throw(ArgumentError("Stepwise selected an intercept-only model with no effects to make a model."))
+        parsed = QFStats.parse_effect.(sel)
+        opts = get(report.input, :options, Dict{Symbol,Any}())
+        return Dict("personality" => "standard_least_squares",
+            "y" => String.(report.input[:Y]),
+            "by" => String.(get(report.input, :By, Symbol[])),
+            "effects" => [String.(e.terms) for e in parsed],
+            "effect_attributes" => [String.(e.attributes) for e in parsed],
+            "center_polynomials" => get(opts, :center_polynomials, true),
+            "emphasis" => "effect_leverage",
+            "press" => true,
+            "confidence_intervals" => get(opts, :confidence_intervals, true),
+            "level" => get(report.input, :level, 0.95),
+            "language" => get(opts, :language, "en"),
+            "report_options" => Dict{String,Any}())
+    end
+    pers === :standard_least_squares ||
         throw(ArgumentError("The current report is not a Standard Least Squares fit."))
     ys = String.(report.input[:Y])
     response = _desktop_string(request,"response";default=first(ys))
@@ -386,10 +408,283 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{QFStats.FitMo
     return out
 end
 
+function _parse_opt_constraints(request)
+    bounds = Dict{Symbol,Tuple{Float64,Float64}}()
+    raw_b = get(request, "bounds", nothing)
+    if raw_b isa AbstractDict
+        for (k, v) in raw_b
+            if v isa AbstractVector && length(v) == 2
+                lo, hi = Float64(v[1]), Float64(v[2])
+                lo <= hi && (bounds[Symbol(k)] = (lo, hi))
+            end
+        end
+    end
+    locked = Set{Symbol}()
+    raw_l = get(request, "locked", nothing)
+    if raw_l isa AbstractVector
+        for k in raw_l; push!(locked, Symbol(k)); end
+    end
+    lcons = Tuple{Dict{Symbol,Float64},Float64}[]
+    eq_cons = Tuple{Dict{Symbol,Float64},Float64}[]
+    raw_c = get(request, "linear_constraints", nothing)
+    if raw_c isa AbstractVector
+        for item in raw_c
+            item isa AbstractDict || continue
+            coeffs = Dict{Symbol,Float64}()
+            rc = get(item, "coeffs", nothing)
+            if rc isa AbstractDict
+                for (k, v) in rc
+                    fv = Float64(v)
+                    fv != 0.0 && (coeffs[Symbol(k)] = fv)
+                end
+            end
+            rhs = Float64(get(item, "rhs", 0.0))
+            isempty(coeffs) && continue
+            sense = lowercase(strip(string(get(item, "sense", "le"))))
+            if sense in ("eq", "=", "==")
+                push!(eq_cons, (coeffs, rhs))
+            elseif sense in ("ge", ">=", "≥")
+                neg = Dict{Symbol,Float64}(k => -v for (k, v) in coeffs)
+                push!(lcons, (neg, -rhs))
+            else
+                push!(lcons, (coeffs, rhs))
+            end
+        end
+    end
+    raw_ec = get(request, "equality_constraints", nothing)
+    if raw_ec isa AbstractVector
+        for item in raw_ec
+            item isa AbstractDict || continue
+            coeffs = Dict{Symbol,Float64}()
+            rc = get(item, "coeffs", nothing)
+            if rc isa AbstractDict
+                for (k, v) in rc
+                    fv = Float64(v)
+                    fv != 0.0 && (coeffs[Symbol(k)] = fv)
+                end
+            end
+            rhs = Float64(get(item, "rhs", 0.0))
+            isempty(coeffs) || push!(eq_cons, (coeffs, rhs))
+        end
+    end
+    eq_groups = Vector{Symbol}[]
+    raw_eg = get(request, "equal_groups", nothing)
+    if raw_eg isa AbstractVector
+        for grp in raw_eg
+            grp isa AbstractVector || continue
+            syms = unique(Symbol[Symbol(strip(string(x))) for x in grp if !isempty(strip(string(x)))])
+            length(syms) >= 2 && push!(eq_groups, syms)
+        end
+    end
+    return (bounds = bounds, locked = locked, lcons = lcons, eq_cons = eq_cons, eq_groups = eq_groups)
+end
+
+function _infer_validation_group(table::DataTable, r::Int, fits::Vector{QFStats.FitModelResult})
+    # Detect phase-locked (static) vs phase-dependent runs when factor names share numbered prefixes (e.g. T1,T2,T3)
+    factors = QFStats.profile_factors(fits; dt = table)
+    groups = Dict{String,Vector{Symbol}}()
+    for f in factors
+        f.continuous || continue
+        m = match(r"^([A-Za-z_]+)(\d+)$", String(f.name))
+        m === nothing && continue
+        push!(get!(groups, m.captures[1], Symbol[]), f.name)
+    end
+    multi = [cols for cols in values(groups) if length(cols) >= 2]
+    if !isempty(multi)
+        all_equal = true
+        for cols in multi
+            vals = Float64[]
+            for c in cols
+                v = column(table, c).data[r]
+                v isa Real && isfinite(v) && push!(vals, Float64(v))
+            end
+            if length(vals) >= 2 && (maximum(vals) - minimum(vals)) > 1e-6
+                all_equal = false
+                break
+            end
+        end
+        return all_equal ? "Static" : "Phase-Dependent"
+    end
+    if has_column(table, :Type)
+        v = column(table, :Type).data[r]
+        v !== missing && return string(v)
+    end
+    return "Validation"
+end
+
 function _desktop_fit_model(request, operation)
     table = _desktop_current_table(request)
     generation = _DESKTOP_TABLE_GENERATION[]
-    if operation == "fit_model_profile" || operation == "fit_model_optimize"
+    if operation == "fit_model_stepwise_to_sls"
+        report = LAST_REPORT[]
+        report !== nothing && report.platform === :FitModel &&
+            get(report.input, :personality, nothing) === :stepwise ||
+            throw(ArgumentError("The current report is not a Stepwise fit."))
+        sel = String.(get(report.input, :selected_effects, String[]))
+        isempty(sel) && throw(ArgumentError("Stepwise selected an intercept-only model with no effects to fit in Standard Least Squares."))
+        parsed_sel = QFStats.parse_effect.(sel)
+        old_opts = get(report.input, :options, Dict{Symbol,Any}())
+        setup = Dict{String,Any}(
+            "table_generation" => generation,
+            "personality" => "standard_least_squares",
+            "y" => String.(report.input[:Y]),
+            "by" => String.(get(report.input, :By, Symbol[])),
+            "effects" => [String.(e.terms) for e in parsed_sel],
+            "effect_attributes" => [String.(e.attributes) for e in parsed_sel],
+            "center_polynomials" => get(old_opts, :center_polynomials, true),
+            "press" => true,
+            "confidence_intervals" => get(old_opts, :confidence_intervals, true),
+            "level" => Float64(get(report.input, :level, 0.95)),
+            "language" => _desktop_string(request, "language"; default = string(get(old_opts, :language, "en"))),
+            "emphasis" => _desktop_string(request, "emphasis"; default = "effect_leverage"),
+            "save_setup" => false,
+        )
+        res = _desktop_fit_model(setup, "fit_model_run")
+        res["converted_from_stepwise"] = true
+        return res
+    end
+    if operation == "fit_model_validation"
+        fits = _desktop_active_sls_fits(table)
+        lvl = _doe_number(request, "level"; default = fits[1].level)
+        isfinite(lvl) && 0 < lvl < 1 || throw(ArgumentError("Confidence level must be between zero and one."))
+        scope = lowercase(strip(_desktop_string(request, "scope"; default = "validation")))
+        raw_rows = get(request, "rows", nothing)
+        row_idxs = if raw_rows isa AbstractVector && !isempty(raw_rows)
+            Int[Int(r) for r in raw_rows]
+        elseif scope == "excluded"
+            used_set = Set(fits[1].rows)
+            Int[r for r in 1:n_rows(table) if table.row_states.excluded[r] && !(r in used_set)]
+        else
+            nothing
+        end
+        unseen_str = lowercase(strip(_desktop_string(request, "unseen_nominal"; default = "zero")))
+        unseen_nom = unseen_str == "nan" ? :nan : :zero
+        overrides = Dict{Symbol,Any}()
+        raw_ov = get(request, "nominal_overrides", nothing)
+        if raw_ov isa AbstractDict
+            for (k, v) in raw_ov
+                s = strip(string(v))
+                !isempty(s) && s != "(auto)" && (overrides[Symbol(k)] = s)
+            end
+        end
+        val = QFStats.validate_fits(fits, table; rows = row_idxs, level = lvl,
+                                    unseen_nominal = unseen_nom, nominal_overrides = overrides)
+        id_col = has_column(table, :Bioreactor) ? column(table, :Bioreactor).data : nothing
+        row_meta = Dict{String,Any}[]
+        row_labels = Dict{Int,String}()
+        row_groups = Dict{Int,String}()
+        factors = QFStats.profile_factors(fits; dt = table)
+        for r in val.rows
+            lbl = id_col === nothing ? "Row $r" : "Bio $(id_col[r])"
+            grp = _infer_validation_group(table, r, fits)
+            row_labels[r] = lbl
+            row_groups[r] = grp
+            fmap = Dict{String,Any}()
+            for f in factors
+                v = column(table, f.name).data[r]
+                fmap[String(f.name)] = v === missing ? "" : (v isa Real ? Float64(v) : string(v))
+            end
+            push!(row_meta, Dict{String,Any}("row" => r, "label" => lbl, "group" => grp, "settings" => fmap))
+        end
+        resp_out = Dict{String,Any}[]
+        for (fit, vr) in zip(fits, val.results)
+            col = column(table, fit.response)
+            uprop = get_property(col, Units)
+            units = uprop !== nothing ? uprop.text : ""
+            ents = Dict{String,Any}[]
+            for e in vr.entries
+                push!(ents, Dict{String,Any}(
+                    "row" => e.row,
+                    "label" => get(row_labels, e.row, "Row $(e.row)"),
+                    "group" => get(row_groups, e.row, "Validation"),
+                    "actual" => isfinite(e.actual) ? e.actual : nothing,
+                    "predicted" => isfinite(e.predicted) ? e.predicted : nothing,
+                    "residual" => isfinite(e.residual) ? e.residual : nothing,
+                    "se_mean" => isfinite(e.se_mean) ? e.se_mean : nothing,
+                    "se_pred" => isfinite(e.se_pred) ? e.se_pred : nothing,
+                    "ci_low" => isfinite(e.ci_low) ? e.ci_low : nothing,
+                    "ci_high" => isfinite(e.ci_high) ? e.ci_high : nothing,
+                    "pi_low" => isfinite(e.pi_low) ? e.pi_low : nothing,
+                    "pi_high" => isfinite(e.pi_high) ? e.pi_high : nothing,
+                    "in_ci" => e.in_ci,
+                    "in_pi" => e.in_pi,
+                ))
+            end
+            push!(resp_out, Dict{String,Any}(
+                "name" => String(vr.response),
+                "units" => units,
+                "n" => vr.n,
+                "rmsep" => isfinite(vr.rmsep) ? vr.rmsep : nothing,
+                "mae" => isfinite(vr.mae) ? vr.mae : nothing,
+                "bias" => isfinite(vr.bias) ? vr.bias : nothing,
+                "ci_coverage" => isfinite(vr.ci_coverage) ? vr.ci_coverage : nothing,
+                "pi_coverage" => isfinite(vr.pi_coverage) ? vr.pi_coverage : nothing,
+                "entries" => ents,
+            ))
+        end
+        nom_cols = Dict{String,Any}[]
+        seen_nom = Set{Symbol}()
+        for fit in fits, c in fit.design.used
+            info = fit.design.infos[c]
+            (!info.continuous && !(c in seen_nom)) || continue
+            push!(seen_nom, c)
+            push!(nom_cols, Dict{String,Any}("name" => String(c), "levels" => copy(info.levels)))
+        end
+        # Table 2 style block-invariant group difference Δ(Phase-Dependent - Static) ± 95% PI
+        pd_rows = Int[r for r in val.rows if get(row_groups, r, "") == "Phase-Dependent"]
+        st_rows = Int[r for r in val.rows if get(row_groups, r, "") == "Static"]
+        group_diff = Dict{String,Any}[]
+        if !isempty(pd_rows) && !isempty(st_rows)
+            for (fit, vr) in zip(fits, val.results)
+                function _group_settings(grows::Vector{Int})
+                    s = Dict{Symbol,Any}()
+                    for c in fit.design.used
+                        if haskey(overrides, c)
+                            s[c] = overrides[c]
+                        elseif fit.design.infos[c].continuous
+                            vs = Float64[Float64(column(table, c).data[r]) for r in grows
+                                         if column(table, c).data[r] isa Real && isfinite(column(table, c).data[r])]
+                            s[c] = isempty(vs) ? NaN : sum(vs) / length(vs)
+                        else
+                            s[c] = column(table, c).data[grows[1]]
+                        end
+                    end
+                    return s
+                end
+                diff_pred = QFStats.predict_difference(fit, _group_settings(pd_rows), _group_settings(st_rows);
+                    dt = table, n_a = length(pd_rows), n_b = length(st_rows),
+                    level = lvl, unseen_nominal = unseen_nom)
+                ycol = column(table, fit.response).data
+                pd_ys = Float64[Float64(ycol[r]) for r in pd_rows if ycol[r] isa Real && isfinite(ycol[r])]
+                st_ys = Float64[Float64(ycol[r]) for r in st_rows if ycol[r] isa Real && isfinite(ycol[r])]
+                obs_pd = isempty(pd_ys) ? NaN : sum(pd_ys) / length(pd_ys)
+                obs_st = isempty(st_ys) ? NaN : sum(st_ys) / length(st_ys)
+                obs_delta = (isfinite(obs_pd) && isfinite(obs_st)) ? (obs_pd - obs_st) : NaN
+                in_pi = isfinite(obs_delta) && isfinite(diff_pred.pi_low) && isfinite(diff_pred.pi_high) &&
+                        (diff_pred.pi_low <= obs_delta <= diff_pred.pi_high)
+                push!(group_diff, Dict{String,Any}(
+                    "name" => String(fit.response),
+                    "obs_pd_mean" => isfinite(obs_pd) ? obs_pd : nothing,
+                    "obs_static_mean" => isfinite(obs_st) ? obs_st : nothing,
+                    "obs_delta" => isfinite(obs_delta) ? obs_delta : nothing,
+                    "pred_delta" => isfinite(diff_pred.delta) ? diff_pred.delta : nothing,
+                    "pi_half" => isfinite(diff_pred.pi_half) ? diff_pred.pi_half : nothing,
+                    "pi_low" => isfinite(diff_pred.pi_low) ? diff_pred.pi_low : nothing,
+                    "pi_high" => isfinite(diff_pred.pi_high) ? diff_pred.pi_high : nothing,
+                    "in_pi" => in_pi,
+                ))
+            end
+        end
+        return Dict{String,Any}(
+            "level" => lvl,
+            "scope" => scope,
+            "rows" => row_meta,
+            "responses" => resp_out,
+            "nominal_columns" => nom_cols,
+            "group_diff" => group_diff,
+        )
+    end
+    if operation == "fit_model_profile" || operation == "fit_model_optimize" || operation == "fit_model_compare_opt"
         fits = _desktop_active_sls_fits(table)
         limits = _parse_response_limits(request, table, fits)
         cur = Dict{Symbol,Any}()
@@ -421,45 +716,63 @@ function _desktop_fit_model(request, operation)
         end
         x_range = _opt_range("x_range")
         y_range = _opt_range("y_range")
-        if operation == "fit_model_optimize"
-            bounds = Dict{Symbol,Tuple{Float64,Float64}}()
-            raw_b = get(request, "bounds", nothing)
-            if raw_b isa AbstractDict
-                for (k, v) in raw_b
-                    if v isa AbstractVector && length(v) == 2
-                        lo, hi = Float64(v[1]), Float64(v[2])
-                        lo <= hi && (bounds[Symbol(k)] = (lo, hi))
-                    end
-                end
-            end
-            locked = Set{Symbol}()
-            raw_l = get(request, "locked", nothing)
-            if raw_l isa AbstractVector
-                for k in raw_l; push!(locked, Symbol(k)); end
-            end
-            lcons = Tuple{Dict{Symbol,Float64},Float64}[]
-            raw_c = get(request, "linear_constraints", nothing)
-            if raw_c isa AbstractVector
-                for item in raw_c
-                    item isa AbstractDict || continue
-                    coeffs = Dict{Symbol,Float64}()
-                    rc = get(item, "coeffs", nothing)
-                    if rc isa AbstractDict
-                        for (k, v) in rc
-                            coeffs[Symbol(k)] = Float64(v)
-                        end
-                    end
-                    rhs = Float64(get(item, "rhs", 0.0))
-                    isempty(coeffs) || push!(lcons, (coeffs, rhs))
-                end
-            end
+        if operation == "fit_model_optimize" || operation == "fit_model_compare_opt"
+            cons = _parse_opt_constraints(request)
             trips = _desktop_integer(request, "trips"; default = 20, min = 1, max = 200)
             max_iter = _desktop_integer(request, "max_iter"; default = 250, min = 10, max = 5000)
             tol = _doe_number(request, "tol"; default = 1e-5)
+            if operation == "fit_model_compare_opt"
+                opt_free = QFStats.maximize_desirability(fits, limits;
+                    start = isempty(cur) ? nothing : cur, dt = table,
+                    bounds = isempty(cons.bounds) ? nothing : cons.bounds,
+                    locked = cons.locked, linear_constraints = cons.lcons,
+                    trips = trips, max_iter = max_iter, tol = tol)
+                opt_const = QFStats.maximize_desirability(fits, limits;
+                    start = isempty(cur) ? nothing : cur, dt = table,
+                    bounds = isempty(cons.bounds) ? nothing : cons.bounds,
+                    locked = cons.locked, linear_constraints = cons.lcons,
+                    equal_groups = cons.eq_groups, equality_constraints = cons.eq_cons,
+                    trips = trips, max_iter = max_iter, tol = tol)
+                factors = QFStats.profile_factors(fits; dt = table)
+                fac_rows = Dict{String,Any}[]
+                for f in factors
+                    push!(fac_rows, Dict{String,Any}(
+                        "name" => String(f.name),
+                        "continuous" => f.continuous,
+                        "unconstrained" => f.continuous ? Float64(opt_free.settings[f.name]) : string(opt_free.settings[f.name]),
+                        "constrained" => f.continuous ? Float64(opt_const.settings[f.name]) : string(opt_const.settings[f.name]),
+                    ))
+                end
+                resp_rows = Dict{String,Any}[]
+                for (i, fit) in enumerate(fits)
+                    pf = opt_free.predicted[i]
+                    pc = opt_const.predicted[i]
+                    push!(resp_rows, Dict{String,Any}(
+                        "name" => String(fit.response),
+                        "goal" => String(limits[i].goal),
+                        "unconstrained" => isfinite(pf) ? pf : 0.0,
+                        "constrained" => isfinite(pc) ? pc : 0.0,
+                        "delta" => (isfinite(pf) && isfinite(pc)) ? (pf - pc) : 0.0,
+                        "unconstrained_d" => isfinite(opt_free.desirabilities[i]) ? opt_free.desirabilities[i] : 0.0,
+                        "constrained_d" => isfinite(opt_const.desirabilities[i]) ? opt_const.desirabilities[i] : 0.0,
+                    ))
+                end
+                return Dict{String,Any}(
+                    "equal_groups" => [String.(g) for g in opt_const.equal_groups],
+                    "unconstrained_overall" => isfinite(opt_free.overall) ? opt_free.overall : 0.0,
+                    "constrained_overall" => isfinite(opt_const.overall) ? opt_const.overall : 0.0,
+                    "gain_overall" => (isfinite(opt_free.overall) && isfinite(opt_const.overall)) ? (opt_free.overall - opt_const.overall) : 0.0,
+                    "unconstrained_feasible" => opt_free.feasible,
+                    "constrained_feasible" => opt_const.feasible,
+                    "factors" => fac_rows,
+                    "responses" => resp_rows,
+                )
+            end
             opt = QFStats.maximize_desirability(fits, limits;
                 start = isempty(cur) ? nothing : cur, dt = table,
-                bounds = isempty(bounds) ? nothing : bounds,
-                locked = locked, linear_constraints = lcons,
+                bounds = isempty(cons.bounds) ? nothing : cons.bounds,
+                locked = cons.locked, linear_constraints = cons.lcons,
+                equal_groups = cons.eq_groups, equality_constraints = cons.eq_cons,
                 trips = trips, max_iter = max_iter, tol = tol)
             include_imp = _desktop_boolean(request, "include_importance"; default = false)
             return _build_sls_profile_payload(table, fits, copy(opt.settings), limits, xf, yf;
@@ -767,14 +1080,29 @@ function _desktop_fit_model(request, operation)
             setup["odds_ratios"] = or_flag
         elseif personality === :stepwise
             dir = lowercase(strip(_desktop_string(request, "direction"; default = "forward")))
-            dir in ("forward", "backward", "mixed") || throw(ArgumentError("Stepwise direction must be forward, backward or mixed."))
+            dir in ("forward", "backward", "mixed", "pruned_forward") ||
+                throw(ArgumentError("Stepwise direction must be forward, backward, mixed or pruned_forward."))
             crit = lowercase(strip(_desktop_string(request, "criterion"; default = "pvalue")))
-            crit in ("pvalue", "aicc", "bic") || throw(ArgumentError("Stepwise criterion must be pvalue, aicc or bic."))
+            crit in ("pvalue", "aicc", "bic") ||
+                throw(ArgumentError("Stepwise criterion must be pvalue, aicc or bic."))
+            raw_rule = get(request, "rule", nothing)
+            raw_her = get(request, "heredity", nothing)
+            rule = if raw_rule !== nothing && !isempty(strip(string(raw_rule)))
+                lowercase(strip(string(raw_rule)))
+            elseif raw_her !== nothing && lowercase(strip(string(raw_her))) == "strong"
+                "combine"
+            else
+                "no_rules"
+            end
+            rule in ("combine", "restrict", "no_rules", "whole_effects") ||
+                throw(ArgumentError("Stepwise rule must be combine, restrict, no_rules or whole_effects."))
             pe = _doe_number(request, "p_enter"; default = 0.25)
             pl = _doe_number(request, "p_leave"; default = 0.10)
             options[:direction] = Symbol(dir); options[:criterion] = Symbol(crit)
+            options[:rule] = Symbol(rule)
             options[:p_enter] = pe; options[:p_leave] = pl
             setup["direction"] = dir; setup["criterion"] = crit
+            setup["rule"] = rule
             setup["p_enter"] = pe; setup["p_leave"] = pl
         elseif personality === :generalized_linear_model
             gdist = lowercase(strip(_desktop_string(request,"glm_distribution";default="normal")))

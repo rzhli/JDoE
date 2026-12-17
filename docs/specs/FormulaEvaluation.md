@@ -19,7 +19,7 @@ tree; *Inferred* = engineering judgment.
 ## 1. Evidence: what formulas actually contain (Observed)
 
 342 `Formula( … )` bodies extracted with balanced-parenthesis matching from
-7 `.jsl` samples and 100 `.jmp` sample tables (a 400-byte-window scan was
+7 script samples and 100 sample tables (a 400-byte-window scan was
 discarded because it bled into adjacent platform scripts).
 
 | category          | functions (count)                                                                 |

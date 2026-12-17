@@ -1,4 +1,4 @@
-//! JMP Standard Least Squares report: whole-model column and effect panels.
+//! Standard Least Squares report: whole-model column and effect panels.
 use crate::{i18n::t, model::{Column, ReportNode, subtree_end}};
 use eframe::egui::{self, Color32, RichText, Ui};
 use std::collections::{HashMap, HashSet};
@@ -12,6 +12,7 @@ pub struct Action {
     pub open_profiler: bool,
     pub open_contour: bool,
     pub open_optimization: bool,
+    pub open_validation: bool,
     pub edit_effects: Option<Vec<Vec<String>>>,
 }
 
@@ -58,6 +59,8 @@ pub fn label(value: &str) -> String {
         "F Ratio" => t("F Ratio", "F 比"),
         "Prob > F" => t("Prob > F", "概率 > F"),
         "PValue" => t("p-Value", "p 值"),
+        "Validation Set Comparison" => t("Validation Set Comparison", "独立验证集对照"),
+        "Step History" => t("Step History", "逐步历史"),
         _ => value,
     };
     if let Some(y) = value.strip_prefix("Response ") {
@@ -135,7 +138,7 @@ fn paint_down_triangle(p: &egui::Painter, center: egui::Pos2, color: Color32) {
     ));
 }
 
-/// Paint crisp JMP-style vector modeling-type icons (blue triangle, 3 red bars, 3 green bars).
+/// Paint crisp vector modeling-type icons (blue triangle, 3 red bars, 3 green bars).
 fn paint_modeling_icon(ui: &mut Ui, modeling: &str) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::hover());
     let p = ui.painter();
@@ -224,6 +227,10 @@ fn render(ui: &mut Ui, nodes: &[ReportNode], columns: &[Column], paths: &[String
                                     }
                                     if ui.add_enabled(!busy, egui::Button::new(t("Optimization", "合意性优化"))).clicked() {
                                         *action = Some(Action { response: response.into(), open_profiler: true, open_optimization: true, ..Default::default() });
+                                        ui.close();
+                                    }
+                                    if ui.add_enabled(!busy, egui::Button::new(t("Validation Set Comparison", "独立验证集对照"))).clicked() {
+                                        *action = Some(Action { response: response.into(), open_validation: true, ..Default::default() });
                                         ui.close();
                                     }
                                 });
@@ -593,7 +600,7 @@ fn effect_summary(ui: &mut Ui, node: &ReportNode, columns: &[Column], response: 
                 });
             });
         } else {
-            // Clicking "Edit" shows the flat 3-column Edit Model panel matching JMP reference
+            // Clicking "Edit" shows the flat 3-column Edit Model panel
             ui.label(t("Edit Model", "编辑模型"));
             ui.add_space(2.0);
             ui.horizontal_top(|ui| {

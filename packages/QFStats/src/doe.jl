@@ -18,7 +18,7 @@
 # Significance Level), Estimation Efficiency (Fractional Increase in CI
 # Length, Relative Std Error of Estimate), Alias Matrix, Color Map On
 # Correlations, Confounding Pattern / Aliasing of Effects.
-# The 8-run 2^(5-2) in "Reactor 8 Runs.jmp" has the pattern set
+# The 8-run 2^(5-2) reference design has the pattern set
 # {++−−−, −++−+, +−+−−, −+−+−, −−++−, −−−−+, +++++, +−−++} ⇒ generators
 # D = ABC, E = BC (Observed); the rest of the generator catalog is the
 # standard minimum-aberration one (Inferred), as are the Plackett-Burman

@@ -416,7 +416,7 @@ function _desktop_design_preview(res, id, seconds, ev, variance)
 end
 
 # Exact uniform-region moment matrix for supported independent factors. This
-# avoids displaying the kernel's grid-scaled average as JMP's unscaled average.
+# avoids displaying the kernel's grid-scaled average as an unscaled average.
 function _desktop_design_variance(res; feasible = nothing, profile_values = nothing, coordinate_candidates = nothing)
     factors = res.factors; k = length(factors)
     bases = Vector{Int}[]

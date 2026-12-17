@@ -1,20 +1,18 @@
 # 在 QingFeng 中同步复现生物过程 DoE
 
-从数据输入开始的当前操作路线见 [逐屏对照 JMP Pro 19 与 QingFeng](bioprocess-from-raw-jmp19.md)。本文记录已经完成的设计评价功能及其工作副本。
-
-本文列出已经落地的操作。论文背景、JMP 对照和附件差异见 [复现指南](bioprocess-jmp19-guide.md)。
+本文记录在 QingFeng 中复现生物过程 DoE 的设计评价功能及其工作副本。
 
 ## 直接打开本次工作副本
 
 重新启动 QingFeng，打开 [day14-evaluation.qf](../examples/bioprocess-timing/day14-evaluation.qf)，然后选择 **实验设计 → 设计诊断 → 评估设计… → 评估设计**。
 
-此副本保留作者的 78 行、99 列及原始数据，已排除 4 行 Validation，并保存了下文的 8 因子、编码范围、固定 Block、完整二阶模型及功效设置。应直接得到 **74 个试验、47 个参数、残差自由度 27**。它是独立工作副本，作者原始 `.jmp` 未被改写。
+此副本保留作者的 78 行、99 列及原始数据，已排除 4 行 Validation，并保存了下文的 8 因子、编码范围、固定 Block、完整二阶模型及功效设置。应直接得到 **74 个试验、47 个参数、残差自由度 27**。它是独立工作副本，原始数据文件未被改写。
 
 完整输出可查看 [中文报告](../examples/bioprocess-timing/qingfeng-design-evaluation.txt) 和 [数值结果 JSON](../examples/bioprocess-timing/qingfeng-design-evaluation.json)。[实现及验证记录](evidence/bioprocess-stage2-20261110.md) 包含真实界面和图形。
 
 ## 1. 建模与验证分开
 
-打开 [作者数据表](../examples/bioprocess-timing/author-day14.jmp)，在 **行 → 按条件选择/排除…** 中设置 `Type`、`等于`、`Validation`，预览后排除匹配行。
+打开 [示例数据表](../examples/bioprocess-timing.qf)，在 **行 → 按条件选择/排除…** 中设置 `Type`、`等于`、`Validation`，预览后排除匹配行。
 
 检查左下角：总行数 78、已排除 4。保留 Bioreactor 1、17、30，当前阶段不排除它们。保存工作副本为 `.qf`。
 

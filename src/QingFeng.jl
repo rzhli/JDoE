@@ -469,7 +469,7 @@ function qf_table_scripts()
     return [Dict{String,Any}("name" => ts.name, "source" => ts.source) for ts in dt.table_scripts]
 end
 
-"The table's own variables (Notes, Design, Source, ...) ordered with JMP conventions first."
+"The table's own variables (Notes, Design, Source, ...) ordered with standard conventions first."
 function qf_table_variables()
     dt = SESSION[].table
     dt === nothing && return Dict{String,Any}[]

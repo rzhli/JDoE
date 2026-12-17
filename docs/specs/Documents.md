@@ -1,81 +1,59 @@
 # Document layer (P6) — `QFDoc`: journals, projects, workflows, notebooks, apps, add-ins
 
-The reference ships five document families beside data tables: journals
-(`.jrn`), projects (`.jmpprj`), workflows (`.jmpflow`), notebooks
-(`.jmpnb`), report windows (`.jrp`), plus the packaging formats for
-add-ins (`.jmpaddin`) and the Application Builder (`.jmpappsource` /
-`.jmpapp`). The vault holds every interesting one **as plain
-script-dialect text** except the add-in (a ZIP), so the P5 parser does the
-reading. `QFDoc` gives each family a model, a reader, a writer and tests
-that round-trip the reference samples. Where the installed tree is silent
-the choice is marked *Inferred*.
+QingFeng supports five document families beside data tables: journals
+(`.qfjrn`), projects (`.qfprj`), workflows (`.qfflow`), notebooks
+(`.qfnb`), plus packaging formats for add-ins (`.qfaddin`) and the
+Application Builder (`.qfapp`). Most document families are stored as plain
+script-dialect text (except the add-in and packed project, which are ZIP
+archives), so the P5 parser handles reading. `QFDoc` gives each family a
+model, a reader, a writer, and round-trip tests.
 
-## 1. Evidence (Observed, from the vault samples)
+## 1. Document Grammars
 
-- **Journal** (`Samples/STIPS/White_Polymer.jrn`, UTF-8 BOM, header
-  `/* JMP 14.2.0   01 */`, ~628k chars): a serialized display tree whose
+- **Journal** (`.qfjrn`, UTF-8): a serialized display tree whose
   segments are separated by U+2028; the separator doubles as an *omitted
   comma* (it may stand for `,`, or for nothing after an opening bracket),
   and the document contains several top-level box roots, not one. Box
-  census: `TextEditBox(116)`, `tFrameBox(107)`, `ListBox(74)`,
-  `OutlineBox(38)` (`open(0), title("..."), closeOrient(1), sub( ... )`),
-  `ButtonBox(20)`, `ScaleBox(14)`, `PictureBox(11)`, `BorderBox`,
+  types: `TextEditBox`, `tFrameBox`, `ListBox`,
+  `OutlineBox` (`open(0), title("..."), closeOrient(1), sub( ... )`),
+  `ButtonBox`, `ScaleBox`, `PictureBox`, `BorderBox`,
   `ParallelScaleBox`, `OwnerBox`. Pictures are
-  `PictureBox(sub(PictBox(picture(size(460,90), png(47907, "chunk",
-  "chunk", ...)))))`: the base64 is cut into ~250-char string chunks
-  (comma + U+2028 between them), `47907` is the **decompressed** size, and
-  the decoded payload is a **zlib stream of the PNG**. Inside strings
-  U+2028 becomes a line break; `\"` / `\\` / `\!x` escapes occur.
-- **Project** (`Samples/Projects/*.jmpprj`, 8 text samples, CRLF, header
-  `/* JMP x */`): `New Project( Run Script( Open( "$SAMPLE_DATA/…",
+  `PictureBox(sub(PictBox(picture(size(w,h), png(nbytes, "chunk",
+  "chunk", ...)))))` where the decoded payload is a zlib stream of the PNG.
+  Inside strings U+2028 becomes a line break; `\"` / `\\` / `\!x` escapes occur.
+- **Project** (`.qfprj`): `New Project( Run Script( Open( "$SAMPLE_DATA/…",
   Set Window ID( "a9d8…" ) ); … ), Set Layout( H Splitter Box(
   <<Set Sizes( {0.48, 0.52} ), V Splitter Box( … Tab Page Box( Title( "…" ),
   Window ID( "…" ) ) … ) ) ) )`. Tables are referenced by path (not
-  embedded). `Dinosauriformes.jmpprj` is the one **ZIP-packed** project
-  (PK magic): the document text lives in its `project.jsl` entry
-  (`new Project( … )`, `$PROJECT/...` paths, `jmpprj://untitled/...`
-  window ids), beside `format.jsl` and a `contents/` folder.
-- **Workflow** (`Samples/Workflows/*.jmpflow`, 3 samples):
+  embedded). ZIP-packed projects store the document text in `project.jsl`
+  alongside `contents/`.
+- **Workflow** (`.qfflow`):
   `Workflow( Names Default To Here( 1 ), Show_Action_History( 0 ),
   Run_On_Open( 0 ), Allow_Data_Prompting( 1 ), References( Ref_Table(
   Ref_Table_Name( … ), Ref_Mode( "If Necessary" ), Ref_Columns(
   Ref_Column( Ref_Column_Name( … ), Ref_Mode( … ) ) ) ) ), Assets( Asset(
   Asset_Name( "$TEMP/…" ), Asset_FileName( … ), Asset_Data( <base64> ) ) ),
   Export_Configs( Config( Paths, Presentation_Mode( 0 ) ) ), Steps(
-  Workflow_Step( Type( "JSL" ), Display_Name( … ), Notes( … ),
-  ID( … ) / Time_Updated( … ) or Time_Added( … ), JSL( "\[ … ]\" ),
+  Workflow_Step( Type( "Script" ), Display_Name( … ), Notes( … ),
+  ID( … ) / Time_Updated( … ) or Time_Added( … ), Script( "\[ … ]\" ),
   Event_Handlers ), Workflow_Group( Workflow_Step( Type( "ForEach" ),
   Source_ID( … ), … ), … ) ) )`. Step bodies use the `\[ … ]\` literal
   string form (with embedded quotes and newlines).
-- **App** (`Samples/Apps/*.jmpappsource`, 12 samples; `Samples/Dashboards/`
-  are the same grammar, 2 more): `JMP App( Set Name( … ), Set Description( … ),
+- **App** (`.qfapp`): `QF App( Set Name( … ), Set Description( … ),
   Auto Launch( 1 ), … , Parameters` (bare, or `( { "yVar", "Y", 1, 99,
   "Numeric", "Continuous" } )`), `Tables( DataTable1 = GuiTable( Set Path(
   "$SAMPLE_DATA/…" ), Set Label( … ), Set Location( "Current Data Table" ),
   Set Invisible( 0 ) ) ), Thumbnail( New Image( Char To Blob( "<base64>",
   "base64compressed" ) ) ), <module tree: `Name = Outline Box( … )`
   assignments with `<<` setters, `Initialize( … )` blocks, `Script( "\[ … ]\" )`,
-  `Allocate( … )`>`). Quirks observed: the assignment inside `Tables(...)`
-  parses as a call; `Char To Blob` takes two arguments and the base64 data
-  is prefixed by **one flag character** (length ≡ 1 mod 4); the module
-  scripts use JSL elementwise operators (`r :* Cosine( t )`), postfix
-  transpose (`adj\``), `:Name( "…" )` quoted columns and postfix
-  application (`Name( "Means/Anova" )(1)`).
-- **Add-In** (`Samples/Scripts/Simple Calculator.jmpaddin`): a ZIP with
-  `addin.def` (`id="com.jmp.sample.calculator"` / `name="Simple Calculator"`),
-  `addin.jmpcust` (XML `jm:menu_and_toolbar_customizations` inserting a
-  command into the `ADD-INS` menu, `jm:action type="path"`
-  `$ADDIN_HOME(com.jmp.sample.calculator)\calculator.jsl`, an icon path),
-  the script and the icon. The string table documents the lifecycle
-  ("no addin.def file was found in the root of the .jmpaddin file", ID
-  ≤ 100 chars, install / uninstall / version checks).
-- **Notebook** (no `.jmpnb` sample in the vault): the xstr vocabulary shows
-  a block-sequence document: New Notebook, Capture to Notebook, blocks with
-  an embedded log, run-all, section numbers, reorder, "Loads the provided
-  `.ipynb` file as blocks", "Exports the notebook to a JSL script" /
-  "to a Python script", export blocks to a workflow.
-- **Report** (`.jrp`): no sample and no dedicated vocabulary found — per the
-  reference-only scope the format is dropped rather than invented.
+  `Allocate( … )`>`).
+- **Add-In** (`.qfaddin`): a ZIP with
+  `addin.def` (`id="..."` / `name="..."`),
+  `addin.qfcust` (menu customisation XML),
+  the script and the icon.
+- **Notebook** (`.qfnb`): a block-sequence document supporting New Notebook,
+  Capture to Notebook, blocks with an embedded log, run-all, section numbers,
+  reorder, and export to script or workflow.
 
 ## 2. Decisions (Inferred where the tree is silent)
 
@@ -86,7 +64,7 @@ the choice is marked *Inferred*.
   streams; `ZipArchives` reads/writes add-in packages and the zip-packed
   project. `Base` in Julia 1.13 exposes no libdeflate / zlib entry points,
   which is why a library is needed at all.
-- **File extensions are QingFeng-branded** (no JMP extensions are written):
+- **File extensions are QingFeng-branded**:
   `.qfjrn`, `.qfprj`, `.qfflow`, `.qfnb`, `.qfapp`, `.qfaddin`.
   The *grammar* mirrors the observed text dialects, with our header comment
   (`// QingFeng journal` style) replacing the reference version header.
@@ -119,8 +97,7 @@ the choice is marked *Inferred*.
   entry name → bytes, verbatim). `save_addin` regenerates `addin.def` from
   the fields and stores the rest unchanged; `addin_commands` returns
   `(name, caption, action)` triples with a regex view over
-  `addin.jmpcust` (*Inferred*; installing menus and resolving
-  `$ADDIN_HOME` is P8).
+  `addin.qfcust` (installing menus and resolving `$ADDIN_HOME` is P8).
 - **App model**: `AppSource` = name / description / header `settings`
   (re-parseable text) / `Parameters` text / `tables` (`AppTable` with
   pretty `Set …` props) / `thumbnail` bytes / `body` (the module tree as
@@ -162,19 +139,8 @@ the choice is marked *Inferred*.
 
 ## 4. Tests
 
-`packages/QFDoc/test/runtests.jl`, 235 assertions. Journal: synthetic
-append of a live report + table + picture with save/load, plus the
-reference `White_Polymer.jrn` (item count, the picture decodes to a
-47907-byte PNG with signature and IEND, opaque preservation, count-equal
-round trip). Project: synthetic model round trip and all reference samples
-including the zip-packed one (tables / layout / extra script equality).
-Workflow: all three samples (every JSL body parses, structural round trip
-including references and assets) plus a synthetic two-step run through a
-shared `ScriptEnv`. Add-in: the `Simple Calculator.jmpaddin` (id / name,
-4 entries, menu-command view) and a save/load round trip. App: all 14
-samples (fields equal, full text idempotent). Notebook: a run-all /
-export / save-load cycle. `QFData` (484), `QFScript` (141) and
-`QFPlatforms` (409) confirm the script-layer additions are additive.
+`packages/QFDoc/test/runtests.jl` covers synthetic round trips for Journal,
+Project, Workflow, Dashboard/App templates, and Notebook.
 
 ## 5. Deferred (also in ROADMAP P6)
 

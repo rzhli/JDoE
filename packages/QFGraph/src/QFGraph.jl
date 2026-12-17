@@ -152,8 +152,8 @@ Render every plot of a report, titled by its outline path.
 """
 function figures(report::AnalysisReport; data = nothing, size = (640, 420))
     return [(path = p.path, kind = p.spec.kind, figure = figure(p.spec; data = data,
-                size = _opt(p.spec, "jmp_report", false) ? (360, 290) : size,
-                title = _opt(p.spec, "jmp_report", false) ? nothing : p.path))
+                size = _opt(p.spec, "compact_report", false) ? (360, 290) : size,
+                title = _opt(p.spec, "compact_report", false) ? nothing : p.path))
             for p in plot_specs(report)]
 end
 
@@ -183,12 +183,12 @@ function render_report(report::AnalysisReport, dir::AbstractString; format::Symb
     mkpath(dir)
     paths = String[]
     for (i, p) in enumerate(plot_specs(report))
-        is_jmp = _opt(p.spec, "jmp_report", false)
+        compact = _opt(p.spec, "compact_report", false)
         fig = figure(p.spec; data = data,
-                     size = is_jmp ? (360, 290) : size,
-                     title = is_jmp ? nothing : p.path)
+                     size = compact ? (360, 290) : size,
+                     title = compact ? nothing : p.path)
         path = joinpath(dir, "plot_" * lpad(i, 2, '0') * "_" * String(p.spec.kind) * "." * String(format))
-        push!(paths, save_figure(path, fig; px_per_unit = is_jmp ? 1.25 : 2))
+        push!(paths, save_figure(path, fig; px_per_unit = compact ? 1.25 : 2))
     end
     return paths
 end

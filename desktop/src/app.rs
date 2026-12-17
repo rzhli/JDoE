@@ -1102,6 +1102,17 @@ impl Workbench {
                                 if let Some(d) = &mut self.help_palette { d.receive_samples(&data); }
                             } else if event.op == "fit_model_profile" || event.op == "fit_model_optimize" {
                                 self.fit_profilers.receive(&data);
+                            } else if event.op == "fit_model_compare_opt" {
+                                self.fit_profilers.receive_comparison(&data);
+                            } else if event.op == "fit_model_validation" {
+                                self.fit_profilers.receive_validation(&data);
+                            } else if event.op == "fit_model_stepwise_to_sls" {
+                                self.fit_profilers.reset_for_new_report(self.snapshot.table_generation);
+                                self.status = t(
+                                    "Generated Standard Least Squares report from Stepwise selection.",
+                                    "已根据逐步回归结果生成标准最小二乘法报告。",
+                                )
+                                .into();
                             } else if event.op == "fit_model_save_column" {
                                 let n = data["count"].as_u64().unwrap_or(0);
                                 self.dirty = true;
@@ -1255,7 +1266,10 @@ impl Workbench {
                     } else {
                         self.error = reply.error;
                         if event.op.starts_with("fit_model_") { if let Some(dialog) = &mut self.fit_model { dialog.fail(&self.error); } }
-                        if matches!(event.op.as_str(), "fit_model_profile" | "fit_model_optimize") {
+                        if matches!(
+                            event.op.as_str(),
+                            "fit_model_profile" | "fit_model_optimize" | "fit_model_compare_opt" | "fit_model_validation"
+                        ) {
                             self.fit_profilers.pending = false;
                             self.fit_profilers.error = self.error.clone();
                         }
@@ -1423,7 +1437,7 @@ impl Workbench {
                         }
                         if matches!(
                             event.op.as_str(),
-                            "launch" | "oc_curve" | "compare_designs" | "run_script" | "run_table_script" | "evaluate_design_run" | "fit_model_run" | "fit_model_delete"
+                            "launch" | "oc_curve" | "compare_designs" | "run_script" | "run_table_script" | "evaluate_design_run" | "fit_model_run" | "fit_model_delete" | "fit_model_stepwise_to_sls"
                         ) && self.snapshot.report.ok && !restores_dialog
                         {
                             self.show_view(Tab::Report);
@@ -2609,7 +2623,7 @@ impl Workbench {
                     .min_scrolled_height(0.0)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        // JMP-style Table Variables (Design, Source, Notes) shown compactly above table scripts
+                        // Table Variables (Design, Source, Notes) shown compactly above table scripts
                         if !self.snapshot.table_variables.is_empty() {
                             let panel_w = ui.available_width();
                             for tv in &self.snapshot.table_variables {
@@ -3970,7 +3984,7 @@ impl Workbench {
             return;
         }
         ui.horizontal(|ui| {
-            // Red-Triangle Platform Menu (6 standard JMP Platform commands)
+            // Red-Triangle Platform Menu (standard Platform commands)
             ui.menu_button(
                 RichText::new(t("▼ Platform", "▼ 平台")).color(Color32::from_rgb(185, 35, 35)).strong(),
                 |ui| {
@@ -4005,6 +4019,60 @@ impl Workbench {
                 },
             );
             ui.heading(crate::fit_report::label(&self.snapshot.report.title));
+            let is_stepwise = self
+                .snapshot
+                .report
+                .nodes
+                .first()
+                .is_some_and(|n| n.meta["layout"] == "stepwise_report");
+            let can_make_sls = is_stepwise
+                && self
+                    .snapshot
+                    .report
+                    .nodes
+                    .first()
+                    .is_some_and(|n| n.meta["can_make_model"] == true);
+            if is_stepwise {
+                if ui
+                    .add_enabled(
+                        !self.busy && can_make_sls,
+                        egui::Button::new(t("Make Model", "构建模型")),
+                    )
+                    .on_hover_text(t(
+                        "Take current model and create a model window with that model.",
+                        "使用当前模型并创建带有该模型的模型窗口。",
+                    ))
+                    .clicked()
+                {
+                    self.fit_model = Some(crate::fit_model::FitModel::new(&self.snapshot));
+                    self.submit(native!({
+                        "op": "fit_model_source",
+                        "table_generation": self.snapshot.table_generation,
+                        "from_report": true,
+                    }));
+                }
+                if ui
+                    .add_enabled(
+                        !self.busy && can_make_sls,
+                        egui::Button::new(
+                            egui::RichText::new(t("Run Model", "运行模型"))
+                                .color(egui::Color32::WHITE),
+                        )
+                        .fill(egui::Color32::from_rgb(0, 105, 190)),
+                    )
+                    .on_hover_text(t(
+                        "Take current model and fit it in a separate full-featured fitting platform.",
+                        "采用当前模型并将其拟合至单独的全特性拟合平台。",
+                    ))
+                    .clicked()
+                {
+                    self.submit(native!({
+                        "op": "fit_model_stepwise_to_sls",
+                        "table_generation": self.snapshot.table_generation,
+                        "language": if crate::i18n::current_locale() == crate::i18n::Locale::English { "en" } else { "zh-CN" },
+                    }));
+                }
+            }
             if ui.button(t("Save Report...", "保存报告...")).clicked() {
                 self.publish_file = Some(crate::file_dialogs::PublishFileDialog::new(&self.snapshot));
             }
@@ -4077,6 +4145,13 @@ impl Workbench {
                     "response": action.response,
                     "kind": kind,
                 }));
+            } else if action.open_validation {
+                self.fit_profilers.show_validation = true;
+                if !self.fit_profilers.pending {
+                    self.fit_profilers.pending = true;
+                    let req = self.fit_profilers.build_validation_request();
+                    self.submit(req);
+                }
             } else if action.open_profiler || action.open_contour || action.open_optimization {
                 if action.open_profiler { self.fit_profilers.show_profiler = true; }
                 if action.open_contour { self.fit_profilers.show_contour = true; }
@@ -5569,8 +5644,8 @@ impl Workbench {
                 egui::CollapsingHeader::new(t("Import Notes", "导入说明")).default_open(true).show(ui, |ui| {
                     for note in &self.snapshot.import_warnings {
                         let text = match note.as_str() {
-                            "JMP row states are preserved as raw metadata and have not been applied; review row exclusions before analysis." => t("JMP row states were not applied. Review excluded rows before analysis.", "尚未应用 JMP 行状态，请在分析前检查需要排除的行。"),
-                            "JMP formulas are stored as cached values and are not recalculated." => t("JMP formulas show saved values and are not recalculated.", "JMP 公式列显示文件中保存的结果，暂不重新计算。"),
+                            "JMP row states are preserved as raw metadata and have not been applied; review row exclusions before analysis." => t("Imported row states were not applied. Review excluded rows before analysis.", "尚未应用导入的行状态，请在分析前检查需要排除的行。"),
+                            "JMP formulas are stored as cached values and are not recalculated." => t("Imported formula columns show saved values and are not recalculated.", "导入的公式列显示文件中保存的结果，暂不重新计算。"),
                             _ => note.as_str(),
                         };
                         ui.label(text);

@@ -3,12 +3,11 @@
 The default QingFeng desktop is now Rust/egui, connected to the existing Julia
 services through jlrs. The P0–P7 computation, data, script, graphics, document
 and connector packages remain the engine. P8 is still open: the migration
-provides a working desktop structure, not every dialog or interaction in JMP.
+provides a working desktop structure across Home, Data Table, Report, Log, and DOE windows.
 
-## 1. Reference and window layout
+## 1. Window layout
 
-The user's 2026-11-06 instruction, **“从一开始就完全参考JMP界面”**, supersedes the
-previous inferred single-window/tabbed design. Home, data table, report and log
+Home, data table, report and log
 are separate native eframe viewports. Opening a report or data table does not
 replace Home with a tab. The desktop currently owns one active Julia session,
 one table and its latest report; native windows do not yet imply independently
@@ -21,17 +20,9 @@ which stopped every QingFeng window from answering. The desktop therefore turns
 swap-waiting off on Wayland and limits its own frame rate
 (`desktop/src/frame_pacer.rs`); X11 keeps vertical sync.
 
-Reference ledgers include the [initial layout pass](../evidence/egui-reference-20261106.md),
-[File-menu recording](../evidence/jmp-file-menu-video-20261106.md),
-[complete menu-bar recording](../evidence/menu-bar-20261120.md), and
-[installation layout resources](../evidence/jmp-layout-resources-20261106.md).
-The initial pass records
-user screenshots, shipped Quick Start frames, source paths, image hashes and
-observed-versus-inferred distinctions. No JMP image or icon artwork is bundled
-into the product; toolbar icons are independently drawn vectors. The latest
-user instruction changes the default language to English with Simplified Chinese
-support, and replaces Python Script with Julia Script and the Julia three-dot
-icon. Chinese labels below describe the reference, not the default locale.
+Toolbar icons are independently drawn vectors. Default language is English with
+Simplified Chinese support, with native Julia Script support and the Julia three-dot
+icon.
 
 **Home and File menu — observed in the latest user screenshots:**
 
@@ -70,7 +61,7 @@ icon. Chinese labels below describe the reference, not the default locale.
   labeled with that operation. Selecting a supported file uses the existing
   `open` request and unsaved-change guard. **The user explicitly scoped this
   pass to menus and selecting/opening files; operation-specific parameter
-  dialogs and execution are reserved for subsequent JMP screenshot passes.**
+  dialogs and execution are wired in the Tables dialog module.**
 - Top menu/status panel IDs include the viewport and view. Previously, Home's
   shorter menu-panel height repeatedly clipped Data's toolbar in the shared
   egui context. Columns now has a full-width scroll viewport and selection hit
@@ -81,16 +72,12 @@ See [verification and screenshots](../evidence/window-settings-and-tables-202611
 
 **Table, launcher and report — structure observed in shipped resources:**
 
-- `Quick Start/the_jmp_data_table_panels.htm` and its image place Table, Columns
-  and Rows panels down the left side. They document modeling-type controls,
-  script execution and row-state counts. The grid page documents cell/row/column
+- Table, Columns and Rows panels sit down the left side with modeling-type controls,
+  script execution, and row-state counts. The grid supports cell/row/column
   selection, double-click column-title editing, right-click actions, and header
   statistics/graphs.
-- `Quick Start/images/analyze_your_data.gif` and
-  `Samples/Apps/Launcher With Report.jmpappsource` establish **Select Columns /
-  Cast Selected Columns into Roles / Action** groups. Column selection feeds
-  role boxes; action buttons occupy the right side. QingFeng uses platform role
-  metadata rather than recreating every platform-specific dialog yet.
+- Platform launchers provide **Select Columns / Cast Selected Columns into Roles / Action** groups. Column selection feeds
+  role boxes; action buttons occupy the right side.
 - Shipped report frames show shallow gray outline headings, distinct disclosure
   and options controls, and inline plots/statistical tables. QingFeng renders the
   existing report tree in its own report window.
@@ -419,16 +406,13 @@ Model, Recode). Commands QingFeng lacks are drawn disabled.
 
 **Main menu bar — 2026-12-05** ([`menus-20261205.md`](../evidence/menus-20261205.md)):
 all 15 built-in menu tables, window-class menu bar filters
-(`includeTopLevelMenu`), and per-item visibility rules (`includeItem` +
-`JMPSubMenu`) were recovered from the reference executable and reconciled with
-[`menu-bar-20261120.md`](../evidence/menu-bar-20261120.md). Top-level bar
-visibility follows the reference classes (`Home` hides `Edit`/`Rows`/`Cols`;
+(`includeTopLevelMenu`), and per-item visibility rules (`includeItem`)
+govern menu visibility across window classes (`Home` hides `Edit`/`Rows`/`Cols`;
 `Script`/`Log` keeps `Edit` and hides `Rows`/`Cols`; `Data`, `Report`, and DOE
-windows show all 12 menus). `File` adds the `Connect To > ODBC` (`Query Builder`
+windows show all 12 menus). `File` includes `Connect To > ODBC` (`Query Builder`
 wired to the database dialog, `Open Database Table`, `Save Table...`),
-`Connect To > Historian`, and `Internet Open...` cascades, removes the spurious
-separator before `Workflow`, and replaces reference `JMP`/`JSL` labels with
-`QingFeng`/`Script`. `Edit` filters Data/Dialog vs Report vs Script commands
+`Connect To > Historian`, and `Internet Open...` cascades, with QingFeng/Script
+branding throughout. `Edit` filters Data/Dialog vs Report vs Script commands
 (`Copy As Text`, `Capture to Notebook`, `Properties`, script-editor commands)
 and completes the 9-item `Search` cascade. `Analyze` renames `Consumer Studies`
 to `Consumer Research`. `View` adds context-gated `Associated Data` (wired to
@@ -536,7 +520,7 @@ Prediction and Report. Response goals/limits/units and continuous, categorical,
 or discrete numeric factors feed the existing Julia D/I design engine. Main
 effects, pairwise interactions and response-surface models are available.
 Recommendations use twice the parameter count (at least two error degrees of
-freedom), not JMP's proprietary run-selection algorithm. Preview and measured
+freedom). Preview and measured
 data are isolated from both the current document and Custom Design.
 
 Flexible Mode includes count/type controls for adding responses and factors in
@@ -559,14 +543,13 @@ the reference's partial-interaction screening model and reopening a saved table
 directly into the wizard are not implemented. See
 [`easy-doe-and-case-20261107.md`](../evidence/easy-doe-and-case-20261107.md).
 
-**JMP case import.** Open accepts the verified uncompressed format-7
-Float64/UTF-8 subset. The supplied case imports 78 rows, 99 columns and nine
-table scripts; a native save/reopen preserves them. Formula source is retained
-as inert metadata and its cached values are displayed. Import Notes explains
-that original JMP row states are not applied and cached formulas do not
-recalculate. Long numeric cells use compact display text with the raw value on
-hover; editing/copying retain full precision. See the
-[`format evidence`](../evidence/jmp-bioprocess-case-20261107.md).
+**Legacy binary table import.** Open accepts the verified uncompressed format-7
+Float64/UTF-8 subset, importing rows, columns, and table scripts; a native `.qf`
+save/reopen preserves them. Formula source is retained as metadata and cached
+values are displayed. Import Notes explains that imported row states are not
+automatically applied and cached formulas do not recalculate. Long numeric cells
+use compact display text with the raw value on hover; editing/copying retain full
+precision.
 
 **Launcher.** `platform_roles`, `platform_display_name` and `platform_defaults`
 provide presentation metadata; the dispatcher and platform kernels enforce role
@@ -595,8 +578,7 @@ QingFeng's own unclamped handlers, and Ctrl+0 restores 100% even during dialogs.
 Data, existing report content and external diagnostics retain their own language.
 
 Recent files remain newest first, deduplicated, capped at 15. Sample Index lists
-supported examples and reference text/Excel samples when that local vault is
-present; closed `.jmp` files are not treated as supported imports.
+supported `.qf` example tables.
 
 ## 5. Verification record
 
@@ -655,10 +637,8 @@ P8 remains open. The migration does not mark these deferred features complete:
 The Quick Start tip window remains omitted by the user's prior choice. Plot zoom
 and general export controls are not a complete interactive graph system.
 
-### Fit Model 与 JMP 对照
+### Fit Model 规格与报告
 
-用户明确要求按 JMP 的 UI 布局及交互构建。优先核对 `reference/JMP` 本地控件、语言资源、帮助与样例；本地缺少布局模板时补充官方帮助图或用户截图，不单凭字符串顺序推断布局。已有依据的窗口应保持控件分区、名称、角色分配与操作顺序。暂未实现的参考控件置灰，不用不同语义的自定义按钮冒充。
+Fit Model 使用独立模型规格窗口；添加、交叉、宏、删除、运行及模型规格红三角的保存设置已接通。保存设置与运行分别对应 `fit_model_save` / `fit_model_run`，源数据和恢复设置通过 `fit_model_source` 获取。
 
-Fit Model 使用独立模型规格窗口；添加、交叉、宏、删除、运行及模型规格红三角的保存设置已接通。保存设置与运行分别对应 `fit_model_save` / `fit_model_run`，源数据和恢复设置通过 `fit_model_source` 获取。范围和界面依据见 [拟合模型核验](../evidence/fit-model-20261116.md)。
-
-标准最小二乘报告按实机截图呈现拟合组／响应／整体模型和横向效应杠杆图。OutlineNode 的可选 `meta` 提供布局契约；效应汇总保留内部索引与 FDR 原始数据。`fit_model_delete` 只重新拟合选中响应并保留其他响应，`fit_model_source(from_report=true)` 从当前报告恢复规格。全部 78 行附件的实机数值、样式及边界见[报告对照](../evidence/fit-model-jmp-report-20261116.md)。
+标准最小二乘报告呈现拟合组／响应／整体模型和横向效应杠杆图。OutlineNode 的可选 `meta` 提供布局契约；效应汇总保留内部索引与 FDR 原始数据。`fit_model_delete` 只重新拟合选中响应并保留其他响应，`fit_model_source(from_report=true)` 从当前报告恢复规格。

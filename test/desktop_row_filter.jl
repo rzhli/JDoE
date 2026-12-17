@@ -126,7 +126,7 @@ withenv("XDG_CONFIG_HOME" => mktempdir()) do
     end
     flush(stdout)
 
-    @testset "JMP validation rows remain saved while fitting the 74 training rows" begin
+    @testset "Validation rows remain saved while fitting the 74 training rows" begin
         fixture = joinpath(@__DIR__, "..", "packages", "QFData", "test", "fixtures", "jmp_format7_subset.jmp")
         @test row_filter_dispatch("open"; path = fixture)["ok"]
         table = QingFeng.SESSION[].table

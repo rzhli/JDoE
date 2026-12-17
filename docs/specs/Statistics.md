@@ -41,7 +41,7 @@ Roots}.jl. Dependencies come from the General registry.
 
 ## 3. Item 1 — descriptive statistics
 
-### Evidence (Observed, `Resources/JMP-en.xstr`)
+### Evidence (Observed UI Vocabulary)
 
 Vocabulary of the Distribution report and its *Customize Summary Statistics*
 dialog: Mean, Std Dev, Std Err Mean, Upper/Lower 95% Mean, N, Sum, Variance,
@@ -92,7 +92,7 @@ mean interval 1.0368 … 4.9632 (t = 2.7764), std-dev interval 0.9473 … 4.5435
 
 ## 4. Item 2 — distribution fitting (first pass, 2026-10-31)
 
-### Evidence (Observed, `Resources/JMP-en.xstr` unless noted)
+### Evidence (Observed UI Vocabulary unless noted)
 
 * Distribution-platform fit menu: "Normal LogNormal Weibull with Threshold
   Extreme Value Exponential Gamma Beta Poisson Binomial Smooth Curve", plus
@@ -558,9 +558,9 @@ of Extra Runs`, `Set Run Order(Randomize | Sort Left to Right | Keep the
 Same)`, `Simulate Responses`, `Save X Matrix`, `Make Table`; design tables
 carry a "Pattern" column ("++−−−"), factor columns with `Coding({lo, hi})`,
 and "DOE Dialog" / "Model" / "Evaluate Design" table scripts. "Reactor 8
-Runs.jmp" (`Make Design(1)` for 5 factors) stores the pattern set
+Runs" (`Make Design(1)` for 5 factors) stores the pattern set
 {++−−−, −++−+, +−+−−, −+−+−, −−++−, −−−−+, +++++, +−−++} ⇒ generators
-D = ABC, E = BC; "Plackett-Burman.jmp" is `Make Design(3)` ⇒ the screening
+D = ABC, E = BC; "Plackett-Burman" is `Make Design(3)` ⇒ the screening
 list is fractional factorials first (8, 16 runs), then Plackett-Burman, then
 the full factorial. Evaluate Design vocabulary: Design Diagnostics (D / G / A
 Efficiency, Average Variance of Prediction), Power Analysis (Anticipated
@@ -622,7 +622,7 @@ of 2"; Mixture Design Type = Optimal / Simplex Centroid / Simplex Lattice /
 Extreme Vertices / ABCD / Space Filling, "Please supply at least three
 factors", `Change Factor Settings(i, lo, hi, "X")`, `Add Constraint`, "Find
 Subset" (D-optimal subset of the extreme vertices), mixture model effects
-`:X & RS & Mixture` with pairwise products ("Donev Mixture Data.jmp");
+`:X & RS & Mixture` with pairwise products ("Donev Mixture Data");
 `Space Filling Design Type(Latin Hypercube | Fast Flexible Filling, n)`, `FFF
 Optimality Criterion("MaxPro")`, types Sphere Packing / Latin Hypercube /
 Uniform / Minimum Potential / Maximum Entropy / IMSE Optimal / Fast Flexible
@@ -640,7 +640,7 @@ design can be saturated for all squares. `fit_definitive_screening` supports
 main effects, main effects with all squares, or forward BIC selection of
 squares/interactions with all main effects retained. Candidate comparisons
 use one complete, non-excluded row set and added terms retain at least two
-error degrees of freedom. This is not JMP's proprietary fitting algorithm.
+error degrees of freedom. This is QingFeng's open two-stage fitting algorithm.
 `mixture_design`: simplex centroid (subsets up to `degree`),
 simplex lattice ({k, levels}), extreme vertices (XVERT enumeration of the
 bounded simplex plus the overall centroid; face centroids and linear
@@ -888,7 +888,7 @@ Platform usage in the installed tree: Life Distribution (10 sample files),
 Survival (9), Fit Life by X (7), Fit Parametric Survival (5), Fit Proportional
 Hazards (2), Recurrence Analysis (4), Reliability Growth (10), Degradation (7),
 Reliability Forecast (4); 52 reliability sample tables under
-`Samples/Data/Reliability` (binary `.jmp`, not readable here, so goldens are
+`Samples/Data/Reliability` (goldens are
 textbook data). Grammar: `Y(:Time)` or `Y(:YLow, :YHigh)` (interval
 censoring), `Censor(:Censor)`, `Censor Code(1)` (the value that marks a
 censored row), `Freq`, `Grouping`, `Scale(Nonparametric|Weibull)`,
@@ -1077,7 +1077,7 @@ with `strings` — and the string table): `Recurrence Analysis(Y(:Age),
 Cost(:Cost), Label(:EngineID), Grouping(:System ID), Timestamp at Start / End,
 Default End Timestamp, Age Scaling, Fit Model(Scale Effects(…), Run Model,
 Model Type("Power Nonhomogeneous Poisson Process" | "Proportional Intensity
-Poisson Process" | "Loglinear")))` ("Engine Valve Seat.jmp" cites Meeker &
+Poisson Process" | "Loglinear")))` ("Engine Valve Seat" cites Meeker &
 Escobar Table C.8); report MCF, MCF Std, MCF LCL / UCL, Expected Cost of
 Recurrences over time, Number of recurrences, MCF Differences Between Groups
 MCF(A)-MCF(B), Test Homogeneity, "Recurrence after end of service", "System

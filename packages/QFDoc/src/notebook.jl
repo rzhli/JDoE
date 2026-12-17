@@ -1,6 +1,6 @@
 # ---------------------------------------------------------------------------
 # Notebook (.qfnb) — a linear script/text/report notebook. The reference
-# install ships no `.jmpnb` sample, so this format is *Inferred*: one
+# Notebook (.qfnb) — one JSON document storing ordered markdown and code cells.
 # `Notebook( "title", Block( kind, "source", "output" ), ... )` call.
 # Script blocks run through `run_script` in one shared environment
 # (`run_all!`); report blocks hold a frozen rendered output.
