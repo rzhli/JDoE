@@ -134,15 +134,27 @@ end
 
 One response's limits for the desirability functions (the Response Limits property).
 """
-response_limits(goal::Symbol; lower::Real, upper::Real, middle::Real = (lower + upper) / 2, importance::Real = 1) =
+response_limits(goal::Symbol; lower::Real, upper::Real, middle::Real = (lower + upper) / 2, importance::Real = 1,
+                low_d::Real = 0.0183, mid_d::Real = 0.5, high_d::Real = 0.9819) =
     (goal = goal, lower = Float64(lower), middle = Float64(middle), upper = Float64(upper),
-     importance = Float64(importance))
+     importance = Float64(importance), low_d = Float64(low_d), mid_d = Float64(mid_d), high_d = Float64(high_d))
+
+_lim_d(lim, key::Symbol, default::Float64) = hasproperty(lim, key) ? Float64(getproperty(lim, key)) : default
 
 function _profile_union(fits; dt::Union{Nothing,DataTable} = nothing)
     out = NamedTuple{(:name, :continuous, :low, :high, :mean, :levels),
                      Tuple{Symbol,Bool,Float64,Float64,Float64,Vector{String}}}[]
     for fit in fits, f in profile_factors(fit; dt = dt)
-        any(g -> g.name == f.name, out) || push!(out, f)
+        idx = findfirst(g -> g.name == f.name, out)
+        if idx === nothing
+            push!(out, f)
+        elseif !f.continuous && !out[idx].continuous
+            common = String[l for l in out[idx].levels if l in f.levels]
+            if !isempty(common)
+                g = out[idx]
+                out[idx] = (name = g.name, continuous = false, low = NaN, high = NaN, mean = NaN, levels = common)
+            end
+        end
     end
     return out
 end
@@ -205,7 +217,12 @@ function maximize_desirability(fits::AbstractVector{FitModelResult}, limits::Abs
         ds = Float64[]
         for (fit, lim) in zip(fits, limits)
             pred, _ = predict_at(fit, settings; dt = dt)
-            push!(ds, desirability(pred, lim.goal; lower = lim.lower, middle = lim.middle, upper = lim.upper))
+            dval = desirability(pred, lim.goal; lower = lim.lower, middle = lim.middle, upper = lim.upper,
+                                low_d = _lim_d(lim, :low_d, 0.0183),
+                                mid_d = _lim_d(lim, :mid_d, 0.5),
+                                high_d = _lim_d(lim, :high_d, 0.9819))
+            (!isfinite(dval) && lim.importance > 0) && return -1e6
+            push!(ds, dval)
         end
         val = overall_desirability(ds, Float64[lim.importance for lim in limits])
         pen = constraint_penalty(settings)
@@ -287,7 +304,10 @@ function maximize_desirability(fits::AbstractVector{FitModelResult}, limits::Abs
 
     preds = Float64[predict_at(fit, best_cur; dt = dt)[1] for fit in fits]
     ds = Float64[desirability(preds[i], limits[i].goal; lower = limits[i].lower, middle = limits[i].middle,
-                              upper = limits[i].upper) for i in eachindex(fits)]
+                              upper = limits[i].upper,
+                              low_d = _lim_d(limits[i], :low_d, 0.0183),
+                              mid_d = _lim_d(limits[i], :mid_d, 0.5),
+                              high_d = _lim_d(limits[i], :high_d, 0.9819)) for i in eachindex(fits)]
     overall = overall_desirability(ds, Float64[lim.importance for lim in limits])
     return (settings = best_cur, predicted = preds, desirabilities = ds, overall = overall,
             feasible = feasible(best_cur))
@@ -295,3 +315,94 @@ end
 
 profile_factors(fits::AbstractVector{<:FitModelResult}; dt::Union{Nothing,DataTable} = nothing) =
     _profile_union(fits; dt = dt)
+
+"""
+    variable_importance(fits; dt = nothing, n_samples = 2048, seed = 20261216)
+
+Assess Variable Importance under Independent Uniform Inputs (Saltelli/Jansen Sobol
+Main Effect and Total Effect sensitivity indices) for one or more SLS fits.
+Returns `(factors, responses, overall_main, overall_total, main, total)` where
+`main[r, j]` and `total[r, j]` give the Main and Total effect indices for response
+`r` and factor `j`.
+"""
+function variable_importance(fits::AbstractVector{<:FitModelResult};
+                             dt::Union{Nothing,DataTable} = nothing,
+                             n_samples::Integer = 2048,
+                             seed::Integer = 20261216)
+    factors = _profile_union(fits; dt = dt)
+    d = length(factors)
+    m = length(fits)
+    N = max(256, Int(n_samples))
+    main_mat = zeros(Float64, m, d)
+    total_mat = zeros(Float64, m, d)
+    if d == 0 || m == 0
+        return (factors = Symbol[f.name for f in factors],
+                responses = Symbol[fit.response for fit in fits],
+                overall_main = Float64[], overall_total = Float64[],
+                main = main_mat, total = total_mat)
+    end
+    rng = Random.MersenneTwister(Int(seed))
+    A = Matrix{Any}(undef, N, d)
+    B = Matrix{Any}(undef, N, d)
+    for (j, f) in enumerate(factors)
+        if f.continuous
+            span = f.high - f.low
+            for i in 1:N
+                A[i, j] = f.low + rand(rng) * span
+                B[i, j] = f.low + rand(rng) * span
+            end
+        else
+            nl = length(f.levels)
+            for i in 1:N
+                A[i, j] = f.levels[rand(rng, 1:nl)]
+                B[i, j] = f.levels[rand(rng, 1:nl)]
+            end
+        end
+    end
+    fnames = Symbol[f.name for f in factors]
+    sdict = Dict{Symbol,Any}()
+    fA = Vector{Float64}(undef, N)
+    fB = Vector{Float64}(undef, N)
+    fAB = Vector{Float64}(undef, N)
+    for (r, fit) in enumerate(fits)
+        used = Set(fit.design.used)
+        for i in 1:N
+            for j in 1:d; sdict[fnames[j]] = A[i, j]; end
+            fA[i] = predict_at(fit, sdict; dt = dt)[1]
+            for j in 1:d; sdict[fnames[j]] = B[i, j]; end
+            fB[i] = predict_at(fit, sdict; dt = dt)[1]
+        end
+        V = Statistics.var(vcat(fA, fB))
+        (isfinite(V) && V > 1e-18) || continue
+        for j in 1:d
+            fnames[j] in used || continue
+            for i in 1:N
+                for k in 1:d
+                    sdict[fnames[k]] = (k == j) ? B[i, k] : A[i, k]
+                end
+                fAB[i] = predict_at(fit, sdict; dt = dt)[1]
+            end
+            # Saltelli (2010) first-order & Jansen (1999) total-effect estimators
+            s1 = 0.0
+            st = 0.0
+            for i in 1:N
+                s1 += fB[i] * (fAB[i] - fA[i])
+                diff = fA[i] - fAB[i]
+                st += diff * diff
+            end
+            s_main = clamp((s1 / N) / V, 0.0, 1.0)
+            s_tot = clamp((0.5 * st / N) / V, 0.0, 1.0)
+            s_tot < s_main && (s_tot = s_main)
+            main_mat[r, j] = s_main
+            total_mat[r, j] = s_tot
+        end
+    end
+    overall_main = Float64[mean(view(main_mat, :, j)) for j in 1:d]
+    overall_total = Float64[mean(view(total_mat, :, j)) for j in 1:d]
+    return (factors = fnames,
+            responses = Symbol[fit.response for fit in fits],
+            overall_main = overall_main,
+            overall_total = overall_total,
+            main = main_mat,
+            total = total_mat)
+end

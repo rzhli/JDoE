@@ -172,14 +172,20 @@ function _default_response_limit(table::DataTable, fit::JDoEStats.FitModelResult
         lo >= hi && (hi = lo + 1.0)
         mid = rl.middle === nothing ? (lo + hi) / 2 : Float64(rl.middle)
         imp = rl.importance === nothing ? 1.0 : Float64(rl.importance)
-        return (goal = g, lower = lo, middle = mid, upper = hi, importance = imp)
+        ld = rl.low_d === nothing ? 0.0183 : Float64(rl.low_d)
+        md = rl.mid_d === nothing ? 0.5 : Float64(rl.mid_d)
+        hd = rl.high_d === nothing ? 0.9819 : Float64(rl.high_d)
+        return (goal = g, lower = lo, middle = mid, upper = hi, importance = imp,
+                low_d = ld, mid_d = md, high_d = hd)
     end
-    return (goal = :maximize, lower = lo_d, middle = (lo_d + hi_d) / 2, upper = hi_d, importance = 1.0)
+    return (goal = :maximize, lower = lo_d, middle = (lo_d + hi_d) / 2, upper = hi_d, importance = 1.0,
+            low_d = 0.0183, mid_d = 0.5, high_d = 0.9819)
 end
 
 function _parse_response_limits(request, table::DataTable, fits::Vector{JDoEStats.FitModelResult})
     raw = get(request, "response_limits", nothing)
-    out = NamedTuple{(:goal, :lower, :middle, :upper, :importance),Tuple{Symbol,Float64,Float64,Float64,Float64}}[]
+    out = NamedTuple{(:goal, :lower, :middle, :upper, :importance, :low_d, :mid_d, :high_d),
+                     Tuple{Symbol,Float64,Float64,Float64,Float64,Float64,Float64,Float64}}[]
     for (i, fit) in enumerate(fits)
         def = _default_response_limit(table, fit)
         if raw isa AbstractVector && i <= length(raw) && raw[i] isa AbstractDict
@@ -191,7 +197,11 @@ function _parse_response_limits(request, table::DataTable, fits::Vector{JDoEStat
             lo < hi || (hi = lo + 1e-6)
             mid = clamp(Float64(get(it, "middle", (lo + hi) / 2)), lo, hi)
             imp = max(0.0, Float64(get(it, "importance", def.importance)))
-            push!(out, (goal = g, lower = lo, middle = mid, upper = hi, importance = imp))
+            ld = clamp(Float64(get(it, "low_d", def.low_d)), 0.0, 1.0)
+            md = clamp(Float64(get(it, "mid_d", def.mid_d)), 0.0, 1.0)
+            hd = clamp(Float64(get(it, "high_d", def.high_d)), 0.0, 1.0)
+            push!(out, (goal = g, lower = lo, middle = mid, upper = hi, importance = imp,
+                        low_d = ld, mid_d = md, high_d = hd))
         else
             push!(out, def)
         end
@@ -205,7 +215,8 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
                                     feasible::Bool = true,
                                     factor_ranges::Dict{Symbol,Tuple{Float64,Float64}} = Dict{Symbol,Tuple{Float64,Float64}}(),
                                     x_range::Union{Nothing,Tuple{Float64,Float64}} = nothing,
-                                    y_range::Union{Nothing,Tuple{Float64,Float64}} = nothing)
+                                    y_range::Union{Nothing,Tuple{Float64,Float64}} = nothing,
+                                    include_importance::Bool = false)
     factors = JDoEStats.profile_factors(fits; dt = table)
     for f in factors
         if !haskey(cur, f.name)
@@ -236,7 +247,8 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
         q = fit.df_error > 0 ? JDoEStats.Distributions.quantile(JDoEStats.Distributions.TDist(fit.df_error), 1 - (1 - fit.level) / 2) : NaN
         half = (isfinite(q) && isfinite(se)) ? q * se : 0.0
         lim = limits[i]
-        dval = JDoEStats.desirability(pred, lim.goal; lower = lim.lower, middle = lim.middle, upper = lim.upper)
+        dval = JDoEStats.desirability(pred, lim.goal; lower = lim.lower, middle = lim.middle, upper = lim.upper,
+                                      low_d = lim.low_d, mid_d = lim.mid_d, high_d = lim.high_d)
         push!(ds, dval)
         col = column(table, fit.response)
         uprop = get_property(col, Units)
@@ -255,6 +267,9 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
             "lower" => lim.lower,
             "middle" => lim.middle,
             "upper" => lim.upper,
+            "low_d" => lim.low_d,
+            "mid_d" => lim.mid_d,
+            "high_d" => lim.high_d,
             "spec_lower" => spec_lo,
             "spec_upper" => spec_hi,
             "importance" => lim.importance,
@@ -349,7 +364,7 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
         )
     end
 
-    return Dict{String,Any}(
+    out = Dict{String,Any}(
         "factors" => f_out,
         "responses" => r_out,
         "overall_desirability" => isfinite(overall) ? overall : 0.0,
@@ -357,6 +372,18 @@ function _build_sls_profile_payload(table::DataTable, fits::Vector{JDoEStats.Fit
         "curves" => curves,
         "contour" => contour_payload,
     )
+    if include_importance
+        vi = JDoEStats.variable_importance(fits; dt = table, n_samples = 2048)
+        out["variable_importance"] = Dict{String,Any}(
+            "factors" => String.(vi.factors),
+            "responses" => String.(vi.responses),
+            "overall_main" => vi.overall_main,
+            "overall_total" => vi.overall_total,
+            "main" => [vec(vi.main[r, :]) for r in 1:length(vi.responses)],
+            "total" => [vec(vi.total[r, :]) for r in 1:length(vi.responses)],
+        )
+    end
+    return out
 end
 
 function _desktop_fit_model(request, operation)
@@ -434,11 +461,15 @@ function _desktop_fit_model(request, operation)
                 bounds = isempty(bounds) ? nothing : bounds,
                 locked = locked, linear_constraints = lcons,
                 trips = trips, max_iter = max_iter, tol = tol)
+            include_imp = _desktop_boolean(request, "include_importance"; default = false)
             return _build_sls_profile_payload(table, fits, copy(opt.settings), limits, xf, yf;
-                feasible = opt.feasible, factor_ranges = factor_ranges, x_range = x_range, y_range = y_range)
+                feasible = opt.feasible, factor_ranges = factor_ranges, x_range = x_range, y_range = y_range,
+                include_importance = include_imp)
         else
+            include_imp = _desktop_boolean(request, "include_importance"; default = false)
             return _build_sls_profile_payload(table, fits, cur, limits, xf, yf;
-                factor_ranges = factor_ranges, x_range = x_range, y_range = y_range)
+                factor_ranges = factor_ranges, x_range = x_range, y_range = y_range,
+                include_importance = include_imp)
         end
     end
 

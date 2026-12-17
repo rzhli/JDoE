@@ -135,18 +135,27 @@ struct ResponseLimits <: ColumnProperty
     middle::Union{Nothing,Float64}
     upper::Union{Nothing,Float64}
     importance::Union{Nothing,Float64}
+    low_d::Union{Nothing,Float64}
+    mid_d::Union{Nothing,Float64}
+    high_d::Union{Nothing,Float64}
 end
+ResponseLimits(goal::String, lower, middle, upper, importance) =
+    ResponseLimits(goal, lower, middle, upper, importance, nothing, nothing, nothing)
 function ResponseLimits(; goal::AbstractString = "Maximize", lower = nothing, middle = nothing,
-                        upper = nothing, importance = nothing)
+                        upper = nothing, importance = nothing,
+                        low_d = nothing, mid_d = nothing, high_d = nothing)
     goal in RESPONSE_GOALS || throw(ArgumentError(
         "Unknown response goal \"$goal\"; expected one of " * join(RESPONSE_GOALS, ", ") * "."))
     lo, mi, up, im = _opt_float(lower), _opt_float(middle), _opt_float(upper), _opt_float(importance)
-    all(v -> v === nothing || isfinite(v), (lo, mi, up, im)) ||
+    ld, md, hd = _opt_float(low_d), _opt_float(mid_d), _opt_float(high_d)
+    all(v -> v === nothing || isfinite(v), (lo, mi, up, im, ld, md, hd)) ||
         throw(ArgumentError("Response limits must be finite numbers."))
     present = [v for v in (lo, mi, up) if v !== nothing]
     issorted(present) || throw(ArgumentError("Response limits must satisfy lower <= middle <= upper."))
     im === nothing || im >= 0 || throw(ArgumentError("Importance cannot be negative."))
-    return ResponseLimits(String(goal), lo, mi, up, im)
+    all(v -> v === nothing || (0.0 <= v <= 1.0), (ld, md, hd)) ||
+        throw(ArgumentError("Desirability control heights must lie in [0, 1]."))
+    return ResponseLimits(String(goal), lo, mi, up, im, ld, md, hd)
 end
 
 # ---------------------------------------------------------------------------

@@ -45,6 +45,9 @@ pub struct ProfilerResponse {
     pub lower: f64,
     pub middle: f64,
     pub upper: f64,
+    pub low_d: f64,
+    pub mid_d: f64,
+    pub high_d: f64,
     pub importance: f64,
     pub desirability: f64,
     pub show: bool,
@@ -102,10 +105,21 @@ enum OptTab {
     Options,
 }
 
+#[derive(Clone, Default)]
+pub struct VariableImportance {
+    pub factors: Vec<String>,
+    pub responses: Vec<String>,
+    pub overall_main: Vec<f64>,
+    pub overall_total: Vec<f64>,
+    pub main: Vec<Vec<f64>>,
+    pub total: Vec<Vec<f64>>,
+}
+
 pub struct FitProfilersState {
     pub generation: u64,
     pub show_profiler: bool,
     pub show_desirability: bool,
+    pub show_importance: bool,
     pub show_contour: bool,
     pub show_surfaces: bool,
     pub show_contour_lines: bool,
@@ -117,6 +131,7 @@ pub struct FitProfilersState {
     pub responses: Vec<ProfilerResponse>,
     pub curves: Vec<Vec<ProfileCurve>>,
     pub contour: ContourData,
+    pub importance: VariableImportance,
     pub overall_desirability: f64,
     pub feasible: bool,
     pub constraints: Vec<LinearConstraint>,
@@ -133,6 +148,7 @@ impl Default for FitProfilersState {
             generation: 0,
             show_profiler: false,
             show_desirability: true,
+            show_importance: false,
             show_contour: false,
             show_surfaces: true,
             show_contour_lines: false,
@@ -144,6 +160,7 @@ impl Default for FitProfilersState {
             responses: Vec::new(),
             curves: Vec::new(),
             contour: ContourData::default(),
+            importance: VariableImportance::default(),
             overall_desirability: 0.0,
             feasible: true,
             constraints: Vec::new(),
@@ -180,13 +197,13 @@ fn eval_desirability(resp: &ProfilerResponse, v: f64) -> f64 {
     } else {
         0.5 * (lo + hi)
     };
-    const LOW_D: f64 = 0.0183;
-    const MID_D: f64 = 0.5;
-    const HIGH_D: f64 = 0.9819;
+    let low_d = resp.low_d.clamp(0.0, 1.0);
+    let mid_d = resp.mid_d.clamp(0.0, 1.0);
+    let high_d = resp.high_d.clamp(0.0, 1.0);
     let ds = match resp.goal.as_str() {
-        "maximize" => (LOW_D, MID_D, HIGH_D),
-        "minimize" => (HIGH_D, MID_D, LOW_D),
-        _ => (LOW_D, HIGH_D, LOW_D), // match_target
+        "maximize" => (low_d, mid_d, high_d),
+        "minimize" => (high_d, mid_d, low_d),
+        _ => (low_d, high_d, low_d), // match_target
     };
     if v <= lo {
         return ds.0;
@@ -516,6 +533,7 @@ impl FitProfilersState {
         self.responses.clear();
         self.curves.clear();
         self.contour = ContourData::default();
+        self.importance = VariableImportance::default();
         self.remembered.clear();
     }
 
@@ -544,6 +562,9 @@ impl FitProfilersState {
                     "lower": r.lower,
                     "middle": r.middle,
                     "upper": r.upper,
+                    "low_d": r.low_d,
+                    "mid_d": r.mid_d,
+                    "high_d": r.high_d,
                     "importance": r.importance,
                 })
             })
@@ -556,6 +577,7 @@ impl FitProfilersState {
             "y_factor": self.contour.y_factor.clone(),
             "response_limits": Value::Array(rlims),
             "factor_ranges": Value::Object(franges),
+            "include_importance": self.show_importance && self.importance.factors.is_empty(),
         });
         if let Some((x0, x1)) = self.contour.x_view {
             if x1 > x0 {
@@ -696,6 +718,9 @@ impl FitProfilersState {
                     lower,
                     middle,
                     upper,
+                    low_d: r["low_d"].as_f64().unwrap_or(0.0183),
+                    mid_d: r["mid_d"].as_f64().unwrap_or(0.5),
+                    high_d: r["high_d"].as_f64().unwrap_or(0.9819),
                     importance: r["importance"].as_f64().unwrap_or(1.0),
                     desirability: r["desirability"].as_f64().unwrap_or(0.5),
                     show: prev.map_or(true, |p| p.show),
@@ -765,6 +790,22 @@ impl FitProfilersState {
         } else {
             ContourData::default()
         };
+        let vi = &data["variable_importance"];
+        if let Some(fs) = vi["factors"].as_array() {
+            self.importance = VariableImportance {
+                factors: fs.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+                responses: vi["responses"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned))
+                    .collect(),
+                overall_main: to_f64s(&vi["overall_main"]),
+                overall_total: to_f64s(&vi["overall_total"]),
+                main: vi["main"].as_array().into_iter().flatten().map(to_f64s).collect(),
+                total: vi["total"].as_array().into_iter().flatten().map(to_f64s).collect(),
+            };
+        }
         self.loaded = true;
     }
 
@@ -898,6 +939,14 @@ impl FitProfilersState {
                         if self.feasible { "" } else { " (constraint violated)" }
                     ));
                     ui.checkbox(&mut self.show_desirability, t("Desirability Functions", "意愿函数"));
+                    if ui
+                        .checkbox(&mut self.show_importance, t("Variable Importance", "评估变量重要性"))
+                        .changed()
+                        && self.show_importance
+                        && self.importance.factors.is_empty()
+                    {
+                        changed = true;
+                    }
                     if ui.add_enabled(!busy, egui::Button::new(t("Remember Settings", "记住设置"))).clicked() {
                         let n = self.remembered.len() + 1;
                         self.remember_current(format!("Setting {n}"));
@@ -1457,6 +1506,46 @@ impl FitProfilersState {
                     });
                 });
 
+                if self.show_importance && !self.importance.factors.is_empty() {
+                    ui.add_space(6.0);
+                    egui::CollapsingHeader::new(t(
+                        "Variable Importance: Independent Uniform Inputs",
+                        "变量重要性：独立均匀输入（主效应 / 总效应）",
+                    ))
+                    .id_salt("sls_var_importance")
+                    .default_open(true)
+                    .show(ui, |ui| {
+                        egui::ScrollArea::horizontal()
+                            .id_salt("sls_vi_scroll")
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                egui::Grid::new("sls_vi_grid").striped(true).spacing([10.0, 2.0]).show(ui, |ui| {
+                                    ui.strong(t("Response", "响应"));
+                                    for fname in &self.importance.factors {
+                                        ui.strong(format!("{fname} (Main / Total)"));
+                                    }
+                                    ui.end_row();
+                                    ui.strong(t("Overall", "综合"));
+                                    for j in 0..self.importance.factors.len() {
+                                        let m = self.importance.overall_main.get(j).copied().unwrap_or(0.0);
+                                        let tot = self.importance.overall_total.get(j).copied().unwrap_or(0.0);
+                                        ui.strong(format!("{m:.2} / {tot:.2}"));
+                                    }
+                                    ui.end_row();
+                                    for (r, rname) in self.importance.responses.iter().enumerate() {
+                                        ui.label(rname);
+                                        for j in 0..self.importance.factors.len() {
+                                            let m = self.importance.main.get(r).and_then(|row| row.get(j)).copied().unwrap_or(0.0);
+                                            let tot = self.importance.total.get(r).and_then(|row| row.get(j)).copied().unwrap_or(0.0);
+                                            ui.label(format!("{m:.2} / {tot:.2}"));
+                                        }
+                                        ui.end_row();
+                                    }
+                                });
+                            });
+                    });
+                }
+
                 if !self.remembered.is_empty() {
                     ui.separator();
                     ui.strong(t("Remembered Settings", "记住的设置"));
@@ -1531,6 +1620,7 @@ impl FitProfilersState {
                                     ui.strong(t("Low", "下限"));
                                     ui.strong(t("Target", "目标值"));
                                     ui.strong(t("High", "上限"));
+                                    ui.strong("d(L/M/H)");
                                     ui.strong(t("Importance", "重要性"));
                                     ui.strong(t("Show", "显示"));
                                     ui.end_row();
@@ -1547,6 +1637,12 @@ impl FitProfilersState {
                                         ui.add(egui::DragValue::new(&mut r.lower).max_decimals(4));
                                         ui.add(egui::DragValue::new(&mut r.middle).max_decimals(4));
                                         ui.add(egui::DragValue::new(&mut r.upper).max_decimals(4));
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 2.0;
+                                            ui.add(egui::DragValue::new(&mut r.low_d).range(0.0..=1.0).speed(0.01).max_decimals(3));
+                                            ui.add(egui::DragValue::new(&mut r.mid_d).range(0.0..=1.0).speed(0.01).max_decimals(3));
+                                            ui.add(egui::DragValue::new(&mut r.high_d).range(0.0..=1.0).speed(0.01).max_decimals(3));
+                                        });
                                         ui.add(egui::DragValue::new(&mut r.importance).range(0.0..=100.0).max_decimals(3));
                                         ui.checkbox(&mut r.show, "");
                                         ui.end_row();

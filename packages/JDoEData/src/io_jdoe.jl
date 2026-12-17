@@ -69,9 +69,14 @@ property_to_dict(p::ValueColors) =
     Dict{String,Any}("type" => "ValueColors", "colors" => p.colors)
 property_to_dict(p::Coding) = Dict{String,Any}("type" => "Coding", "low" => p.low, "high" => p.high)
 property_to_dict(p::DesignRole) = Dict{String,Any}("type" => "DesignRole", "role" => p.role)
-property_to_dict(p::ResponseLimits) =
-    Dict{String,Any}("type" => "ResponseLimits", "goal" => p.goal, "lower" => p.lower, "middle" => p.middle,
-                     "upper" => p.upper, "importance" => p.importance)
+function property_to_dict(p::ResponseLimits)
+    d = Dict{String,Any}("type" => "ResponseLimits", "goal" => p.goal, "lower" => p.lower, "middle" => p.middle,
+                         "upper" => p.upper, "importance" => p.importance)
+    p.low_d === nothing || (d["low_d"] = p.low_d)
+    p.mid_d === nothing || (d["mid_d"] = p.mid_d)
+    p.high_d === nothing || (d["high_d"] = p.high_d)
+    return d
+end
 property_to_dict(p::ColumnProperty) =
     throw(ArgumentError("Column property $(typeof(p)) has no .jdoe encoding yet."))
 
@@ -102,7 +107,9 @@ function property_from_dict(d::AbstractDict)
     elseif t == "ResponseLimits"
         return ResponseLimits(goal = String(d["goal"]), lower = get(d, "lower", nothing),
                               middle = get(d, "middle", nothing), upper = get(d, "upper", nothing),
-                              importance = get(d, "importance", nothing))
+                              importance = get(d, "importance", nothing),
+                              low_d = get(d, "low_d", nothing), mid_d = get(d, "mid_d", nothing),
+                              high_d = get(d, "high_d", nothing))
     end
     throw(ArgumentError("Unknown column property type \"$t\" in .jdoe file."))
 end

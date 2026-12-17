@@ -54,3 +54,31 @@ This directory contains self-contained `.jdoe` (Arrow IPC) example data tables w
 5. **Prediction Profiler & Desirability / 预测刻画器与意愿优化**: Open **Prediction Profiler** to drag red crosshairs dynamically, inspect the rightmost **Desirability** curve column and bottom **Overall Desirability** row, or run **Optimization → Maximize Desirability**.
 6. **Contour Profiler & 3D Response Surfaces / 等高线设计空间与 3D 曲面**: Open **Contour Profiler** (auto-populated with all 5 Type-I acceptance limits), select `Feed Flux` (X) and `Secondary filter pore size` (Y) to view the white feasible **Design Space**, current setting `★`, and independently rotatable **3D Response Surface Plots**.
 7. **Save Report / 保存报告**: Click **`Save Report...`** in the Report toolbar to export a self-contained HTML report with all tables and plots embedded.
+
+---
+
+## 2. `bioprocess-timing.jdoe` — Multivariate Phase-Dependent Optimization of Bioprocesses (DoDE)
+
+- **Source / 文献来源**: S. Kienzle, L. Junghans, A. Wittmann, S. Wieschalka, R. Takors, N. E. Radde, B. Presser, V. Nold (2026), *"Multivariate phase-dependent optimization of bioprocesses boosts performance and quality — Why timing (of exposure) matters"*, *Biotechnology Progress* (`DOI: 10.1002/btpr.88508`).
+- **Design / 实验设计**: 3-phase Design of Dynamic Experiments (DoDE / iDOE) across 78 CHO-K1 fed-batch bioreactors (**74 modeling runs** across Blocks 0, 1, 2 + **4 experimental validation runs**; Bioreactors `1`, `17`, `30` are lactate-accumulating outliers excluded by default to match Table S4's `n = 71 / 68` scope).
+- **Domain / 应用背景**: Time-resolved optimization of temperature (`T1`, `T2`, `T3`) and dissolved oxygen (`DO1`, `DO2`, `DO3`) across Exponential Growth (Phase 1), Transition (Phase 2), and Production (Phase 3), jointly with Seeding Cell Density (`SCD`) and Feed rate (`Feed`), across 7 critical performance & product quality responses (`Viability`, `Titer`, `APG`, `BPG`, `LMW`, `HMW`, `Oligo`) plus `Log[Lactate]`.
+
+### Embedded Benchmarks & Reproduced Paper Tables / 复现论文核心表格与指标
+
+| Paper Reference / 论文表格 | JDoE Script / 内置脚本 | Verified Parity / 复现核对结果 |
+|---|---|---|
+| **Table S3** (`WITH outliers`, `n = 74 / 71`) | `Data Filter: -Validation (n=74, Table S3)` → `Model: WITH Outliers + Log[Lactate] (Table S3, 8Y)` | `Log[Lactate]` `R² = 0.910`, `RMSE = 0.515`, `PRESS RMSE = 0.556`; all 8 models match Table S3 to 2–4 decimal places |
+| **Table S4** (`WITHOUT outliers`, `n = 71 / 68`) | `Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)` *(default active scope)* | `Titer` `R² = 0.984`, `RMSE = 187.73`, `PRESS = 243.33`; `APG` `R² = 0.969`, `RMSE = 0.762`; `Viability` `R² = 0.948`, `RMSE = 2.337`; all 7 responses match Table S4 identically |
+| **Table S7** (Non-symmetric Desirability) | Embedded `ResponseLimits` on all 7 response columns | Exact non-symmetric control heights (`Viability` Mid `d = 0.95`, `LMW` Mid `d = 0.10`, `APG` Mid `d = 0.20`, `Titer` Importance = `7`) |
+| **Table S8** (Phase-Dependent Variable Importance) | Open **Prediction Profiler** → check **Variable Importance** | Independent Uniform Inputs Main / Total effects: `T1` dominates `Titer` while `T3` dominates `APG` & `BPG` |
+| **Fig. 3 & Table S6 / S9** (Decoupling & Static vs Phase-Dependent) | `Model: Phase-Dependent Titer + APG Decoupling (Fig. 3)` & `Model: Static Reference Constant T & DO (Table S6, 7Y)` | Shifting from high `T1 = +1` to low `T2/T3 = -1` decouples Titer maximization from APG formation, outperforming static constant `T` |
+
+### Guided Walkthrough / 推荐操作步骤
+
+1. **Open Example / 打开示例**: Open `examples/bioprocess-timing.jdoe` (default active scope has the 4 Validation runs and 3 lactate-accumulating outliers `#1, #17, #30` excluded, `n = 71`). Expand `▸ Notes` in the left panel for full context.
+2. **Reproduce Table S4 / 复现 Table S4**: Under **Scripts → Models**, click **`Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)`** to inspect all 7 response models, `Summary of Fit`, `Press RMSE`, `Parameter Estimates`, and `Effect Tests`.
+3. **Assess Variable Importance (Table S8) / 变量重要性评估**: In the Fit Group report, click **`Prediction Profiler`** and check **`Variable Importance`（评估变量重要性）** to display the Independent Uniform Inputs Main & Total Effect sensitivity table (`T1` drives `Titer`, `T3` drives `APG`/`BPG`, `Feed` drives `HMW`).
+4. **Multivariate Desirability Optimization (Table S7 & Fig. 4) / 多响应意愿优化**: Click **`Optimization`（优化）** → inspect the embedded non-symmetric `d(L/M/H)` and `Importance` weights in the **Responses** tab → click **`Maximize Desirability`** to discover the optimal phase-dependent temperature shift (`T1` high → `T2/T3` low).
+5. **Reproduce Table S3 (WITH Outliers + `Log[Lactate]`)**: Click **`Data Filter: -Validation (n=74, Table S3)`**, then run **`Model: WITH Outliers + Log[Lactate] (Table S3, 8Y)`** to observe how early-phase conditions (`T1`, `DO1`) dictate lactate accumulation and why removing bioreactors `#1, #17, #30` improves Viability `R²` from `0.766` to `0.948`.
+6. **Compare Against Static Process (Table S6) / 与静态恒温过程对比**: Restore **`Data Filter: -Outliers (1,17,30) -Validation (n=71)`** and run **`Model: Static Reference Constant T & DO (Table S6, 7Y)`** to compare Static vs Phase-Dependent Profiler optima and Variable Importance.
+
