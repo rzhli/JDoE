@@ -167,11 +167,16 @@ function knn_fit(dt::DataTable, y::Symbol, xs::AbstractVector{Symbol}; k_max::In
             all(x -> let v = column(dt, x).data[i]; v isa Real && isfinite(v) end, xs)]
     n = length(keep)
     n >= 5 || throw(ArgumentError("K Nearest Neighbors requires at least 5 complete rows."))
-    Z = hcat([let v = Float64[Float64(column(dt, x).data[i]) for i in keep]
-                  std(v) > 0 ? StatsBase.zscore(v) : zeros(n)
-              end for x in xs]...)
-    D = [LinearAlgebra.norm(Z[i, :] .- Z[j, :]) for i in 1:n, j in 1:n]
-    nn_ord = [filter(!=(i), sortperm(D[i, :])) for i in 1:n]
+    Z = Matrix{Float64}(undef, n, length(xs))
+    for (j, x) in enumerate(xs)
+        col = column(dt, x).data
+        @inbounds for (r, idx) in enumerate(keep)
+            Z[r, j] = Float64(col[idx])
+        end
+    end
+    _standardize!(Z)
+    D = _pairwise_euclidean(Z)
+    nn_ord = [filter(!=(i), sortperm(@view D[i, :])) for i in 1:n]
     Kmax = min(k_max, n - 1)
     is_cat = column_kind(column(dt, y)) !== :continuous
     if !is_cat
@@ -223,25 +228,76 @@ function svm_fit(dt::DataTable, y::Symbol, xs::AbstractVector{Symbol}; cost::Flo
             all(x -> let v = column(dt, x).data[i]; v isa Real && isfinite(v) end, xs)]
     n = length(keep); d = length(xs)
     n >= 6 || throw(ArgumentError("Support Vector Machines requires at least 6 complete rows."))
-    Z = hcat([let v = Float64[Float64(column(dt, x).data[i]) for i in keep]
-                  std(v) > 0 ? StatsBase.zscore(v) : zeros(n)
-              end for x in xs]...)
+    Z = Matrix{Float64}(undef, n, d)
+    for (j, x) in enumerate(xs)
+        col = column(dt, x).data
+        @inbounds for (r, idx) in enumerate(keep)
+            Z[r, j] = Float64(col[idx])
+        end
+    end
+    _standardize!(Z)
     γ = gamma === nothing ? 1.0 / max(d, 1) : Float64(gamma)
-    K = [exp(-γ * sum(abs2, Z[i, :] .- Z[j, :])) for i in 1:n, j in 1:n]
+    K = Matrix{Float64}(undef, n, n)
+    @inbounds for j in 1:n
+        K[j, j] = 1.0
+        for i in (j + 1):n
+            s = 0.0
+            for m in 1:d
+                diff = Z[i, m] - Z[j, m]
+                s += diff * diff
+            end
+            v = exp(-γ * s)
+            K[i, j] = v
+            K[j, i] = v
+        end
+    end
     is_cat = column_kind(column(dt, y)) !== :continuous
+    inv_cost = 1.0 / max(cost, 1e-3)
+    kalpha = Vector{Float64}(undef, n)
+    dloss = Vector{Float64}(undef, n)
     if !is_cat
         yv = Float64[Float64(column(dt, y).data[i]) for i in keep]
         ym, ys = mean(yv), max(std(yv), 1e-12)
         yz = (yv .- ym) ./ ys
         ε = 0.05
-        # Smooth ε-insensitive kernel SVR via Optim.LBFGS
-        obj_svr(θ) = begin
-            α = view(θ, 1:n); b = θ[n + 1]
-            pred = K * α .+ b
-            loss = sum(max(abs(pred[i] - yz[i]) - ε, 0.0)^2 for i in 1:n)
-            0.5 * dot(α, K * α) / max(cost, 1e-3) + loss
+        # Smooth ε-insensitive kernel SVR via Optim.LBFGS with analytic gradient
+        function f_svr(θ)
+            α = @view θ[1:n]
+            b = θ[n + 1]
+            LinearAlgebra.mul!(kalpha, K, α)
+            loss = 0.0
+            @inbounds for i in 1:n
+                ex = abs(kalpha[i] + b - yz[i]) - ε
+                ex > 0.0 && (loss += ex * ex)
+            end
+            return 0.5 * dot(α, kalpha) * inv_cost + loss
         end
-        opt = Optim.optimize(obj_svr, zeros(n + 1), Optim.LBFGS(), Optim.Options(iterations = 150))
+        function g_svr!(G, θ)
+            α = @view θ[1:n]
+            b = θ[n + 1]
+            LinearAlgebra.mul!(kalpha, K, α)
+            gb = 0.0
+            @inbounds for i in 1:n
+                r = kalpha[i] + b - yz[i]
+                ar = abs(r)
+                if ar > ε
+                    ex = ar - ε
+                    di = r > 0 ? 2.0 * ex : -2.0 * ex
+                    dloss[i] = di
+                    gb += di
+                else
+                    dloss[i] = 0.0
+                end
+            end
+            gα = @view G[1:n]
+            LinearAlgebra.mul!(gα, K, dloss)
+            @inbounds for i in 1:n
+                gα[i] += inv_cost * kalpha[i]
+            end
+            G[n + 1] = gb
+            return G
+        end
+        opt = Optim.optimize(f_svr, g_svr!, zeros(n + 1), Optim.LBFGS(), Optim.Options(iterations = 150))
         θ = Optim.minimizer(opt)
         yhat = ym .+ ys .* (K * view(θ, 1:n) .+ θ[n + 1])
         mc = model_comparison_metrics(yv, yhat)
@@ -253,17 +309,48 @@ function svm_fit(dt::DataTable, y::Symbol, xs::AbstractVector{Symbol}; cost::Flo
         C = length(classes)
         C >= 2 || throw(ArgumentError("SVM classification requires at least 2 classes."))
         cmap = Dict(c => i for (i, c) in enumerate(classes))
-        # One-vs-Rest squared-hinge RBF kernel SVM via Optim.LBFGS
+        # One-vs-Rest squared-hinge RBF kernel SVM via Optim.LBFGS with analytic gradient
         scores = Matrix{Float64}(undef, n, C)
         for (ci, cls) in enumerate(classes)
             yb = Float64[s == cls ? 1.0 : -1.0 for s in y_str]
-            obj_c(θ) = begin
-                α = view(θ, 1:n); b = θ[n + 1]
-                f = K * α .+ b
-                hinge = sum(max(0.0, 1.0 - yb[i] * f[i])^2 for i in 1:n)
-                0.5 * dot(α, K * α) / max(cost, 1e-3) + hinge
+            f_c, g_c! = let K = K, yb = yb, kalpha = kalpha, dloss = dloss, n = n, inv_cost = inv_cost
+                function _fc(θ)
+                    α = @view θ[1:n]
+                    b = θ[n + 1]
+                    LinearAlgebra.mul!(kalpha, K, α)
+                    hinge = 0.0
+                    @inbounds for i in 1:n
+                        m = 1.0 - yb[i] * (kalpha[i] + b)
+                        m > 0.0 && (hinge += m * m)
+                    end
+                    return 0.5 * dot(α, kalpha) * inv_cost + hinge
+                end
+                function _gc!(G, θ)
+                    α = @view θ[1:n]
+                    b = θ[n + 1]
+                    LinearAlgebra.mul!(kalpha, K, α)
+                    gb = 0.0
+                    @inbounds for i in 1:n
+                        m = 1.0 - yb[i] * (kalpha[i] + b)
+                        if m > 0.0
+                            di = -2.0 * m * yb[i]
+                            dloss[i] = di
+                            gb += di
+                        else
+                            dloss[i] = 0.0
+                        end
+                    end
+                    gα = @view G[1:n]
+                    LinearAlgebra.mul!(gα, K, dloss)
+                    @inbounds for i in 1:n
+                        gα[i] += inv_cost * kalpha[i]
+                    end
+                    G[n + 1] = gb
+                    return G
+                end
+                (_fc, _gc!)
             end
-            opt = Optim.optimize(obj_c, zeros(n + 1), Optim.LBFGS(), Optim.Options(iterations = 120))
+            opt = Optim.optimize(f_c, g_c!, zeros(n + 1), Optim.LBFGS(), Optim.Options(iterations = 120))
             θ = Optim.minimizer(opt)
             scores[:, ci] = K * view(θ, 1:n) .+ θ[n + 1]
         end

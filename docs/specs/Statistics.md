@@ -24,12 +24,12 @@ matrices, and ahead of the cold items.
 
 | item | options | chosen |
 |---|---|---|
-| 1 descriptive | Statistics stdlib; StatsBase helpers | **inline formulas on Statistics/Distributions** (five one-liners; StatsBase joins when weights arrive) |
-| 2 fitting | (a) only the families Distributions.jl can `fit_mle`; (b) densities from Distributions.jl, **one MLE path on Optim.jl for every family of the reference menu**, `fit_mle` as starting values / cross-checks | **(b)** — Distributions has no fit for Logistic / LogLogistic, its `JohnsonSU` fit is commented out, and Johnson Sb/Sl, GLog, SHASH, mixtures and threshold forms do not exist there |
-| 2 goodness of fit | HypothesisTests.jl (Shapiro-Wilk, Anderson-Darling, KS exact/approx) | **HypothesisTests.jl + own KSL (Lilliefors) and Cramér-von Mises**, which the reference uses and the package lacks |
-| 3 tests | HypothesisTests.jl 0.11 (t/z, Wilcoxon, Mann-Whitney, Kruskal-Wallis, Levene/Brown-Forsythe, Bartlett, Fisher, binomial, chi-square) | **HypothesisTests.jl + own TOST** |
-| 4 ANOVA | GLM.jl (`ftest`, nested) | **own Type III SS on StatsModels matrices** (reference default is Type III) |
-| 5 models | GLM.jl + StatsModels.jl | **GLM.jl**; MixedModels.jl later if needed |
+| 1 descriptive | Statistics stdlib; StatsBase helpers | **Statistics + StatsBase (`mode`, `trim`, `mad`, `geomean`, `autocor`, `zscore!`)**; inline formulas only for unbiased `G1`/`G2` skewness & kurtosis |
+| 2 fitting | (a) only the families Distributions.jl can `fit_mle`; (b) densities from Distributions.jl, `fit_mle` where parameterizations match + unified Optim.jl MLE path for the remaining families | **hybrid**: `Distributions.fit_mle` for unconstrained Exponential / Gamma / Beta / Weibull; shared Optim.jl MLE path for constrained/fixed fits and families absent from Distributions.jl (Logistic, LogLogistic, Johnson Sb/Sl, GLog, SHASH, mixtures, threshold forms) |
+| 2 goodness of fit | HypothesisTests.jl (Shapiro-Wilk, KS) + own CvM | **HypothesisTests.jl (`ShapiroWilkTest`, `ExactOneSampleKSTest`) + own Cramér-von Mises (`W²`) & pooled Pearson `χ²`** |
+| 3 tests | HypothesisTests.jl (`OneSampleTTest`, `EqualVarianceTTest`, `UnequalVarianceTTest`, `VarianceFTest`, `LeveneTest`, `BrownForsytheTest`, `OneWayANOVATest`, `SignedRankTest`, `BinomialTest`, `FisherExactTest`, `ChisqTest`) | **HypothesisTests.jl + own TOST / known-sigma z / O'Brien / Welch / rank-score extensions** |
+| 4 ANOVA | HypothesisTests.jl (`OneWayANOVATest`) + GLM.jl | **HypothesisTests.OneWayANOVATest** for one-way F/p; **own Type III SS on StatsModels matrices** for multi-factor Fit Model |
+| 5 models | GLM.jl + StatsModels.jl | **GLM.jl** (using `StatsBase.FrequencyWeights` for `weights`); MixedModels.jl later if needed |
 | 6 multivariate | MultivariateStats.jl, Clustering.jl | **both** |
 | 7 power | PowerAnalyses.jl; own | **own**, formulas from `Resources/Builtins/Power_*.jsl` and `OCCurve-*.jsl` (Observed, complete) |
 | 8 reliability | Survival.jl; SurvivalAnalysis.jl; own | **Survival.jl** for Kaplan-Meier / Cox, parametric via Distributions `Censored` + the shared MLE path |
@@ -1480,3 +1480,20 @@ g = a (Minimize); `response_limits` defaults; mismatched limits → error.
 The reference's smooth desirability curve, prediction intervals, profilers
 for fits other than Standard Least Squares, the Simulator, Sensitivity
 Indicator, Assess Variable Importance.
+
+## 11. Julia 1.13 Kernel Optimization & Dependency Reuse Audit (2026-12-18)
+
+Following the Julia 1.13.4 official manual (Performance Tips, Style Guide,
+Modules, Missing Values, Concurrency, GC, and Release Notes):
+
+- **Pre-allocated in-place kernels & zero-allocation loops**:
+  - `doe.jl`: pre-allocated model-row and Cholesky scratch buffers (`_fill_model_row!`, `_xtx_logdet!`, `_i_criterion!`, `_bayesian_logdet!`) and allocation-free `_min_distance`.
+  - `doe_special.jl`: pre-allocated centered contrast matrix and non-throwing `cholesky!` in `choice_design`.
+  - `multivariate.jl`, `advanced.jl`, `predictive.jl`, `pro_modeling.jl`, `pro_specialized.jl`: shared zero-allocation `_pairwise_euclidean`, column-major in-place `_standardize!` (`StatsBase.zscore!`), analytic L-BFGS gradients for `svm_fit`, and non-throwing `cholesky!` + `ldiv!` in `gaussian_process_fit` and `sem_fit`.
+  - `reliability.jl`: parameterized `LifeFamily{F1,F2,F3,F4,F5}` to eliminate dynamic dispatch in life-distribution MLE loops.
+  - `logistic.jl`: parameterized callback types in `_newton` and non-throwing `bunchkaufman(...; check = false)`.
+- **Dependency reuse & deprecation cleanup**:
+  - `glm.jl`: replaced deprecated `wts` vector with `weights = StatsBase.FrequencyWeights(w)`.
+  - `describe.jl`, `fit.jl`, `gof.jl`, `hypothesis.jl`, `oneway.jl`: delegated lag-1 autocorrelation (`StatsBase.autocor`), unconstrained Exponential/Gamma/Beta/Weibull MLE (`Distributions.fit_mle`), KS statistic (`HypothesisTests.ExactOneSampleKSTest`), t/F/Levene/Brown-Forsythe/One-Way ANOVA/Pearson χ² (`HypothesisTests.*`) directly to installed dependencies.
+  - `QFConnectors/src/excel.jl`: zero-copy `SubString` slicing and direct `take!(io)` bytes return.
+  - `test/startup.jl`: isolated `XDG_CACHE_HOME` alongside `XDG_CONFIG_HOME` for deterministic cold-start verification.

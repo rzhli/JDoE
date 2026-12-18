@@ -26,21 +26,49 @@ function choice_design(factors::AbstractVector{DOEFactor}; n_sets::Integer = 8,
     # Coordinate-like greedy D-optimal construction of choice sets using centered profile contrast matrices
     sets = Vector{Vector{Int}}()
     info = 1e-4 * Matrix{Float64}(LinearAlgebra.I, k, k)
+    np_eff = min(np, length(cands))
+    Mc = Matrix{Float64}(undef, np_eff, k)
+    cand_info = Matrix{Float64}(undef, k, k)
+    function _fill_centered!(Mc::Matrix{Float64}, cands::Vector{Vector{Float64}}, idx::Vector{Int})
+        m, ncols = size(Mc)
+        @inbounds for j in 1:ncols
+            s = 0.0
+            for r in 1:m
+                v = cands[idx[r]][j]
+                Mc[r, j] = v
+                s += v
+            end
+            μ = s / m
+            for r in 1:m
+                Mc[r, j] -= μ
+            end
+        end
+        return nothing
+    end
     for _ in 1:ns
         best_set = Int[]; best_score = -Inf
         for _ in 1:min(40, max(10, length(cands)))
-            idx = Random.randperm(rng, length(cands))[1:min(np, length(cands))]
-            M = hcat([cands[i] for i in idx]...)' # np x k
-            Mc = M .- mean(M; dims = 1)
-            cand_info = info + Mc' * Mc
-            sc = try LinearAlgebra.logdet(LinearAlgebra.Symmetric(cand_info)) catch; -Inf end
+            idx = Random.randperm(rng, length(cands))[1:np_eff]
+            _fill_centered!(Mc, cands, idx)
+            LinearAlgebra.mul!(cand_info, Mc', Mc)
+            cand_info .+= info
+            F = LinearAlgebra.cholesky!(LinearAlgebra.Symmetric(cand_info); check = false)
+            sc = if LinearAlgebra.issuccess(F)
+                ld = 0.0
+                @inbounds for d in 1:k
+                    ld += log(cand_info[d, d])
+                end
+                2.0 * ld
+            else
+                -Inf
+            end
             if sc > best_score
                 best_score = sc; best_set = idx
             end
         end
-        M = hcat([cands[i] for i in best_set]...)'
-        Mc = M .- mean(M; dims = 1)
-        info += Mc' * Mc
+        _fill_centered!(Mc, cands, best_set)
+        LinearAlgebra.mul!(cand_info, Mc', Mc)
+        info .+= cand_info
         push!(sets, best_set)
     end
     set_col = Int[]; prof_col = Int[]

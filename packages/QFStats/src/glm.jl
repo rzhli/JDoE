@@ -164,7 +164,7 @@ function fit_glm(dt::DataTable, y::Union{Symbol,AbstractString}, effects; distri
     fitone(Xs) = begin
         kw = Dict{Symbol,Any}()
         isempty(off) || (kw[:offset] = off)
-        fname === nothing || (kw[:wts] = w)
+        fname === nothing || (kw[:weights] = StatsBase.FrequencyWeights(w))
         GLM.glm(Xs, yv, d, l; kw...)
     end
     m = fitone(X)

@@ -641,11 +641,21 @@ end
 
 # Clustering -------------------------------------------------------------------------------------------------
 
-function _standardize(X::Matrix{Float64})
-    s = std(X; dims = 1)
-    s[s .== 0] .= 1.0
-    return (X .- mean(X; dims = 1)) ./ s
+function _standardize!(Z::Matrix{Float64})
+    @views for j in axes(Z, 2)
+        col = Z[:, j]
+        μ = mean(col)
+        s = std(col; mean = μ)
+        if s > 0
+            StatsBase.zscore!(col, μ, s)
+        else
+            fill!(col, 0.0)
+        end
+    end
+    return Z
 end
+
+_standardize(X::Matrix{Float64}) = _standardize!(copy(X))
 
 """
     HierarchicalClusterResult / hierarchical_cluster(dt, cols; method = :ward, nclusters, standardize = true)
@@ -691,7 +701,8 @@ function _centroid_hclust(D::Matrix{Float64}, k::Int)
             end
         end
         i, j = active[bi], active[bj]
-        merges[step, :] = [ids[i], ids[j]]
+        merges[step, 1] = ids[i]
+        merges[step, 2] = ids[j]
         heights[step] = sqrt(max(best, 0.0))
         ni, nj = sizes[i], sizes[j]
         nk = ni + nj
@@ -710,16 +721,31 @@ function _centroid_hclust(D::Matrix{Float64}, k::Int)
     return merges, heights, assignment
 end
 
+function _pairwise_euclidean(Z::Matrix{Float64})
+    n, p = size(Z)
+    D = zeros(Float64, n, n)
+    @inbounds for j in 1:n
+        for i in (j + 1):n
+            s = 0.0
+            for m in 1:p
+                d = Z[i, m] - Z[j, m]
+                s += d * d
+            end
+            r = sqrt(s)
+            D[i, j] = r
+            D[j, i] = r
+        end
+    end
+    return D
+end
+
 function hierarchical_cluster(dt::DataTable, cols; method::Symbol = :ward, nclusters::Integer, standardize::Bool = true)
     (haskey(_LINKAGE, method) || method === :centroid) || throw(ArgumentError("method must be :ward, :average, :centroid, :single or :complete."))
     X, names, rows = _numeric_matrix(dt, cols)
     n = size(X, 1)
     (2 <= nclusters <= n) || throw(ArgumentError("nclusters must lie in 2:$n."))
     Z = standardize ? _standardize(X) : X
-    D = zeros(n, n)
-    for i in 1:n, j in (i + 1):n
-        D[i, j] = D[j, i] = sqrt(sum(abs2, Z[i, :] .- Z[j, :]))
-    end
+    D = _pairwise_euclidean(Z)
     if method === :centroid
         merges, heights, a = _centroid_hclust(D, Int(nclusters))
     else

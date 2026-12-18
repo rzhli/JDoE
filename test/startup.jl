@@ -8,7 +8,7 @@ request(op; kwargs...) = QingFeng.desktop_dispatch(
     QingFeng._desktop_native(Dict{String,Any}("op" => op, (String(k) => v for (k, v) in kwargs)...)))
 
 mktempdir() do directory
-    withenv("XDG_CONFIG_HOME" => directory) do
+    withenv("XDG_CONFIG_HOME" => directory, "XDG_CACHE_HOME" => directory) do
         @testset "startup cache and lazy desktop services" begin
             for name in ("QFGraph", "CairoMakie", "QFConnectors", "HDF5", "ODBC", "Turing")
                 @test !loaded(name)

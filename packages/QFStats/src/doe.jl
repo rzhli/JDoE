@@ -170,11 +170,98 @@ end
 
 Coded model matrix of a design (`rows` as returned in `DesignResult.rows`).
 """
+function _term_width(t::ModelTerm, factors)
+    _is_intercept(t) && return 1
+    w = 1
+    for (fi, p) in zip(t.factors, t.powers)
+        f = factors[fi]
+        if !_is_cont(f)
+            p == 1 || throw(ArgumentError("Nominal factor $(f.name) cannot carry a power other than 1."))
+            w *= _nlevels(f) - 1
+        end
+    end
+    return w
+end
+
+function _write_term_value!(out::AbstractVector{Float64}, offset::Int, t::ModelTerm,
+                            factors, row::Vector{Float64},
+                            buf1::Vector{Float64}, buf2::Vector{Float64})
+    if _is_intercept(t)
+        @inbounds out[offset] = 1.0
+        return offset + 1
+    end
+    len = 1
+    @inbounds buf1[1] = 1.0
+    for (fi, p) in zip(t.factors, t.powers)
+        f = factors[fi]
+        if _is_cont(f)
+            val = @inbounds row[fi]^p
+            @inbounds for j in 1:len
+                buf1[j] *= val
+            end
+        else
+            p == 1 || throw(ArgumentError("Nominal factor $(f.name) cannot carry a power other than 1."))
+            k = _nlevels(f)
+            lvl = Int(@inbounds row[fi])
+            m = k - 1
+            if length(buf2) < len * m
+                resize!(buf2, len * m)
+            end
+            idx = 0
+            @inbounds for j in 1:len
+                aj = buf1[j]
+                if lvl == k
+                    for _ in 1:m
+                        idx += 1
+                        buf2[idx] = -aj
+                    end
+                else
+                    for c in 1:m
+                        idx += 1
+                        buf2[idx] = (c == lvl) ? aj : 0.0
+                    end
+                end
+            end
+            len = idx
+            if length(buf1) < len
+                resize!(buf1, len)
+            end
+            @inbounds for j in 1:len
+                buf1[j] = buf2[j]
+            end
+        end
+    end
+    @inbounds for j in 1:len
+        out[offset + j - 1] = buf1[j]
+    end
+    return offset + len
+end
+
+function _fill_model_row!(X::Matrix{Float64}, r::Int, factors, terms::AbstractVector{ModelTerm},
+                          row::Vector{Float64}, rowbuf::Vector{Float64},
+                          buf1::Vector{Float64}, buf2::Vector{Float64})
+    off = 1
+    for t in terms
+        off = _write_term_value!(rowbuf, off, t, factors, row, buf1, buf2)
+    end
+    @inbounds for j in eachindex(rowbuf)
+        X[r, j] = rowbuf[j]
+    end
+    return nothing
+end
+
 function model_matrix(rows::Vector{Vector{Float64}}, factors, terms::AbstractVector{ModelTerm})
-    names = vcat([_term_names(t, factors) for t in terms]...)
-    X = zeros(length(rows), length(names))
+    names = String[]
+    for t in terms
+        append!(names, _term_names(t, factors))
+    end
+    ncols = length(names)
+    X = Matrix{Float64}(undef, length(rows), ncols)
+    rowbuf = Vector{Float64}(undef, ncols)
+    buf1 = Vector{Float64}(undef, max(ncols, 8))
+    buf2 = Vector{Float64}(undef, max(ncols, 8))
     for (i, r) in enumerate(rows)
-        X[i, :] = vcat([_term_value(t, factors, r) for t in terms]...)
+        _fill_model_row!(X, i, factors, terms, r, rowbuf, buf1, buf2)
     end
     return X, names
 end
@@ -733,17 +820,45 @@ function _region_rows(factors; grid::Int = 5, max_points::Int = 4096, rng = Rand
     return rows
 end
 
-function _xtx_logdet(X::Matrix{Float64})
-    M = X' * X
-    F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(M); check = false)
+function _xtx_logdet!(M::Matrix{Float64}, X::Matrix{Float64})
+    LinearAlgebra.mul!(M, X', X)
+    F = LinearAlgebra.cholesky!(LinearAlgebra.Symmetric(M); check = false)
     LinearAlgebra.issuccess(F) || return -Inf
-    return 2 * sum(log, LinearAlgebra.diag(F.U))
+    s = 0.0
+    @inbounds for i in 1:size(M, 1)
+        s += log(M[i, i])
+    end
+    return 2.0 * s
 end
 
-function _i_criterion(X::Matrix{Float64}, M::Matrix{Float64})
-    F = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(X' * X); check = false)
+_xtx_logdet(X::Matrix{Float64}) = _xtx_logdet!(Matrix{Float64}(undef, size(X, 2), size(X, 2)), X)
+
+function _i_criterion!(Mbuf::Matrix{Float64}, Ibuf::Matrix{Float64}, X::Matrix{Float64}, M::Matrix{Float64})
+    LinearAlgebra.mul!(Mbuf, X', X)
+    F = LinearAlgebra.cholesky!(LinearAlgebra.Symmetric(Mbuf); check = false)
     LinearAlgebra.issuccess(F) || return Inf
-    return LinearAlgebra.tr(F \ M)
+    copyto!(Ibuf, M)
+    LinearAlgebra.ldiv!(F, Ibuf)
+    return LinearAlgebra.tr(Ibuf)
+end
+
+_i_criterion(X::Matrix{Float64}, M::Matrix{Float64}) =
+    _i_criterion!(Matrix{Float64}(undef, size(X, 2), size(X, 2)),
+                  Matrix{Float64}(undef, size(M, 1), size(M, 2)), X, M)
+
+function _bayesian_logdet!(Mbuf::Matrix{Float64}, X::Matrix{Float64}, prior::LinearAlgebra.Diagonal{Float64,Vector{Float64}})
+    LinearAlgebra.mul!(Mbuf, X', X)
+    d = prior.diag
+    @inbounds for i in eachindex(d)
+        Mbuf[i, i] += d[i]
+    end
+    F = LinearAlgebra.cholesky!(LinearAlgebra.Symmetric(Mbuf); check = false)
+    LinearAlgebra.issuccess(F) || return -Inf
+    s = 0.0
+    @inbounds for i in 1:size(Mbuf, 1)
+        s += log(Mbuf[i, i])
+    end
+    return 2.0 * s
 end
 
 function _bayesian_logdet(X, prior)
@@ -799,9 +914,16 @@ function _optimal_rows(factors, terms; runs::Integer, criterion::Symbol = :d,
         Xr, _ = model_matrix(reg, facs, terms)
         Mreg = Xr' * Xr ./ size(Xr, 1)
     end
+    ncols_search = p + q
+    Mbuf = Matrix{Float64}(undef, ncols_search, ncols_search)
+    Ibuf = Matrix{Float64}(undef, p, p)
+    Mmain = Matrix{Float64}(undef, p, p)
+    rowbuf = Vector{Float64}(undef, ncols_search)
+    buf1 = Vector{Float64}(undef, max(ncols_search, 8))
+    buf2 = Vector{Float64}(undef, max(ncols_search, 8))
     score(X) = criterion === :bayesian_d ?
-        _bayesian_logdet(X, prior) :
-        criterion === :d ? _xtx_logdet(X) : -_i_criterion(X, Mreg)
+        _bayesian_logdet!(Mbuf, X, prior) :
+        criterion === :d ? _xtx_logdet!(Mbuf, X) : -_i_criterion!(Mbuf, Ibuf, X, Mreg)
     best_rows = Vector{Float64}[]
     best_score = -Inf
     for _ in 1:starts
@@ -815,7 +937,19 @@ function _optimal_rows(factors, terms; runs::Integer, criterion::Symbol = :d,
         # a full-rank starting design, then optimize the unregularized criterion.
         main_X = @view X[:, 1:p]
         if LinearAlgebra.rank(main_X) < p
-            ridge_score() = LinearAlgebra.logdet(LinearAlgebra.Symmetric(main_X'main_X + 1e-8 * LinearAlgebra.I))
+            function ridge_score()
+                LinearAlgebra.mul!(Mmain, main_X', main_X)
+                @inbounds for d in 1:p
+                    Mmain[d, d] += 1e-8
+                end
+                F = LinearAlgebra.cholesky!(LinearAlgebra.Symmetric(Mmain); check = false)
+                LinearAlgebra.issuccess(F) || return -Inf
+                s = 0.0
+                @inbounds for d in 1:p
+                    s += log(Mmain[d, d])
+                end
+                return 2.0 * s
+            end
             for _ in 1:5
                 for r in length(fixed_rows)+1:runs, i in free
                     bestv, bests = rows[r][i], ridge_score()
@@ -823,12 +957,12 @@ function _optimal_rows(factors, terms; runs::Integer, criterion::Symbol = :d,
                     for v in values
                         rows[r][i] = v
                         feasible === nothing || feasible(rows[r]) || continue
-                        X[r, :] = vcat([_term_value(t, facs, rows[r]) for t in search_terms]...)
+                        _fill_model_row!(X, r, facs, search_terms, rows[r], rowbuf, buf1, buf2)
                         s = ridge_score()
                         s > bests + 1e-10 && ((bestv, bests) = (v, s))
                     end
                     rows[r][i] = bestv
-                    X[r, :] = vcat([_term_value(t, facs, rows[r]) for t in search_terms]...)
+                    _fill_model_row!(X, r, facs, search_terms, rows[r], rowbuf, buf1, buf2)
                 end
                 LinearAlgebra.rank(main_X) == p && break
             end
@@ -848,14 +982,14 @@ function _optimal_rows(factors, terms; runs::Integer, criterion::Symbol = :d,
                     v == orig && continue
                     rows[r][i] = v
                     feasible === nothing || feasible(rows[r]) || continue
-                    X[r, :] = vcat([_term_value(t, facs, rows[r]) for t in search_terms]...)
+                    _fill_model_row!(X, r, facs, search_terms, rows[r], rowbuf, buf1, buf2)
                     s = score(X)
                     if s > bests + 1e-10
                         bestv, bests = v, s
                     end
                 end
                 rows[r][i] = bestv
-                X[r, :] = vcat([_term_value(t, facs, rows[r]) for t in search_terms]...)
+                _fill_model_row!(X, r, facs, search_terms, rows[r], rowbuf, buf1, buf2)
                 if bests > cur + 1e-10
                     cur = bests
                     improved = true
@@ -1270,11 +1404,21 @@ end
 # Space-filling designs ------------------------------------------------------------------------------------------------
 
 function _min_distance(rows::Vector{Vector{Float64}})
-    best = Inf
-    for i in eachindex(rows), j in (i + 1):length(rows)
-        best = min(best, sqrt(sum(abs2, rows[i] .- rows[j])))
+    best2 = Inf
+    n = length(rows)
+    @inbounds for i in 1:n
+        ri = rows[i]
+        for j in (i + 1):n
+            rj = rows[j]
+            s = 0.0
+            for m in eachindex(ri, rj)
+                d = ri[m] - rj[m]
+                s += d * d
+            end
+            s < best2 && (best2 = s)
+        end
     end
-    return best
+    return sqrt(best2)
 end
 
 function _lhs(k::Int, n::Int, rng)

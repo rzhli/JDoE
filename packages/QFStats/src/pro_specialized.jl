@@ -50,17 +50,31 @@ function sem_fit(dt::DataTable, cols::AbstractVector{Symbol})
     n, p = size(X)
     (n >= max(6, p + 2) && p >= 3) ||
         throw(ArgumentError("Structural Equation Models requires at least 3 continuous indicators and $(max(6, p + 2)) complete rows."))
-    Z = hcat([std(X[:, j]) > 0 ? StatsBase.zscore(X[:, j]) : zeros(n) for j in 1:p]...)
+    Z = _standardize(X)
     S = Statistics.cov(Z)
     logdetS = LinearAlgebra.logdet(LinearAlgebra.Symmetric(S + 1e-8 * LinearAlgebra.I))
     # 1-Factor CFA: Σ(λ, ψ) = λ*λ' + diag(exp(logψ))
+    Σbuf = Matrix{Float64}(undef, p, p)
+    Sbuf = Matrix{Float64}(undef, p, p)
     function wishart_fml(θ)
-        λ = view(θ, 1:p)
-        ψ = exp.(clamp.(view(θ, (p + 1):(2p)), -8.0, 4.0))
-        Σ = λ * λ' + LinearAlgebra.Diagonal(ψ)
-        F = try LinearAlgebra.cholesky(LinearAlgebra.Symmetric(Σ)) catch; return 1e6 end
-        logdetΣ = 2.0 * sum(log, LinearAlgebra.diag(F.U))
-        tr_term = LinearAlgebra.tr(F \ S)
+        λ = @view θ[1:p]
+        @inbounds for j in 1:p
+            λj = λ[j]
+            for i in 1:p
+                Σbuf[i, j] = λ[i] * λj
+            end
+            Σbuf[j, j] += exp(clamp(θ[p + j], -8.0, 4.0))
+        end
+        F = LinearAlgebra.cholesky!(LinearAlgebra.Symmetric(Σbuf); check = false)
+        LinearAlgebra.issuccess(F) || return 1e6
+        logdetΣ = 0.0
+        @inbounds for i in 1:p
+            logdetΣ += log(Σbuf[i, i])
+        end
+        logdetΣ *= 2.0
+        copyto!(Sbuf, S)
+        LinearAlgebra.ldiv!(F, Sbuf)
+        tr_term = LinearAlgebra.tr(Sbuf)
         return max(0.0, logdetΣ + tr_term - logdetS - p) + 1e-5 * sum(abs2, λ)
     end
     θ0 = vcat(fill(0.6, p), fill(log(0.5), p))
@@ -348,9 +362,7 @@ function life_sciences_normalize(dt::DataTable, cols::AbstractVector{Symbol}; me
             for (rank, r) in enumerate(ord); Y[r, j] = ref_q[rank]; end
         end
     else
-        for j in 1:p
-            Y[:, j] = std(X[:, j]) > 0 ? StatsBase.zscore(X[:, j]) : zeros(n)
-        end
+        _standardize!(Y)
     end
     stats = [(column = String(names[j]), mean_before = mean(X[:, j]), sd_before = std(X[:, j]),
               mean_after = mean(Y[:, j]), sd_after = std(Y[:, j])) for j in 1:p]
@@ -361,20 +373,57 @@ function distance_matrix_compute(dt::DataTable, cols::AbstractVector{Symbol}; me
     X, _, rows = _numeric_matrix(dt, cols)
     n, p = size(X)
     n >= 2 || throw(ArgumentError("Distance Matrix requires at least 2 complete rows."))
-    Z = hcat([std(X[:, j]) > 0 ? StatsBase.zscore(X[:, j]) : zeros(n) for j in 1:p]...)
-    D = zeros(Float64, n, n)
-    for i in 1:n, j in (i + 1):n
-        a = view(Z, i, :); b = view(Z, j, :)
-        d = if metric === :manhattan
-            sum(abs.(a .- b))
-        elseif metric === :cosine
-            1.0 - dot(a, b) / max(LinearAlgebra.norm(a) * LinearAlgebra.norm(b), 1e-12)
-        else
-            LinearAlgebra.norm(a .- b)
+    Z = _standardize(X)
+    if metric === :manhattan
+        D = zeros(Float64, n, n)
+        @inbounds for j in 1:n
+            for i in (j + 1):n
+                s = 0.0
+                for m in 1:p
+                    s += abs(Z[i, m] - Z[j, m])
+                end
+                D[i, j] = s
+                D[j, i] = s
+            end
         end
-        D[i, j] = D[j, i] = d
+    elseif metric === :cosine
+        D = zeros(Float64, n, n)
+        norms = Vector{Float64}(undef, n)
+        @inbounds for i in 1:n
+            s = 0.0
+            for m in 1:p
+                v = Z[i, m]
+                s += v * v
+            end
+            norms[i] = sqrt(s)
+        end
+        @inbounds for j in 1:n
+            nj = norms[j]
+            for i in (j + 1):n
+                dp = 0.0
+                for m in 1:p
+                    dp += Z[i, m] * Z[j, m]
+                end
+                d = 1.0 - dp / max(norms[i] * nj, 1e-12)
+                D[i, j] = d
+                D[j, i] = d
+            end
+        end
+    else
+        D = _pairwise_euclidean(Z)
     end
-    vals = Float64[D[i, j] for i in 1:(n - 1) for j in (i + 1):n]
+    dmin = Inf
+    dmax = -Inf
+    dsum = 0.0
+    npairs = (n * (n - 1)) ÷ 2
+    @inbounds for j in 2:n
+        for i in 1:(j - 1)
+            v = D[i, j]
+            v < dmin && (dmin = v)
+            v > dmax && (dmax = v)
+            dsum += v
+        end
+    end
     return (n = n, metric = metric, rows = rows, matrix = D,
-            min_dist = minimum(vals), mean_dist = mean(vals), max_dist = maximum(vals))
+            min_dist = dmin, mean_dist = dsum / npairs, max_dist = dmax)
 end

@@ -42,7 +42,8 @@ function _number_rows(data::Vector{UInt8})
         gt = findnext('>', s, j)
         tagend = gt === nothing ? n : gt
         if !closing && (name == "row" || name == "c")
-            m = match(r"\br=\"([^\"]*)\"", s[i:tagend])
+            tag = SubString(s, i, tagend)
+            m = match(r"\br=\"([^\"]*)\"", tag)
             ref = m === nothing ? "" : m.captures[1]
             rest_from = nextind(s, i, 1 + length(name))
             if name == "row"
@@ -58,13 +59,13 @@ function _number_rows(data::Vector{UInt8})
                 col = letters === nothing ? col + 1 : _col_index(uppercase(letters.captures[1]))
                 print(io, "<c")
             end
-            print(io, s[rest_from:tagend])
+            print(io, SubString(s, rest_from, tagend))
         else
-            print(io, s[i:tagend])
+            print(io, SubString(s, i, tagend))
         end
         i = tagend < n ? nextind(s, tagend) : n + 1
     end
-    return Vector{UInt8}(String(take!(io)))
+    return take!(io)
 end
 
 function _patched_xlsx(path::String)

@@ -200,14 +200,14 @@ function nonlinear_embedding(dt::DataTable, cols::AbstractVector{Symbol}; dims::
     X, _, rows = _numeric_matrix(dt, cols)
     n, p = size(X)
     (n >= 4 && p >= 2) || throw(ArgumentError("Multivariate Embedding requires at least 4 rows and 2 continuous columns."))
-    Z = hcat([std(X[:, j]) > 0 ? StatsBase.zscore(X[:, j]) : zeros(n) for j in 1:p]...)
+    Z = _standardize(X)
     k = min(dims, p, n - 1)
     pca = MultivariateStats.fit(MultivariateStats.PCA, permutedims(Z); maxoutdim = k)
     Y0 = permutedims(MultivariateStats.predict(pca, permutedims(Z)))
     if size(Y0, 2) < k
         Y0 = hcat(Y0, zeros(n, k - size(Y0, 2)))
     end
-    D = [LinearAlgebra.norm(Z[i, :] .- Z[j, :]) for i in 1:n, j in 1:n]
+    D = _pairwise_euclidean(Z)
     dsum = max(sum(D[i, j] for i in 1:(n - 1) for j in (i + 1):n), 1e-12)
     function sammon_stress(v)
         Y = reshape(v, n, k)
@@ -354,7 +354,7 @@ function mfa_fit(dt::DataTable, cols::AbstractVector{Symbol}; n_blocks::Int = 2)
     X, names, rows = _numeric_matrix(dt, cols)
     n, p = size(X)
     (n >= 4 && p >= 2) || throw(ArgumentError("Multiple Factor Analysis requires at least 4 rows and 2 continuous columns."))
-    Z = hcat([std(X[:, j]) > 0 ? StatsBase.zscore(X[:, j]) : zeros(n) for j in 1:p]...)
+    Z = _standardize(X)
     nb = clamp(n_blocks, 2, p)
     # Partition columns evenly into `nb` blocks, weighting each block by 1 / sqrt(λ_1) via MultivariateStats.PCA
     bsize = cld(p, nb)

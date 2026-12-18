@@ -474,16 +474,16 @@ end
 # Weibull (SEV kernel), Lognormal (Normal), Loglogistic (Logistic) and Frechet
 # (LEV), and location-scale (z = (t - μ)/σ) for Normal, SEV, Logistic and LEV.
 # The Exponential is the Weibull with σ fixed at 1 (θ = exp μ).
-struct LifeFamily
+struct LifeFamily{F1,F2,F3,F4,F5}
     key::Symbol
     label::String
     log_scale::Bool
     fixed_sigma::Float64          # 0 = free scale
-    logf::Function                # z -> log density of Z
-    dlogf::Function               # z -> d/dz log f(z)
-    cdf::Function                 # z -> F(z)
-    logsf::Function               # z -> log S(z)
-    quantile::Function            # p -> z_p
+    logf::F1                      # z -> log density of Z
+    dlogf::F2                     # z -> d/dz log f(z)
+    cdf::F3                       # z -> F(z)
+    logsf::F4                     # z -> log S(z)
+    quantile::F5                  # p -> z_p
 end
 
 const _EULER = Float64(Base.MathConstants.eulergamma)

@@ -94,23 +94,26 @@ function test_mean(values::AbstractVector; mu0::Real, sigma = nothing, level::Re
     m = mean(x)
     s = std(x)
     if sigma === nothing
-        se = s / sqrt(n)
-        d = Distributions.TDist(n - 1)
-        df = n - 1.0
-    else
-        sigma > 0 || throw(ArgumentError("sigma must be positive, got $sigma."))
-        se = Float64(sigma) / sqrt(n)
-        d = Distributions.Normal()
-        df = NaN
+        ht = HypothesisTests.OneSampleTTest(x, Float64(mu0))
+        ci_low, ci_high = HypothesisTests.confint(ht; level = level)
+        return MeanTestResult(method = :t, n = n, hypothesized = Float64(mu0), estimate = m,
+                              std = s, sigma_given = nothing, se = Float64(ht.stderr),
+                              df = Float64(ht.df), statistic = Float64(ht.t),
+                              p_two = HypothesisTests.pvalue(ht; tail = :both),
+                              p_greater = HypothesisTests.pvalue(ht; tail = :right),
+                              p_less = HypothesisTests.pvalue(ht; tail = :left),
+                              level = level, ci_low = Float64(ci_low), ci_high = Float64(ci_high))
     end
+    sigma > 0 || throw(ArgumentError("sigma must be positive, got $sigma."))
+    se = Float64(sigma) / sqrt(n)
+    d = Distributions.Normal()
     stat = (m - mu0) / se
     p2, pg, pl = _symmetric_tails(stat, d)
     q = Distributions.quantile(d, 1 - (1 - level) / 2)
-    return MeanTestResult(method = sigma === nothing ? :t : :z, n = n,
-                          hypothesized = Float64(mu0), estimate = m, std = s,
-                          sigma_given = sigma === nothing ? nothing : Float64(sigma),
-                          se = se, df = df, statistic = stat, p_two = p2, p_greater = pg,
-                          p_less = pl, level = level, ci_low = m - q * se, ci_high = m + q * se)
+    return MeanTestResult(method = :z, n = n, hypothesized = Float64(mu0), estimate = m,
+                          std = s, sigma_given = Float64(sigma), se = se, df = NaN,
+                          statistic = stat, p_two = p2, p_greater = pg, p_less = pl,
+                          level = level, ci_low = m - q * se, ci_high = m + q * se)
 end
 
 """
@@ -345,23 +348,28 @@ function two_sample_means(x::AbstractVector, y::AbstractVector; pooled::Bool = t
         all(>(0), sigma) || throw(ArgumentError("sigmas must be positive."))
         se = sqrt(sigma[1]^2 / n1 + sigma[2]^2 / n2)
         d = Distributions.Normal(); df = NaN; method = :z
-    elseif pooled
-        df = n1 + n2 - 2.0
-        se = sqrt(((n1 - 1) * s1^2 + (n2 - 1) * s2^2) / df * (1 / n1 + 1 / n2))
-        d = Distributions.TDist(df); method = :pooled_t
+        stat = (diff - hyp) / se
+        p2, pg, pl = _symmetric_tails(stat, d)
+        q = Distributions.quantile(d, 1 - (1 - level) / 2)
+        ci_low, ci_high = diff - q * se, diff + q * se
     else
-        se = sqrt(s1^2 / n1 + s2^2 / n2)
-        df = se^4 / ((s1^2 / n1)^2 / (n1 - 1) + (s2^2 / n2)^2 / (n2 - 1))
-        d = Distributions.TDist(df); method = :welch_t
+        ht = pooled ? HypothesisTests.EqualVarianceTTest(b, a, Float64(hyp)) :
+                      HypothesisTests.UnequalVarianceTTest(b, a, Float64(hyp))
+        method = pooled ? :pooled_t : :welch_t
+        se = Float64(ht.stderr)
+        df = Float64(ht.df)
+        stat = Float64(ht.t)
+        p2 = HypothesisTests.pvalue(ht; tail = :both)
+        pg = HypothesisTests.pvalue(ht; tail = :right)
+        pl = HypothesisTests.pvalue(ht; tail = :left)
+        ci_lo, ci_hi = HypothesisTests.confint(ht; level = level)
+        ci_low, ci_high = Float64(ci_lo), Float64(ci_hi)
     end
-    stat = (diff - hyp) / se
-    p2, pg, pl = _symmetric_tails(stat, d)
-    q = Distributions.quantile(d, 1 - (1 - level) / 2)
     return TwoSampleMeansResult(method = method, n1 = n1, n2 = n2, mean1 = m1, mean2 = m2,
                                 std1 = s1, std2 = s2, pooled_std = sp, difference = diff,
                                 hypothesized = Float64(hyp), se = se, df = df, statistic = stat,
                                 p_two = p2, p_greater = pg, p_less = pl, level = level,
-                                ci_low = diff - q * se, ci_high = diff + q * se)
+                                ci_low = ci_low, ci_high = ci_high)
 end
 
 two_sample_means(dt::DataTable, y, x; kw...) = begin
@@ -456,9 +464,18 @@ function two_sample_variances(x::AbstractVector, y::AbstractVector; hyp_ratio::R
     v1, v2 = Statistics.var(a), Statistics.var(b)
     v1 > 0 || throw(ArgumentError("Sample 1 has zero variance."))
     ratio = v2 / v1
-    F = ratio / hyp_ratio
-    d = Distributions.FDist(n2 - 1, n1 - 1)
-    p2, pg, pl = _skewed_tails(F, d)
+    if hyp_ratio == 1
+        hf = HypothesisTests.VarianceFTest(b, a)
+        F = Float64(hf.F)
+        p2 = Float64(HypothesisTests.pvalue(hf; tail = :both))
+        pg = Float64(HypothesisTests.pvalue(hf; tail = :right))
+        pl = Float64(HypothesisTests.pvalue(hf; tail = :left))
+        d = Distributions.FDist(hf.df_x, hf.df_y)
+    else
+        F = ratio / hyp_ratio
+        d = Distributions.FDist(n2 - 1, n1 - 1)
+        p2, pg, pl = _skewed_tails(F, d)
+    end
     α = 1 - level
     return TwoSampleVariancesResult(n1 = n1, n2 = n2, var1 = v1, var2 = v2, ratio = ratio,
                                     hypothesized = Float64(hyp_ratio), statistic = F,
@@ -540,10 +557,16 @@ function unequal_variances(groups)
         F, d1, d2, p = _oneway_f(ob)
         push!(rows, VarianceTestRow(name = "O'Brien[.5]", statistic = F, df_num = d1, df_den = d2, pvalue = p))
     end
-    F, d1, d2, p = _oneway_f([abs.(g .- meds[i]) for (i, g) in enumerate(gs)])
-    push!(rows, VarianceTestRow(name = "Brown-Forsythe", statistic = F, df_num = d1, df_den = d2, pvalue = p))
-    F, d1, d2, p = _oneway_f([abs.(g .- means[i]) for (i, g) in enumerate(gs)])
-    push!(rows, VarianceTestRow(name = "Levene", statistic = F, df_num = d1, df_den = d2, pvalue = p))
+    bf = HypothesisTests.BrownForsytheTest(gs...)
+    push!(rows, VarianceTestRow(name = "Brown-Forsythe",
+                                statistic = Float64(HypothesisTests.teststatistic(bf)),
+                                df_num = Float64(bf.DFt), df_den = Float64(bf.DFe),
+                                pvalue = Float64(HypothesisTests.pvalue(bf))))
+    lev = HypothesisTests.LeveneTest(gs...)
+    push!(rows, VarianceTestRow(name = "Levene",
+                                statistic = Float64(HypothesisTests.teststatistic(lev)),
+                                df_num = Float64(lev.DFt), df_den = Float64(lev.DFe),
+                                pvalue = Float64(HypothesisTests.pvalue(lev))))
     # Bartlett
     N = sum(ns)
     sp2 = sum((ns[i] - 1) * sds[i]^2 for i in 1:k) / (N - k)
@@ -811,11 +834,13 @@ function contingency_tests(table::AbstractMatrix{<:Integer})
     n = sum(O)
     n > 0 || throw(ArgumentError("The table is empty."))
     rs = sum(O; dims = 2); cs = sum(O; dims = 1)
-    E = Float64[rs[i] * cs[j] / n for i in 1:r, j in 1:c]
     (all(>(0), rs) && all(>(0), cs)) || throw(ArgumentError("Every row and column needs a non-zero total."))
-    pearson = sum((O .- E) .^ 2 ./ E)
+    ct = HypothesisTests.ChisqTest(O)
+    E = Matrix{Float64}(ct.expected)
+    pearson = Float64(ct.stat)
+    p_pearson = Float64(HypothesisTests.pvalue(ct))
     lr = 2 * sum(O[i, j] > 0 ? O[i, j] * log(O[i, j] / E[i, j]) : 0.0 for i in 1:r, j in 1:c)
-    df = (r - 1) * (c - 1)
+    df = Int(ct.df)
     d = Distributions.Chisq(df)
     fl = fr = f2 = NaN
     if r == 2 && c == 2
@@ -825,7 +850,7 @@ function contingency_tests(table::AbstractMatrix{<:Integer})
         f2 = HypothesisTests.pvalue(ft; tail = :both)
     end
     return ContingencyResult(observed = O, expected = E, n = n, df = df, pearson_chisq = pearson,
-                             p_pearson = Distributions.ccdf(d, pearson), lr_chisq = lr,
+                             p_pearson = p_pearson, lr_chisq = lr,
                              p_lr = Distributions.ccdf(d, lr), fisher_left = fl, fisher_right = fr,
                              fisher_two = f2)
 end

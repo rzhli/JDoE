@@ -68,8 +68,14 @@ function oneway_anova(groups; levels = nothing, level::Real = 0.95)
     dfe >= 1 || throw(ArgumentError("The one-way ANOVA needs more observations than groups."))
     msm = ssb / dfm
     mse = ssw / dfe
-    F = mse > 0 ? msm / mse : NaN
-    p = mse > 0 ? Distributions.ccdf(Distributions.FDist(dfm, dfe), F) : NaN
+    if mse > 0
+        ht = HypothesisTests.OneWayANOVATest(gs...)
+        F = Float64(HypothesisTests.teststatistic(ht))
+        p = Float64(HypothesisTests.pvalue(ht))
+    else
+        F = NaN
+        p = NaN
+    end
     q = Distributions.quantile(Distributions.TDist(dfe), 1 - (1 - level) / 2)
     se = Float64[sqrt(mse / ns[i]) for i in 1:k]
     return OnewayAnova(levels = names, n = ns, means = means, std_error = se,

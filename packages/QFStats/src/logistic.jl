@@ -20,8 +20,8 @@
 _logistic(z::Real) = 1 / (1 + exp(-z))
 
 # Newton-Raphson with step halving on a log-likelihood to maximize.
-function _newton(ll::Function, grad::Function, hess::Function, θ0::Vector{Float64};
-                 maxiter::Int = 100, tol::Real = 1e-10)
+function _newton(ll::F1, grad::F2, hess::F3, θ0::Vector{Float64};
+                 maxiter::Int = 100, tol::Real = 1e-10) where {F1,F2,F3}
     θ = copy(θ0)
     f = ll(θ)
     isfinite(f) || throw(ArgumentError("The starting values give an infinite log-likelihood."))
@@ -31,11 +31,8 @@ function _newton(ll::Function, grad::Function, hess::Function, θ0::Vector{Float
         iters = it
         g = grad(θ)
         H = hess(θ)
-        step = try
-            -(LinearAlgebra.Symmetric(H) \ g)
-        catch
-            g
-        end
+        F = LinearAlgebra.bunchkaufman(LinearAlgebra.Symmetric(H); check = false)
+        step = LinearAlgebra.issuccess(F) ? -(F \ g) : g
         all(isfinite, step) || (step = g)
         t = 1.0
         θnew = θ

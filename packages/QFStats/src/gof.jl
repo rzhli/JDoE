@@ -43,16 +43,6 @@ end
 
 # Statistics ------------------------------------------------------------------
 
-function _ks_d(x_sorted::Vector{Float64}, F::Function)
-    n = length(x_sorted)
-    d = 0.0
-    for i in 1:n
-        Fi = clamp(F(x_sorted[i]), 0.0, 1.0)
-        d = max(d, i / n - Fi, Fi - (i - 1) / n)
-    end
-    return d
-end
-
 function _cvm_w2(x_sorted::Vector{Float64}, F::Function)
     n = length(x_sorted)
     s = 0.0
@@ -118,7 +108,7 @@ function gof_statistic(values::AbstractVector, d::Distributions.Distribution, te
             "Shapiro-Wilk needs at least 3 values, got $(length(x))."))
         return HypothesisTests.ShapiroWilkTest(x).W
     elseif test === :ksl || test === :kolmogorov
-        return _ks_d(x, xi -> Distributions.cdf(d, xi))
+        return Float64(HypothesisTests.ExactOneSampleKSTest(x, d).δ)
     elseif test === :cramer_von_mises
         return _cvm_w2(x, xi -> Distributions.cdf(d, xi))
     elseif test === :pearson_chisq

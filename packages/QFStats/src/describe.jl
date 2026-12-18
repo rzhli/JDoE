@@ -284,8 +284,7 @@ function moments(values::AbstractVector; level::Real = 0.95, trim::Real = 0.25)
     med = quantile_ref(x, 0.5)
     q1 = quantile_ref(x, 0.25)
     q3 = quantile_ref(x, 0.75)
-    ac = (n > 2 && css > 0) ?
-         sum((xr[i] - m) * (xr[i + 1] - m) for i in 1:(n - 1)) / css : NaN
+    ac = (n > 2 && css > 0) ? Float64(StatsBase.autocor(xr, [1])[1]) : NaN
 
     return Moments(
         n = n, n_missing = nmiss, sum = sum(x), mean = m, std = s, variance = var,

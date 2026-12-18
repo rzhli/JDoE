@@ -877,39 +877,59 @@ function gaussian_process_fit(dt::DataTable, y::Symbol, xs::AbstractVector{Symbo
     d = length(xs)
     n >= max(4, d + 2) || throw(ArgumentError("Gaussian Process needs at least $(max(4, d + 2)) complete numeric rows."))
     yv = Float64[Float64(column(dt, y).data[i]) for i in keep]
-    Xraw = hcat([Float64[Float64(column(dt, x).data[i]) for i in keep] for x in xs]...)
-    X = copy(Xraw)
-    for j in 1:d
-        lo, hi = extrema(X[:, j])
-        span = hi - lo
-        X[:, j] = span > 0 ? (X[:, j] .- lo) ./ span : fill(0.5, n)
+    X = Matrix{Float64}(undef, n, d)
+    for (j, x) in enumerate(xs)
+        col = column(dt, x).data
+        @inbounds for (r, idx) in enumerate(keep)
+            X[r, j] = Float64(col[idx])
+        end
+        @views begin
+            lo, hi = extrema(X[:, j])
+            span = hi - lo
+            if span > 0
+                X[:, j] .= (X[:, j] .- lo) ./ span
+            else
+                fill!(X[:, j], 0.5)
+            end
+        end
     end
     ones_n = ones(Float64, n)
+    Rbuf = Matrix{Float64}(undef, n, n)
+    Rinv1_buf = Vector{Float64}(undef, n)
+    Rinvy_buf = Vector{Float64}(undef, n)
+    r_buf = Vector{Float64}(undef, n)
+    Rinvr_buf = Vector{Float64}(undef, n)
     function gp_eval(θ::Vector{Float64}, η::Float64)
-        R = Matrix{Float64}(undef, n, n)
-        for i in 1:n, j in 1:n
-            if i == j
-                R[i, j] = 1.0 + η
-            else
+        @inbounds for j in 1:n
+            Rbuf[j, j] = 1.0 + η
+            for i in (j + 1):n
                 s = 0.0
                 for k in 1:d
                     diff = X[i, k] - X[j, k]
                     s += θ[k] * diff * diff
                 end
-                R[i, j] = exp(-s)
+                v = exp(-s)
+                Rbuf[i, j] = v
+                Rbuf[j, i] = v
             end
         end
-        F = try LinearAlgebra.cholesky(LinearAlgebra.Symmetric(R)) catch; return (nll = Inf, μ = NaN, σ2 = NaN, Rinv = Matrix{Float64}(undef, 0, 0)) end
-        Rinv = LinearAlgebra.inv(F)
-        Rinv1 = Rinv * ones_n
-        Rinvy = Rinv * yv
-        μ = dot(ones_n, Rinvy) / dot(ones_n, Rinv1)
-        r = yv .- μ
-        Rinvr = Rinv * r
-        σ2 = max(dot(r, Rinvr) / n, 1e-12)
-        logdetR = 2.0 * sum(log, LinearAlgebra.diag(F.U))
+        F = LinearAlgebra.cholesky!(LinearAlgebra.Symmetric(Rbuf); check = false)
+        LinearAlgebra.issuccess(F) || return (nll = Inf, μ = NaN, σ2 = NaN, F = nothing)
+        LinearAlgebra.ldiv!(Rinv1_buf, F, ones_n)
+        LinearAlgebra.ldiv!(Rinvy_buf, F, yv)
+        μ = dot(ones_n, Rinvy_buf) / dot(ones_n, Rinv1_buf)
+        @inbounds for i in 1:n
+            r_buf[i] = yv[i] - μ
+        end
+        LinearAlgebra.ldiv!(Rinvr_buf, F, r_buf)
+        σ2 = max(dot(r_buf, Rinvr_buf) / n, 1e-12)
+        logdetR = 0.0
+        @inbounds for i in 1:n
+            logdetR += log(Rbuf[i, i])
+        end
+        logdetR *= 2.0
         nll = 0.5 * (n * log(σ2) + logdetR)
-        return (nll = nll, μ = μ, σ2 = σ2, Rinv = Rinv)
+        return (nll = nll, μ = μ, σ2 = σ2, F = F)
     end
     best_θ = fill(1.0, d); best_η = 1e-3
     best = gp_eval(best_θ, best_η)
@@ -928,6 +948,10 @@ function gaussian_process_fit(dt::DataTable, y::Symbol, xs::AbstractVector{Symbo
             end
         end
     end
+    # Recompute final Cholesky & inverse once for the winning (best_θ, best_η)
+    best_final = gp_eval(best_θ, best_η)
+    Rinv_best = LinearAlgebra.inv(best_final.F)
+    best = (nll = best_final.nll, μ = best_final.μ, σ2 = best_final.σ2, Rinv = Rinv_best)
     Rinv = best.Rinv
     r = yv .- best.μ
     alpha_v = Rinv * r
@@ -949,16 +973,12 @@ function mds_fit(dt::DataTable, cols::AbstractVector{Symbol}; dims::Int = 2)
     X, _, rows = _numeric_matrix(dt, cols)
     n, p = size(X)
     n >= 3 || throw(ArgumentError("Multidimensional Scaling requires at least 3 complete rows."))
-    Z = copy(X)
-    for j in 1:p
-        s = std(Z[:, j])
-        Z[:, j] = s > 0 ? StatsBase.zscore(Z[:, j]) : zeros(n)
-    end
+    Z = _standardize(X)
     k = min(dims, n - 1)
     M = MultivariateStats.fit(MultivariateStats.MDS, permutedims(Z); maxoutdim = k, distances = false)
     coords = permutedims(MultivariateStats.predict(M)) # n x k
-    D = [LinearAlgebra.norm(Z[i, :] .- Z[j, :]) for i in 1:n, j in 1:n]
-    Dhat = [LinearAlgebra.norm(coords[i, :] .- coords[j, :]) for i in 1:n, j in 1:n]
+    D = _pairwise_euclidean(Z)
+    Dhat = _pairwise_euclidean(coords)
     stress = MultivariateStats.stress(M)
     dv = Float64[D[i, j] for i in 1:(n - 1) for j in (i + 1):n]
     dhv = Float64[Dhat[i, j] for i in 1:(n - 1) for j in (i + 1):n]

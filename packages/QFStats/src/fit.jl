@@ -125,7 +125,20 @@ end
 
 _closed_normal(x) = (mean(x), length(x) > 1 ? std(x) : NaN)
 _closed_lognormal(x) = (lz = log.(x); (mean(lz), max(_std_n(lz), 1e-8)))
-_closed_exponential(x) = (mean(x),)
+_closed_exponential(x) = Distributions.params(Distributions.fit_mle(Distributions.Exponential, x))
+function _fit_mle_gamma(x)
+    length(x) > 1 && maximum(x) > minimum(x) || return _start_gamma(x)
+    return Distributions.params(Distributions.fit_mle(Distributions.Gamma, x))
+end
+function _fit_mle_beta(x)
+    length(x) > 1 && maximum(x) > minimum(x) || return _start_beta(x)
+    return Distributions.params(Distributions.fit_mle(Distributions.Beta, x))
+end
+function _fit_mle_weibull(x)
+    length(x) > 1 && maximum(x) > minimum(x) || return _start_weibull(x)
+    β, α = Distributions.params(Distributions.fit_mle(Distributions.Weibull, x))
+    return (α, β)
+end
 
 _family!(:normal, "Normal", ["Location", "Dispersion"], ["μ", "σ"], [:mu, :sigma],
          x -> [_R, _P], :real, _start_normal, θ -> Distributions.Normal(θ[1], θ[2]);
@@ -134,16 +147,17 @@ _family!(:lognormal, "Lognormal", ["Location", "Dispersion"], ["μ", "σ"], [:mu
          x -> [_R, _P], :positive, _start_lognormal, θ -> Distributions.LogNormal(θ[1], θ[2]);
          fitter = _closed_lognormal, gof = :shapiro_wilk)
 _family!(:weibull, "Weibull", ["Scale", "Shape"], ["α", "β"], [:alpha, :beta],
-         x -> [_P, _P], :positive, _start_weibull, θ -> Distributions.Weibull(θ[2], θ[1]))
+         x -> [_P, _P], :positive, _start_weibull, θ -> Distributions.Weibull(θ[2], θ[1]);
+         fitter = _fit_mle_weibull)
 _family!(:exponential, "Exponential", ["Scale"], ["σ"], [:sigma],
          x -> [_P], :positive, _start_exponential, θ -> Distributions.Exponential(θ[1]);
          fitter = _closed_exponential, gof = :kolmogorov)
 _family!(:gamma, "Gamma", ["Shape", "Scale"], ["α", "σ"], [:alpha, :sigma],
          x -> [_P, _P], :positive, _start_gamma, θ -> Distributions.Gamma(θ[1], θ[2]);
-         gof = :kolmogorov)     # only reachable with all parameters fixed (reference rule)
+         fitter = _fit_mle_gamma, gof = :kolmogorov)     # only reachable with all parameters fixed (reference rule)
 _family!(:beta, "Beta", ["Shape", "Shape"], ["α", "β"], [:alpha, :beta],
          x -> [_P, _P], :unit_interval, _start_beta, θ -> Distributions.Beta(θ[1], θ[2]);
-         gof = :kolmogorov)
+         fitter = _fit_mle_beta, gof = :kolmogorov)
 _family!(:sev, "Extreme Value", ["Location", "Scale"], ["μ", "σ"], [:mu, :sigma],
          x -> [_R, _P], :real, _start_sev, θ -> SmallestExtremeValue(θ[1], θ[2]))
 _family!(:cauchy, "Cauchy", ["Location", "Scale"], ["μ", "σ"], [:mu, :sigma],
