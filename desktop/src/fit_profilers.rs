@@ -2517,7 +2517,33 @@ impl FitProfilersState {
 
                             ui.add_space(14.0);
 
-                            egui::Grid::new("cp_resp_grid").striped(true).spacing([8.0, 3.0]).show(ui, |ui| {
+                            let body_font = egui::TextStyle::Body.resolve(ui.style());
+                            let measure_col = |header: &str, values: Vec<&str>| -> f32 {
+                                let max_w = std::iter::once(header)
+                                    .chain(values)
+                                    .map(|s| {
+                                        ui.painter()
+                                            .layout_no_wrap(s.to_owned(), body_font.clone(), Color32::BLACK)
+                                            .size()
+                                            .x
+                                    })
+                                    .fold(0.0_f32, f32::max);
+                                (max_w + 18.0).max(88.0)
+                            };
+                            let contour_w = measure_col(
+                                t("Contour", "等高线"),
+                                self.responses.iter().map(|r| r.contour_level.as_str()).collect(),
+                            );
+                            let lo_w = measure_col(
+                                t("Lo Limit", "下限"),
+                                self.responses.iter().map(|r| r.lo_limit.as_str()).collect(),
+                            );
+                            let hi_w = measure_col(
+                                t("Hi Limit", "上限"),
+                                self.responses.iter().map(|r| r.hi_limit.as_str()).collect(),
+                            );
+
+                            egui::Grid::new("cp_resp_grid").striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
                                 ui.strong(t("Response", "响应"));
                                 ui.strong(t("Contour", "等高线"));
                                 ui.strong(t("Current Y", "当前 Y"));
@@ -2530,12 +2556,12 @@ impl FitProfilersState {
                                         ui.checkbox(&mut r.show_contour, "");
                                         ui.colored_label(col, format!("■ {}", r.name));
                                     });
-                                    let rc = ui.add(egui::TextEdit::singleline(&mut r.contour_level).desired_width(64.0));
+                                    let rc = ui.add(egui::TextEdit::singleline(&mut r.contour_level).desired_width(contour_w));
                                     crate::text_menu::attach(&rc, &mut r.contour_level, true);
                                     ui.label(format!("{:.4}", r.current_y));
-                                    let rl = ui.add(egui::TextEdit::singleline(&mut r.lo_limit).desired_width(64.0));
+                                    let rl = ui.add(egui::TextEdit::singleline(&mut r.lo_limit).desired_width(lo_w));
                                     crate::text_menu::attach(&rl, &mut r.lo_limit, true);
-                                    let rh = ui.add(egui::TextEdit::singleline(&mut r.hi_limit).desired_width(64.0));
+                                    let rh = ui.add(egui::TextEdit::singleline(&mut r.hi_limit).desired_width(hi_w));
                                     crate::text_menu::attach(&rh, &mut r.hi_limit, true);
                                     ui.end_row();
                                 }

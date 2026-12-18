@@ -139,6 +139,7 @@ function _desktop_snapshot()
         "page" => page,
         "rows_panel" => qf_rows_panel(),
         "table_scripts" => qf_table_scripts(),
+        "script_groups" => SESSION[].table === nothing ? Any[] : get(SESSION[].table.metadata, "desktop_script_groups", Any[]),
         "table_variables" => qf_table_variables(),
         "filter_views" => SESSION[].table === nothing ? Any[] : get(SESSION[].table.metadata, "desktop_filter_views", Any[]),
         "data_filter" => _desktop_data_filter_snapshot(),
@@ -422,6 +423,12 @@ function _desktop_run_script(source::String)
     filter_config = _desktop_data_filter_from_script(SESSION[].table, source)
     if filter_config !== nothing
         message = _desktop_data_filter_run_script(SESSION[].table, filter_config)
+        record!(SESSION[], source)
+        return message
+    end
+    profiler_spec = _desktop_formula_profiler_from_script(SESSION[].table, source)
+    if profiler_spec !== nothing
+        message = _desktop_formula_profiler_run(SESSION[].table, profiler_spec)
         record!(SESSION[], source)
         return message
     end

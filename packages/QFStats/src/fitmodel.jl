@@ -187,6 +187,14 @@ function _piece_value(pc::Piece, info::ColumnInfo, v)
     return string(v) == info.levels[pc.index] ? 1.0 : 0.0
 end
 
+function _center_num(x::Float64)
+    abs(x) < 1e-12 && return "0"
+    s = @sprintf("%.5f", abs(x))
+    s = replace(s, r"0+$" => "")
+    s = replace(s, r"\.$" => "")
+    return s
+end
+
 function _design_columns(effs::Vector{Effect}, infos::Dict{Symbol,ColumnInfo}, center::Bool)
     cols = DesignColumn[]
     for (ei, e) in enumerate(effs)
@@ -195,7 +203,14 @@ function _design_columns(effs::Vector{Effect}, infos::Dict{Symbol,ColumnInfo}, c
         for t in e.terms
             info = infos[t]
             if info.continuous
-                push!(blocks, [(info.label, Piece(t, :cont, 0, center && ncont >= 2))])
+                centered = center && ncont >= 2
+                lbl = if centered && isfinite(info.mean) && abs(info.mean) > 1e-12 && info.label == String(t)
+                    sign_str = info.mean >= 0 ? "-" : "+"
+                    "($(info.label)$(sign_str)$(_center_num(info.mean)))"
+                else
+                    info.label
+                end
+                push!(blocks, [(lbl, Piece(t, :cont, 0, centered))])
             else
                 k = length(info.levels)
                 k >= 2 || throw(ArgumentError("Nominal column $t has fewer than 2 levels."))
@@ -329,6 +344,19 @@ replicates), Expanded Estimates, Effect Summary, and the row diagnostics
 (fitted, residuals, leverage, studentized residuals, Cook's D, Press).
 `design` carries what `predict` and `lsmeans` need.
 """
+Base.@kwdef struct ResponseSurfaceResult
+    factors::Vector{Symbol}
+    linear::Vector{Float64}
+    quadratic::Matrix{Float64}        # upper-triangular raw coefficients (diag = b_ii, off-diag = b_ij)
+    singular::Bool
+    critical_values::Vector{Float64}  # empty when singular
+    solution_type::String             # "Minimum", "Maximum", "SaddlePoint", or ""
+    outside_range::Bool
+    predicted_at_solution::Float64
+    eigenvalues::Vector{Float64}      # descending
+    eigenvectors::Matrix{Float64}     # k × k, rows = factors, cols = eigenvectors
+end
+
 Base.@kwdef struct FitModelResult
     response::Symbol
     effects::Vector{Effect}
@@ -382,9 +410,135 @@ Base.@kwdef struct FitModelResult
     lsn::Vector{Float64} = Float64[]
     adj_power::Vector{Float64} = Float64[]
     durbin_watson::Float64 = NaN
+    durbin_watson_p::Float64 = NaN
     autocorrelation::Float64 = NaN
     externally_studentized::Vector{Float64} = Float64[]
     uncoded_estimate::Vector{Float64} = Float64[]
+    response_surface::Union{Nothing,ResponseSurfaceResult} = nothing
+end
+
+# Exact lower-tail p-value Prob<DW via Imhof (1961) on N' A N where N spans null(X').
+function _durbin_watson_pvalue(X_ret::AbstractMatrix{Float64}, d::Float64)
+    n, r = size(X_ret)
+    (isfinite(d) && n > r + 1 && n <= 400) || return NaN
+    F = LinearAlgebra.svd(X_ret; full = true)
+    N = @view F.U[:, (r + 1):n]
+    m = n - r
+    # Compute B = N' * A * N where A is the first-difference tridiagonal matrix:
+    # (A v)_i = (v_i - v_{i-1}) + (v_i - v_{i+1}) => N' A N = (D N)' (D N)
+    DN = diff(N; dims = 1)
+    ev = LinearAlgebra.eigvals(LinearAlgebra.Symmetric(DN' * DN))
+    shifts = ev .- d
+    function integrand(u::Float64)
+        u == 0.0 && return 0.5 * sum(shifts)
+        th = 0.0
+        lrho = 0.0
+        @inbounds for s in shifts
+            su = s * u
+            th += 0.5 * atan(su)
+            lrho += 0.25 * log1p(su * su)
+        end
+        return sin(th) / (u * exp(lrho))
+    end
+    M_pts = 400
+    h = (pi / 2) / M_pts
+    acc = integrand(0.0)
+    @inbounds for j in 1:(M_pts - 1)
+        t = j * h
+        u = tan(t)
+        du = 1.0 / (cos(t)^2)
+        val = integrand(u) * du
+        if isfinite(val)
+            acc += (isodd(j) ? 4.0 : 2.0) * val
+        end
+    end
+    return clamp(0.5 - ((h / 3.0) * acc) / pi, 0.0, 1.0)
+end
+
+function _response_surface_analysis(effs::Vector{Effect}, cols::Vector{DesignColumn},
+                                    infos::Dict{Symbol,ColumnInfo}, values::Dict{Symbol,Vector{Any}},
+                                    est::Vector{Float64}, zeroed::AbstractVector{Bool})
+    rs_vars = Symbol[]
+    for e in effs
+        if length(e.terms) == 1 && isempty(e.nest) && (:rs in e.attributes)
+            v = e.terms[1]
+            if infos[v].continuous && !(v in rs_vars)
+                push!(rs_vars, v)
+            end
+        end
+    end
+    k = length(rs_vars)
+    k >= 2 || return nothing
+    idx = Dict{Symbol,Int}(v => i for (i, v) in enumerate(rs_vars))
+    mu = Float64[infos[v].mean for v in rs_vars]
+    b = zeros(Float64, k)
+    B_sym = zeros(Float64, k, k)
+    Q_upper = zeros(Float64, k, k)
+    c0 = (!isempty(est) && !zeroed[1] && isfinite(est[1])) ? est[1] : 0.0
+    for (j, dc) in enumerate(cols)
+        zeroed[j + 1] && continue
+        coef = est[j + 1]
+        isfinite(coef) || continue
+        pcs = dc.pieces
+        if length(pcs) == 1 && pcs[1].kind === :cont && haskey(idx, pcs[1].col)
+            b[idx[pcs[1].col]] = coef
+        elseif length(pcs) == 2 && pcs[1].kind === :cont && pcs[2].kind === :cont &&
+               haskey(idx, pcs[1].col) && haskey(idx, pcs[2].col)
+            i1, i2 = idx[pcs[1].col], idx[pcs[2].col]
+            lo, hi = minmax(i1, i2)
+            Q_upper[lo, hi] = coef
+            if i1 == i2
+                B_sym[i1, i1] = coef
+            else
+                B_sym[i1, i2] = 0.5 * coef
+                B_sym[i2, i1] = 0.5 * coef
+            end
+        end
+    end
+    eg = LinearAlgebra.eigen(LinearAlgebra.Symmetric(B_sym))
+    ord = sortperm(eg.values; rev = true)
+    evals = eg.values[ord]
+    evecs = eg.vectors[:, ord]
+    max_ev = maximum(abs, evals; init = 0.0)
+    singular = max_ev <= 1e-12 || any(ev -> abs(ev) <= 1e-10 * max_ev, evals)
+    crit = Float64[]
+    sol_type = ""
+    outside = false
+    yhat = NaN
+    if !singular
+        crit = mu .- 0.5 .* (B_sym \ b)
+        dx = crit .- mu
+        yhat = c0 + LinearAlgebra.dot(b, crit) + LinearAlgebra.dot(dx, B_sym * dx)
+        if all(>(0.0), evals)
+            sol_type = "Minimum"
+        elseif all(<(0.0), evals)
+            sol_type = "Maximum"
+        else
+            sol_type = "SaddlePoint"
+        end
+        for (i, v) in enumerate(rs_vars)
+            xs = Float64[Float64(val) for val in values[v] if val isa Real && isfinite(val)]
+            if !isempty(xs)
+                lo, hi = extrema(xs)
+                if crit[i] < lo - 1e-9 || crit[i] > hi + 1e-9
+                    outside = true
+                    break
+                end
+            end
+        end
+    end
+    return ResponseSurfaceResult(
+        factors = rs_vars,
+        linear = b,
+        quadratic = Q_upper,
+        singular = singular,
+        critical_values = crit,
+        solution_type = sol_type,
+        outside_range = outside,
+        predicted_at_solution = yhat,
+        eigenvalues = evals,
+        eigenvectors = evecs,
+    )
 end
 
 # Parameter Power for a one-degree-of-freedom test with observed F ratio `F`.
@@ -738,6 +892,9 @@ function fit_model(dt::DataTable, y::Union{Symbol,AbstractString}, effects;
     aicc = n > k + 1 ? neg2ll + 2k + 2k * (k + 1) / (n - k - 1) : NaN
     bic = neg2ll + k * log(n)
     design = _Design(cols, infos, est, cov, retained, used, values)
+    dw_val = (n > 1 && sse > 0) ? sum(abs2, diff(resid)) / sse : NaN
+    dw_p = isfinite(dw_val) ? _durbin_watson_pvalue(@view(X[:, retained]), dw_val) : NaN
+    rs_res = _response_surface_analysis(effs, cols, infos, values, est, zeroed)
     return FitModelResult(response = yname, effects = effs, effect_labels = effect_label.(effs), n = n, rank = r,
                           level = level, df_model = dfm, df_error = dfe, df_total = dft, ss_model = ssm,
                           ss_error = sse, ss_total = sst, ms_model = msm, ms_error = mse, f = F, p = pF,
@@ -752,10 +909,12 @@ function fit_model(dt::DataTable, y::Union{Symbol,AbstractString}, effects;
                           residuals = resid, leverage = lev, studentized = stud, cooks_d = cook, press = press,
                           press_rmse = isfinite(press) ? sqrt(press / n) : NaN, rows = rows, warnings = warnings,
                           design = design, vif = vif, lsv = lsv, lsn = lsn, adj_power = adjpow,
-                          durbin_watson = (n > 1 && sse > 0) ? sum(abs2, diff(resid)) / sse : NaN,
+                          durbin_watson = dw_val,
+                          durbin_watson_p = dw_p,
                           autocorrelation = (n > 1 && sse > 0) ? sum(resid[2:end] .* resid[1:end-1]) / sse : NaN,
                           externally_studentized = ext_stud,
-                          uncoded_estimate = uncoded)
+                          uncoded_estimate = uncoded,
+                          response_surface = rs_res)
 end
 
 """

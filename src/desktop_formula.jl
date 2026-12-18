@@ -64,6 +64,40 @@ function _desktop_formula_catalog()
     entries
 end
 
+function _desktop_imported_formula_map(table::DataTable)
+    out = Dict{String,String}()
+    cached = get(table.metadata, "cached_formulas", nothing)
+    if cached isa AbstractDict
+        for (k, v) in cached
+            s = strip(string(v))
+            isempty(s) || (out[string(k)] = s)
+        end
+    end
+    raw = get(table.metadata, "jmp", nothing)
+    raw isa AbstractDict || return out
+    cols = get(raw, "columns", nothing)
+    cols isa AbstractVector || return out
+    for c in cols
+        c isa AbstractDict || continue
+        cname = string(get(c, "name", ""))
+        (isempty(cname) || haskey(out, cname)) && continue
+        props = get(c, "properties", nothing)
+        props isa AbstractVector || continue
+        for p in props
+            s = string(p)
+            if startswith(s, "Formula(") && endswith(s, ")")
+                out[cname] = s[9:prevind(s, lastindex(s))]
+                break
+            end
+        end
+    end
+    return out
+end
+
+function _desktop_imported_formula_text(table::DataTable, colname::AbstractString)
+    return get(_desktop_imported_formula_map(table), String(colname), nothing)
+end
+
 function _desktop_formula_source(request)
     table = _desktop_current_table(request)
     original = _desktop_string(request, "column"; default="", empty=true)
@@ -77,14 +111,23 @@ function _desktop_formula_source(request)
             suffix += 1
         end
     end
+    imported_map = _desktop_imported_formula_map(table)
     property = current === nothing ? nothing : get_property(current, Formula)
+    imported_expr = (current !== nothing && property === nothing) ? get(imported_map, original, nothing) : nothing
+    formula_text = property !== nothing ? string(property.expr) : (imported_expr === nothing ? "" : imported_expr)
+    attrs = get(table.metadata, "desktop_columns", Dict())
+    group_order = String[string(g) for g in get(table.metadata, "desktop_column_group_order", String[])]
     Dict("table_generation"=>_DESKTOP_TABLE_GENERATION[], "column"=>original,
-        "name"=>name, "formula"=>property === nothing ? "" : string(property.expr),
+        "name"=>name, "formula"=>formula_text,
+        "imported_formula"=>imported_expr !== nothing,
         "data_type"=>current === nothing ? "Numeric" : string(current.data_type),
         "modeling_type"=>current === nothing ? "Continuous" : string(current.modeling_type),
         "rows"=>n_rows(table), "suppressed"=>get(table.metadata,"suppress_formulas",false) === true,
+        "group_order"=>group_order,
         "columns"=>[Dict("name"=>c.name,"reference"=>QFData._colref(c.name),
-            "type"=>string(c.data_type),"formula"=>has_property(c,Formula)) for c in table.columns],
+            "type"=>string(c.data_type),"modeling_type"=>string(c.modeling_type),
+            "group"=>string(get(get(attrs, c.name, Dict()), "group", "")),
+            "formula"=>has_property(c,Formula) || haskey(imported_map, c.name)) for c in table.columns],
         "catalog"=>_desktop_formula_catalog())
 end
 

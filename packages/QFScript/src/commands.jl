@@ -681,11 +681,12 @@ const _SLS_FLAGS = Dict{Symbol,Symbol}(
     :confidenceintervals => :confidence_intervals, :showvif => :vif,
     :parameterpower => :parameter_power, :correlationofestimates => :correlation_of_estimates,
     :durbinwatsontest => :durbin_watson, :sequentialtests => :sequential_tests,
-    :expandedestimates => :expanded_estimates)
+    :expandedestimates => :expanded_estimates,
+    :plotresidualbyrow => :residual_by_row,
+    :plotstudentizedresiduals => :studentized_residuals,
+    :plotresidualbynormalquantiles => :residual_normal_quantile)
 const _SLS_NOT_DRAWN = Dict{Symbol,String}(
     :scaledestimates => "Scaled Estimates", :plotregression => "Plot Regression",
-    :plotresidualbyrow => "Plot Residual by Row", :plotstudentizedresiduals => "Plot Studentized Residuals",
-    :plotresidualbynormalquantiles => "Plot Residual by Normal Quantiles",
     :boxcoxytransformation => "Box Cox Y Transformation")
 
 function _sls_report_option!(opts::Dict{Symbol,Any}, item)

@@ -283,6 +283,7 @@ pub struct Workbench {
     home_splitter: egui::Rect,
     missing_recent: Option<String>,
     column_filter: String,
+    selected_script: Option<String>,
     sample_filter: String,
     samples_open: bool,
     about_open: bool,
@@ -531,6 +532,7 @@ impl Workbench {
             home_splitter: egui::Rect::NOTHING,
             missing_recent: None,
             column_filter: String::new(),
+            selected_script: None,
             sample_filter: String::new(),
             samples_open: false,
             about_open: false,
@@ -1440,7 +1442,21 @@ impl Workbench {
                             "launch" | "oc_curve" | "compare_designs" | "run_script" | "run_table_script" | "evaluate_design_run" | "fit_model_run" | "fit_model_delete" | "fit_model_stepwise_to_sls"
                         ) && self.snapshot.report.ok && !restores_dialog
                         {
-                            self.show_view(Tab::Report);
+                            if let Some(root) = self.snapshot.report.nodes.first() {
+                                let layout = root.meta["layout"].as_str().unwrap_or("");
+                                if layout == "fit_group" || layout == "formula_profiler" {
+                                    self.fit_profilers.reset_for_new_report(self.snapshot.table_generation);
+                                }
+                                if layout == "formula_profiler" {
+                                    self.fit_profilers.show_profiler = true;
+                                    self.fit_profilers.show_importance = root.meta["auto_open_importance"] == true;
+                                    self.fit_profilers.show_optimization = root.meta["auto_open_optimization"] == true;
+                                    self.fit_profilers.pending = true;
+                                    let req = self.fit_profilers.build_profile_request();
+                                    self.submit(req);
+                                }
+                            }
+                            self.activate_view(ctx, Tab::Report);
                         }
                         if event.op == "init" && self.demo {
                             self.submit(native!({"op":"sample"}));
@@ -1694,7 +1710,7 @@ impl Workbench {
                     .on_hover_text(t("Filter (Ctrl+F)", "过滤器 (Ctrl+F)"))
                     .clicked()
                 {
-                    self.show_view(Tab::Home);
+                    self.activate_view(ui.ctx(), Tab::Home);
                     self.focus_filter = true;
                 }
             });
@@ -1710,14 +1726,14 @@ impl Workbench {
                         if self.snapshot.loaded
                             && ui.selectable_label(false, &self.snapshot.title).clicked()
                         {
-                            self.show_view(Tab::Data);
+                            self.activate_view(ui.ctx(), Tab::Data);
                         }
                     });
                 if button(ui, Icon::NewTable, "", available && self.snapshot.loaded)
                     .on_hover_text(t("Show Data Table", "显示数据表"))
                     .clicked()
                 {
-                    self.show_view(Tab::Data);
+                    self.activate_view(ui.ctx(), Tab::Data);
                 }
             });
             // The reference's Data Table toolbar: Data Filter, Tabulate, Graph
@@ -1830,7 +1846,7 @@ impl Workbench {
                     if self.tab == Tab::EasyDoe {
                         self.easy_doe.go_to_row();
                     } else {
-                        self.show_view(Tab::Home);
+                        self.activate_view(ui.ctx(), Tab::Home);
                         self.focus_filter = true;
                     }
                 }
@@ -2454,7 +2470,10 @@ impl Workbench {
         let entries = self.window_entries();
         for action in self.window_pane.ui(ui, &entries) {
             match action {
-                Action::View(targets) => targets.into_iter().for_each(|t| self.focus_window(t)),
+                Action::View(targets) => {
+                    let ctx = ui.ctx().clone();
+                    targets.into_iter().for_each(|t| self.focus_window(&ctx, t));
+                }
                 Action::Close(targets) => targets.into_iter().for_each(|t| self.close_window(t)),
                 Action::Minimize(targets) => targets.into_iter().for_each(|t| self.minimize_window(t, true)),
                 Action::Restore(targets) => targets.into_iter().for_each(|t| self.minimize_window(t, false)),
@@ -2534,18 +2553,18 @@ impl Workbench {
         }
     }
 
-    fn focus_window(&mut self, target: crate::window_list::Target) {
+    fn focus_window(&mut self, ctx: &egui::Context, target: crate::window_list::Target) {
         use crate::window_list::Target;
         match target {
-            Target::Data => self.show_view(Tab::Data),
+            Target::Data => self.activate_view(ctx, Tab::Data),
             Target::DataFilter => self.open_data_filter(),
-            Target::Report => self.show_view(Tab::Report),
-            Target::Log => self.show_view(Tab::Script),
-            Target::Design => self.show_view(Tab::Design),
-            Target::EasyDoe => self.show_view(Tab::EasyDoe),
-            Target::Augment => self.show_view(Tab::Augment),
-            Target::Screening => self.show_view(Tab::Screening),
-            Target::ScreeningFit => self.show_view(Tab::ScreeningFit),
+            Target::Report => self.activate_view(ctx, Tab::Report),
+            Target::Log => self.activate_view(ctx, Tab::Script),
+            Target::Design => self.activate_view(ctx, Tab::Design),
+            Target::EasyDoe => self.activate_view(ctx, Tab::EasyDoe),
+            Target::Augment => self.activate_view(ctx, Tab::Augment),
+            Target::Screening => self.activate_view(ctx, Tab::Screening),
+            Target::ScreeningFit => self.activate_view(ctx, Tab::ScreeningFit),
             Target::Script(id) => self.scripts.focus(id),
         }
     }
@@ -2642,72 +2661,163 @@ impl Workbench {
                             ui.add_space(3.0);
                         }
                         let scripts = self.snapshot.table_scripts.clone();
-                        let classify = |s: &crate::model::TableScript| -> Option<&'static str> {
+                        let mut explicit_group_of: HashMap<String, String> = HashMap::new();
+                        let mut explicit_group_members: HashMap<String, Vec<String>> = HashMap::new();
+                        for grp in &self.snapshot.script_groups {
+                            if let Some(gname) = grp["name"].as_str().filter(|s| !s.is_empty()) {
+                                let members: Vec<String> = grp["items"]
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|v| v.as_str().map(str::to_owned))
+                                    .collect();
+                                if !members.is_empty() {
+                                    for m in &members {
+                                        explicit_group_of.insert(m.clone(), gname.to_owned());
+                                    }
+                                    explicit_group_members.insert(gname.to_owned(), members);
+                                }
+                            }
+                        }
+                        let classify = |s: &crate::model::TableScript| -> Option<String> {
+                            if !explicit_group_of.is_empty() {
+                                return explicit_group_of.get(&s.name).cloned();
+                            }
                             let n = s.name.trim();
                             let src = s.source.trim();
                             if n.starts_with("Data Filter") || src.starts_with("Data Filter") || src.starts_with("Select Where") {
-                                Some("Data Filter")
+                                Some("Data Filter:".into())
                             } else if n.starts_with("Profiler") || n.starts_with("Contour") || src.starts_with("Profiler") {
-                                Some("Profiler")
+                                Some("Profiler:".into())
                             } else if n.starts_with("Model") || n.starts_with("Fit ") || src.starts_with("Fit Model") || src.starts_with("Fit Group") {
-                                Some("Models")
+                                Some("Models".into())
                             } else {
                                 None
                             }
                         };
-                        let mut group_counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+                        let mut group_counts: BTreeMap<String, usize> = BTreeMap::new();
                         for s in &scripts {
                             if let Some(g) = classify(s) {
                                 *group_counts.entry(g).or_insert(0) += 1;
                             }
                         }
-                        let mut emitted_groups: HashSet<&'static str> = HashSet::new();
+                        let mut emitted_groups: HashSet<String> = HashSet::new();
                         let mut run_script_name: Option<String> = None;
-                        let draw_script_row = |ui: &mut Ui, s: &crate::model::TableScript, busy: bool, out: &mut Option<String>| {
+                        let mut sel_script = self.selected_script.clone();
+                        let draw_script_row = |ui: &mut Ui,
+                                               s: &crate::model::TableScript,
+                                               busy: bool,
+                                               selected: &mut Option<String>,
+                                               out: &mut Option<String>| {
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 4.0;
-                                let (tri, _) = ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
-                                let c = tri.center();
+                                let (tri_rect, tri_resp) = ui.allocate_exact_size(
+                                    egui::vec2(14.0, 16.0),
+                                    if busy { egui::Sense::hover() } else { egui::Sense::click() },
+                                );
+                                let tri_resp = tri_resp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .on_hover_text(t("Click green triangle to run script", "点击绿色三角形运行脚本"));
+                                if tri_resp.hovered() && !busy {
+                                    ui.painter().rect_filled(
+                                        tri_rect,
+                                        2.0,
+                                        Color32::from_rgba_unmultiplied(56, 152, 64, 42),
+                                    );
+                                }
+                                let c = tri_rect.center();
                                 ui.painter().add(egui::Shape::convex_polygon(
                                     vec![
-                                        c + egui::vec2(-3.0, -4.5),
-                                        c + egui::vec2(-3.0, 4.5),
-                                        c + egui::vec2(4.0, 0.0),
+                                        c + egui::vec2(-3.5, -5.0),
+                                        c + egui::vec2(-3.5, 5.0),
+                                        c + egui::vec2(4.5, 0.0),
                                     ],
-                                    Color32::from_rgb(56, 152, 64),
+                                    if busy {
+                                        Color32::from_gray(160)
+                                    } else if tri_resp.hovered() {
+                                        Color32::from_rgb(36, 128, 44)
+                                    } else {
+                                        Color32::from_rgb(56, 152, 64)
+                                    },
                                     egui::Stroke::NONE,
                                 ));
-                                if ui
-                                    .add_enabled(!busy, egui::Button::new(&s.name).frame(false))
-                                    .on_hover_text(&s.source)
-                                    .clicked()
-                                {
+                                if tri_resp.clicked() && !busy {
+                                    *selected = Some(s.name.clone());
                                     *out = Some(s.name.clone());
                                 }
+                                let is_sel = selected.as_deref() == Some(s.name.as_str());
+                                let label = ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new(&s.name).color(if is_sel {
+                                                Color32::WHITE
+                                            } else {
+                                                Color32::from_gray(30)
+                                            }),
+                                        )
+                                        .fill(if is_sel { BLUE } else { Color32::TRANSPARENT })
+                                        .frame(is_sel)
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(if s.source.is_empty() {
+                                        s.name.clone()
+                                    } else {
+                                        let preview: String = s.source.chars().take(240).collect();
+                                        format!("{}\n{}", s.name, preview)
+                                    });
+                                if label.clicked() {
+                                    *selected = Some(s.name.clone());
+                                }
+                                if label.double_clicked() && !busy {
+                                    *selected = Some(s.name.clone());
+                                    *out = Some(s.name.clone());
+                                }
+                                label.context_menu(|ui| {
+                                    if ui.add_enabled(!busy, egui::Button::new(t("Run Script", "运行脚本"))).clicked() {
+                                        *out = Some(s.name.clone());
+                                        ui.close();
+                                    }
+                                    if ui.button(t("Copy Script", "复制脚本")).clicked() {
+                                        ui.ctx().copy_text(s.source.clone());
+                                        ui.close();
+                                    }
+                                });
                             });
                         };
                         for script in &scripts {
                             if let Some(g) = classify(script) {
-                                if group_counts.get(g).copied().unwrap_or(0) >= 2 {
-                                    if emitted_groups.insert(g) {
-                                        let cnt = group_counts[g];
-                                        let hdr = format!("{g} ({cnt}/0)");
+                                let min_group = if explicit_group_of.is_empty() { 2 } else { 1 };
+                                if group_counts.get(&g).copied().unwrap_or(0) >= min_group {
+                                    if emitted_groups.insert(g.clone()) {
+                                        let members: Vec<&crate::model::TableScript> = if let Some(names) = explicit_group_members.get(&g) {
+                                            names
+                                                .iter()
+                                                .filter_map(|nm| scripts.iter().find(|s| &s.name == nm))
+                                                .collect()
+                                        } else {
+                                            scripts.iter().filter(|s| classify(s).as_deref() == Some(g.as_str())).collect()
+                                        };
+                                        let cnt = members.len();
+                                        let sel_cnt = members
+                                            .iter()
+                                            .filter(|s| sel_script.as_deref() == Some(s.name.as_str()))
+                                            .count();
+                                        let hdr = format!("{g} ({cnt}/{sel_cnt})");
                                         egui::CollapsingHeader::new(hdr)
-                                            .id_salt(("script_grp", g))
+                                            .id_salt(("script_grp", &g))
                                             .default_open(true)
                                             .show(ui, |ui| {
-                                                for s in &scripts {
-                                                    if classify(s) == Some(g) {
-                                                        draw_script_row(ui, s, self.busy, &mut run_script_name);
-                                                    }
+                                                for s in members {
+                                                    draw_script_row(ui, s, self.busy, &mut sel_script, &mut run_script_name);
                                                 }
                                             });
                                     }
                                     continue;
                                 }
                             }
-                            draw_script_row(ui, script, self.busy, &mut run_script_name);
+                            draw_script_row(ui, script, self.busy, &mut sel_script, &mut run_script_name);
                         }
+                        self.selected_script = sel_script;
                         if let Some(name) = run_script_name {
                             self.submit(native!({"op":"run_table_script","name":name}));
                         }
@@ -2746,43 +2856,118 @@ impl Workbench {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let mut pending_col_prop: Option<(String, crate::column_menu::Action)> = None;
-                        for col in self
-                            .snapshot
-                            .columns
-                            .clone()
-                            .into_iter()
-                            .filter(|c| {
-                                c.name
-                                    .to_lowercase()
-                                    .contains(&self.column_filter.to_lowercase())
-                            })
-                            .collect::<Vec<_>>()
-                        {
-                            let col_props: Vec<String> = self.snapshot.column_options["properties"][col.name.as_str()]
+                        let mut open_formula_for: Option<String> = None;
+                        let filter_q = self.column_filter.to_lowercase();
+                        let all_cols = self.snapshot.columns.clone();
+                        let col_attrs = self.snapshot.column_options["attributes"].clone();
+                        let col_props_map = self.snapshot.column_options["properties"].clone();
+                        let formula_map = self.snapshot.column_options["formula_columns"].clone();
+
+                        // Build ordered sidebar entries: ungrouped columns at top level and
+                        // grouped columns folded under collapsible group headers.
+                        enum SidebarColItem {
+                            Single(Column),
+                            Group(String, Vec<Column>),
+                        }
+                        let mut items: Vec<SidebarColItem> = Vec::new();
+                        let mut emitted_col_groups: HashSet<String> = HashSet::new();
+                        for col in &all_cols {
+                            let grp = col_attrs[col.name.as_str()]["group"]
+                                .as_str()
+                                .filter(|s| !s.is_empty());
+                            if let Some(g) = grp {
+                                if emitted_col_groups.insert(g.to_owned()) {
+                                    let members: Vec<Column> = all_cols
+                                        .iter()
+                                        .filter(|c| col_attrs[c.name.as_str()]["group"].as_str() == Some(g))
+                                        .cloned()
+                                        .collect();
+                                    items.push(SidebarColItem::Group(g.to_owned(), members));
+                                }
+                            } else {
+                                items.push(SidebarColItem::Single(col.clone()));
+                            }
+                        }
+
+                        let table_gen = self.snapshot.table_generation;
+                        let mut draw_col_row = |this: &mut Self, ui: &mut Ui, col: &Column| {
+                            let col_props: Vec<String> = col_props_map[col.name.as_str()]
                                 .as_array()
                                 .into_iter()
                                 .flatten()
                                 .filter_map(|v| v.as_str().map(str::to_owned))
                                 .collect();
+                            let has_formula = formula_map[col.name.as_str()] == true
+                                || col_props.iter().any(|p| p == "formula");
+                            let other_props: Vec<String> = col_props
+                                .iter()
+                                .filter(|p| p.as_str() != "formula")
+                                .cloned()
+                                .collect();
                             ui.horizontal(|ui| {
                                 // Clicking the marker opens an explicit choice; selection must not
                                 // silently cycle Continuous -> Nominal on an empty table.
-                                model_marker(ui, &col).context_menu(|ui| {
+                                model_marker(ui, col).context_menu(|ui| {
                                     if menu(ui, t("Change Modeling Type", "更改建模类型"), "")
                                     {
-                                        self.submit(
+                                        this.submit(
                                             native!({"op":"cycle_modeling_type","column":col.name}),
                                         );
                                     }
                                 });
-                                let is_sel = self.selected_column == col.name
-                                    || self.selected_columns.contains(&col.name);
+                                let is_sel = this.selected_column == col.name
+                                    || this.selected_columns.contains(&col.name);
                                 let (resp, text_w) = column_list_name(ui, is_sel, &col.name, line);
                                 let resp = resp.on_hover_text(&col.data_type);
                                 let mut badge_clicked = false;
-                                if !col_props.is_empty() {
+                                let mut next_bx = resp.rect.left() + 3.0 + text_w + 2.0;
+
+                                // Formula "+" badge (opens Formula Editor on click)
+                                if has_formula {
+                                    let badge_size = egui::vec2(14.0, (line * 0.72).clamp(12.0, 15.0));
+                                    let bx = next_bx
+                                        .min(resp.rect.right() - badge_size.x - if other_props.is_empty() { 2.0 } else { 16.0 })
+                                        .max(resp.rect.left() + 2.0);
+                                    let by = resp.rect.center().y - badge_size.y * 0.5;
+                                    let badge_rect = egui::Rect::from_min_size(egui::pos2(bx, by), badge_size);
+                                    let badge_id = ui.id().with(("col_formula_plus", &col.name));
+                                    let badge = ui
+                                        .interact(badge_rect, badge_id, egui::Sense::click())
+                                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                        .on_hover_text(t("Formula — click to open Formula Editor", "公式 — 点击打开公式编辑器"));
+                                    if badge.clicked() {
+                                        badge_clicked = true;
+                                        open_formula_for = Some(col.name.clone());
+                                    }
+                                    if ui.is_rect_visible(badge_rect) {
+                                        if badge.hovered() {
+                                            ui.painter().rect_filled(
+                                                badge_rect,
+                                                2.5,
+                                                Color32::from_rgba_unmultiplied(35, 105, 169, 44),
+                                            );
+                                        }
+                                        let c = badge_rect.center();
+                                        let stroke = egui::Stroke::new(
+                                            2.2_f32,
+                                            if is_sel {
+                                                Color32::WHITE
+                                            } else if badge.hovered() {
+                                                BLUE
+                                            } else {
+                                                Color32::from_rgb(55, 86, 128)
+                                            },
+                                        );
+                                        ui.painter().line_segment([c - egui::vec2(3.8, 0.0), c + egui::vec2(3.8, 0.0)], stroke);
+                                        ui.painter().line_segment([c - egui::vec2(0.0, 3.8), c + egui::vec2(0.0, 3.8)], stroke);
+                                    }
+                                    next_bx = bx + badge_size.x + 2.0;
+                                }
+
+                                // Other column properties "*" badge
+                                if !other_props.is_empty() {
                                     let badge_size = egui::vec2(13.0, (line * 0.68).clamp(11.0, 14.0));
-                                    let bx = (resp.rect.left() + 3.0 + text_w + 1.0)
+                                    let bx = next_bx
                                         .min(resp.rect.right() - badge_size.x - 2.0)
                                         .max(resp.rect.left() + 2.0);
                                     let by = resp.rect.top() + 0.5;
@@ -2791,8 +2976,8 @@ impl Workbench {
                                     let badge = ui
                                         .interact(badge_rect, badge_id, egui::Sense::click())
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                        .on_hover_text(col_props.join(", "));
-                                    badge_clicked = badge.clicked() || badge.secondary_clicked();
+                                        .on_hover_text(other_props.join(", "));
+                                    badge_clicked |= badge.clicked() || badge.secondary_clicked();
                                     if ui.is_rect_visible(badge_rect) {
                                         if badge.hovered() {
                                             ui.painter().rect_filled(
@@ -2825,32 +3010,79 @@ impl Workbench {
                                     });
                                 }
                                 if resp.clicked() && !badge_clicked {
-                                    self.selected_column = col.name.clone();
-                                    if ui.input(|i|i.modifiers.ctrl || i.modifiers.command) {
-                                        if !self.selected_columns.remove(&col.name) {self.selected_columns.insert(col.name.clone());}
-                                    } else {self.selected_columns = HashSet::from([col.name.clone()]);}
+                                    this.selected_column = col.name.clone();
+                                    if ui.input(|i| i.modifiers.ctrl || i.modifiers.command) {
+                                        if !this.selected_columns.remove(&col.name) {
+                                            this.selected_columns.insert(col.name.clone());
+                                        }
+                                    } else {
+                                        this.selected_columns = HashSet::from([col.name.clone()]);
+                                    }
                                 }
                                 if resp.secondary_clicked() && !is_sel {
-                                    self.selected_column = col.name.clone();
-                                    self.selected_columns = HashSet::from([col.name.clone()]);
+                                    this.selected_column = col.name.clone();
+                                    this.selected_columns = HashSet::from([col.name.clone()]);
                                 }
                                 resp.context_menu(|ui| {
-                                    let names = self.menu_columns();
+                                    let names = this.menu_columns();
                                     let mut command = None;
-                                    ui.add_enabled_ui(!self.busy, |ui| {
+                                    ui.add_enabled_ui(!this.busy, |ui| {
                                         command = crate::column_menu::header_menu(
                                             ui,
-                                            &self.snapshot,
+                                            &this.snapshot,
                                             &names,
-                                            &mut self.column_menu_filter,
+                                            &mut this.column_menu_filter,
                                         );
                                     });
                                     if let Some(command) = command {
                                         let ctx = ui.ctx().clone();
-                                        self.run_menu(command, &ctx);
+                                        this.run_menu(command, &ctx);
                                     }
                                 });
                             });
+                        };
+
+                        for item in items {
+                            match item {
+                                SidebarColItem::Single(col) => {
+                                    if filter_q.is_empty() || col.name.to_lowercase().contains(&filter_q) {
+                                        draw_col_row(self, ui, &col);
+                                    }
+                                }
+                                SidebarColItem::Group(gname, members) => {
+                                    let filtered_members: Vec<&Column> = members
+                                        .iter()
+                                        .filter(|c| filter_q.is_empty() || c.name.to_lowercase().contains(&filter_q))
+                                        .collect();
+                                    if filtered_members.is_empty() && !gname.to_lowercase().contains(&filter_q) {
+                                        continue;
+                                    }
+                                    let sel_cnt = members
+                                        .iter()
+                                        .filter(|c| self.selected_column == c.name || self.selected_columns.contains(&c.name))
+                                        .count();
+                                    let hdr = format!("{gname} ({}/{sel_cnt})", members.len());
+                                    let default_open = !filter_q.is_empty() || members.len() <= 20;
+                                    egui::CollapsingHeader::new(hdr)
+                                        .id_salt(("col_grp", table_gen, &gname, !filter_q.is_empty()))
+                                        .default_open(default_open)
+                                        .show(ui, |ui| {
+                                            let show_list: Vec<&Column> = if filtered_members.is_empty() {
+                                                members.iter().collect()
+                                            } else {
+                                                filtered_members
+                                            };
+                                            for col in show_list {
+                                                draw_col_row(self, ui, col);
+                                            }
+                                        });
+                                }
+                            }
+                        }
+                        if let Some(cname) = open_formula_for {
+                            self.selected_column = cname.clone();
+                            self.selected_columns = HashSet::from([cname]);
+                            self.open_formula_editor();
                         }
                         if let Some((cname, act)) = pending_col_prop {
                             self.selected_column = cname.clone();
@@ -3472,7 +3704,14 @@ impl Workbench {
             if let Some(request) = self.header_summary.request(query) { commands.push(request); }
         }
         let row_height = ui.text_style_height(&egui::TextStyle::Body).max(16.0) + 9.0;
-        let title_height = row_height + 5.0;
+        let show_header_groups = self.snapshot.table_options["header_groups"] != false
+            && visible.iter().any(|&ci| {
+                self.snapshot.column_options["attributes"][columns[ci].name.as_str()]["group"]
+                    .as_str()
+                    .is_some_and(|g| !g.is_empty())
+            });
+        let group_band = if show_header_groups { 19.0 } else { 0.0 };
+        let title_height = row_height + 5.0 + group_band;
         let header_height = title_height + crate::table_statistics::extra_height(ui,self.show_graphs,self.show_stats);
         let body_height = (ui.available_height() - header_height).max(1.0);
         let last_page = !filtered && page.offset + page.rows.len() >= page.total;
@@ -3537,6 +3776,7 @@ impl Workbench {
                         }
                     }
                 }
+                let mut header_clip = ui.clip_rect();
                 let mut table = TableBuilder::new(ui)
                     .id_salt(table_salt)
                     .striped(false).resizable(true).auto_shrink([false,false])
@@ -3561,6 +3801,7 @@ impl Workbench {
                         table = table.scroll_to_row(index, None);
                     }
                 }
+                let mut group_cells: Vec<(Option<String>, egui::Rect)> = Vec::new();
                 table.header(header_height, |mut header| {
                     header.col(|ui| {crate::column_menu::cell_ui(ui,viewport_left,true,frozen_right,|ui| {
                         paint_grid_cell(ui,true,false);
@@ -3593,12 +3834,27 @@ impl Workbench {
                         header.col(|ui| {crate::column_menu::cell_ui(ui,frozen_left.get(display_index).copied().unwrap_or(0.0),display_index<frozen_count,frozen_right,|ui| {
                             paint_grid_cell(ui, true, false);
                             let full = ui.max_rect();
-                            let rect = egui::Rect::from_min_size(full.min,egui::vec2(full.width(),title_height));
+                            let title_full = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), title_height));
+                            let rect = egui::Rect::from_min_max(
+                                egui::pos2(full.left(), full.top() + group_band),
+                                egui::pos2(full.right(), full.top() + title_height),
+                            );
+                            if show_header_groups && display_index >= frozen_count {
+                                let g = self.snapshot.column_options["attributes"][col.name.as_str()]["group"]
+                                    .as_str()
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_owned);
+                                group_cells.push((
+                                    g,
+                                    egui::Rect::from_min_size(full.min, egui::vec2(full.width(), group_band)),
+                                ));
+                                header_clip = ui.clip_rect();
+                            }
                             if self.show_stats || self.show_graphs {
                                 let data = if self.header_summary.data_query == self.summary_query() && self.header_summary.error.is_empty() {
                                     self.header_summary.column(&col.name)
                                 } else { &Value::Null };
-                                if let Some(bar_click) = crate::table_statistics::paint(ui,egui::Rect::from_min_max(rect.left_bottom(),full.max),data,self.show_graphs,self.show_stats) {
+                                if let Some(bar_click) = crate::table_statistics::paint(ui,egui::Rect::from_min_max(title_full.left_bottom(),full.max),data,self.show_graphs,self.show_stats) {
                                     let add = ui.input(|i| i.modifiers.ctrl || i.modifiers.command);
                                     let req = match bar_click {
                                         crate::table_statistics::BarClick::Continuous { low, high, is_top } => native!({
@@ -3680,9 +3936,6 @@ impl Workbench {
                                 &col.name, egui::TextStyle::Body.resolve(ui.style()), if selected {Color32::WHITE} else {Color32::BLACK});
                             let attrs=&self.snapshot.column_options["attributes"][col.name.as_str()];
                             let mut tags=String::new();
-                            if self.snapshot.table_options["header_groups"]!=false {
-                                if let Some(group)=attrs["group"].as_str() {tags.push_str(group);tags.push(' ');}
-                            }
                             if self.snapshot.table_options["header_tags"]!=false {
                                 for (key,label) in [("label","L"),("frozen","▣"),("excluded","E"),("marker","M")] {
                                     if attrs[key]==true {tags.push_str(label);tags.push(' ');}
@@ -3740,6 +3993,44 @@ impl Workbench {
                     header.col(|ui| {
                         let mut clip=ui.clip_rect();clip.min.x=clip.min.x.max(frozen_right);ui.set_clip_rect(clip);
                         paint_grid_cell(ui,true,true);
+                        if show_header_groups && !group_cells.is_empty() {
+                            let mut span_clip = header_clip;
+                            span_clip.min.x = span_clip.min.x.max(frozen_right);
+                            let painter = ui.painter().with_clip_rect(span_clip);
+                            let border = egui::Stroke::new(1.0_f32, Color32::from_gray(190));
+                            let mut idx = 0;
+                            while idx < group_cells.len() {
+                                let (ref gname, first_rect) = group_cells[idx];
+                                let mut end = idx + 1;
+                                while end < group_cells.len() && &group_cells[end].0 == gname {
+                                    end += 1;
+                                }
+                                if let Some(name) = gname {
+                                    let last_rect = group_cells[end - 1].1;
+                                    let span = egui::Rect::from_min_max(
+                                        first_rect.min,
+                                        egui::pos2(last_rect.right(), first_rect.bottom()),
+                                    );
+                                    painter.rect_filled(span, 0.0, Color32::from_gray(244));
+                                    painter.line_segment([span.left_bottom(), span.right_bottom()], border);
+                                    painter.line_segment([span.right_top(), span.right_bottom()], border);
+                                    painter.line_segment([span.left_top(), span.left_bottom()], border);
+                                    // Center the group label within the visible intersection of the span.
+                                    let vis = span.intersect(span_clip);
+                                    if vis.width() > 20.0 {
+                                        let font = egui::FontId::proportional(
+                                            (egui::TextStyle::Small.resolve(ui.style()).size + 0.5).clamp(11.0, 13.0),
+                                        );
+                                        let galley = painter.layout_no_wrap(name.clone(), font, Color32::from_gray(35));
+                                        let tx = (vis.center().x - galley.size().x * 0.5)
+                                            .clamp(span.left() + 6.0, (span.right() - galley.size().x - 6.0).max(span.left() + 6.0));
+                                        let ty = span.center().y - galley.size().y * 0.5;
+                                        painter.galley(egui::pos2(tx, ty), galley, Color32::from_gray(35));
+                                    }
+                                }
+                                idx = end;
+                            }
+                        }
                         if self.show_stats && self.show_graphs {
                             let full=ui.max_rect();
                             crate::table_statistics::divider(ui,full,full.top()+title_height+crate::table_statistics::graph_height(ui));
@@ -4109,21 +4400,35 @@ impl Workbench {
         if !self.snapshot.plot_error.is_empty() {
             ui.colored_label(RED, &self.snapshot.plot_error);
         }
-        let is_fit = self.snapshot.report.nodes.first().is_some_and(|n|n.meta["layout"] == "fit_group");
+        let root_layout = self.snapshot.report.nodes.first().and_then(|n| n.meta["layout"].as_str()).unwrap_or("");
+        let is_fit = root_layout == "fit_group";
+        let is_formula_profiler = root_layout == "formula_profiler";
         let mut fit_action = None;
         let mut profiler_req = None;
         egui::ScrollArea::both()
             .id_salt("report_scroll")
             .scroll_source(egui::scroll_area::ScrollSource {drag:false,..Default::default()})
             .show(ui, |ui| {
-                if is_fit {
+                if is_fit || is_formula_profiler {
                     if self.fit_profilers.generation != self.snapshot.table_generation {
                         self.fit_profilers.reset_for_new_report(self.snapshot.table_generation);
                     }
                     profiler_req = self.fit_profilers.show(ui, self.busy);
                     ui.separator();
-                    fit_action = crate::fit_report::show(ui, &self.snapshot.report.nodes,
-                        &self.snapshot.columns, &self.snapshot.plot_paths, &mut self.textures, self.busy);
+                    if is_fit {
+                        fit_action = crate::fit_report::show(ui, &self.snapshot.report.nodes,
+                            &self.snapshot.columns, &self.snapshot.plot_paths, &mut self.textures, self.busy);
+                    } else {
+                        render_nodes(
+                            ui,
+                            &self.snapshot.report.nodes,
+                            &self.snapshot.plot_paths,
+                            &mut self.textures,
+                            &mut self.plot_tools,
+                            0,
+                            self.snapshot.report.nodes.len(),
+                        );
+                    }
                 } else {render_nodes(
                     ui,
                     &self.snapshot.report.nodes,
@@ -5241,7 +5546,7 @@ impl Workbench {
             || self.row_filter.is_some()
             || self.row_statistics.is_some()
             || self.row_menu_dialog.is_some()
-            || self.formula_editor.is_some()
+            || (cfg!(test) && self.formula_editor.is_some())
             || self.column_dialog.is_some()
             || self.row_editor.is_some()
             || self.evaluate_design.is_some()
@@ -5268,7 +5573,7 @@ impl Workbench {
         if ctx.input_mut(|i| {
             i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::L)
         }) {
-            self.show_view(Tab::Script);
+            self.activate_view(ctx, Tab::Script);
         }
         if key(egui::Key::Comma) {
             self.modal_view = self.tab;
@@ -5284,17 +5589,17 @@ impl Workbench {
             self.submit(native!({"op":"app_quit"}));
         }
         if key(egui::Key::Num1) {
-            self.show_view(Tab::Home);
+            self.activate_view(ctx, Tab::Home);
         }
         if key(egui::Key::Num2) {
             // Window List lives in the Home window.
-            self.show_view(Tab::Home);
+            self.activate_view(ctx, Tab::Home);
         }
         if key(egui::Key::Num3) {
-            self.show_view(Tab::Report);
+            self.activate_view(ctx, Tab::Report);
         }
         if key(egui::Key::Num4) {
-            self.show_view(Tab::Script);
+            self.activate_view(ctx, Tab::Script);
         }
         if key(egui::Key::F) {
             if self.tab == Tab::Home {
@@ -5408,6 +5713,56 @@ impl Workbench {
         }
     }
 
+    fn viewport_id_for(view: Tab) -> egui::ViewportId {
+        match view {
+            Tab::Home => egui::ViewportId::ROOT,
+            Tab::Screening => egui::ViewportId::from_hash_of("screening_window"),
+            Tab::ScreeningFit => egui::ViewportId::from_hash_of("screening_fit_window"),
+            Tab::Augment => egui::ViewportId::from_hash_of("augment_window"),
+            Tab::EasyDoe => egui::ViewportId::from_hash_of("easy_doe_window"),
+            Tab::Design => egui::ViewportId::from_hash_of("design_window"),
+            Tab::Data => egui::ViewportId::from_hash_of("data_window"),
+            Tab::Report => egui::ViewportId::from_hash_of("report_window"),
+            Tab::Script => egui::ViewportId::from_hash_of("script_window"),
+        }
+    }
+
+    fn window_title_for(&self, view: Tab) -> String {
+        match view {
+            Tab::Home => t("QingFeng Home", "QingFeng 主窗口").into(),
+            Tab::Screening => t("Definitive Screening Design - QingFeng", "确定性筛选设计 - QingFeng").into(),
+            Tab::ScreeningFit => t("Fit Definitive Screening - QingFeng", "拟合确定性筛选 - QingFeng").into(),
+            Tab::Augment => t("DOE - Augment Design - QingFeng", "实验设计 - 扩充设计 - QingFeng").into(),
+            Tab::EasyDoe => t("Easy DOE - QingFeng", "轻松实验设计 - QingFeng").into(),
+            Tab::Design => t("DOE - Custom Design - QingFeng", "实验设计 - 定制设计 - QingFeng").into(),
+            Tab::Data => format!("{} - QingFeng", self.snapshot.title),
+            Tab::Report => format!("{} - QingFeng", self.snapshot.report.title),
+            Tab::Script => t("Log - QingFeng", "日志 - QingFeng").into(),
+        }
+    }
+
+    fn window_captions_for(&self, view: Tab) -> Vec<String> {
+        match view {
+            Tab::Home => vec!["QingFeng Home".into(), "QingFeng 主窗口".into()],
+            _ => vec![self.window_title_for(view)],
+        }
+    }
+
+    fn activate_view(&mut self, ctx: &egui::Context, view: Tab) {
+        let was_open = self.view_open(view) && !self.window_hidden.contains(&view);
+        self.show_view(view);
+        let id = Self::viewport_id_for(view);
+        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+        ctx.request_repaint_of(id);
+        ctx.request_repaint_of(egui::ViewportId::ROOT);
+        #[cfg(target_os = "linux")]
+        if !cfg!(test) && was_open && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            activate_window_on_wayland(ctx, id, self.window_captions_for(view));
+        }
+    }
+
     fn show_view(&mut self, view: Tab) {
         if !self.view_open(view) {
             self.window_opened.insert(view, std::time::Instant::now());
@@ -5471,7 +5826,7 @@ impl Workbench {
             || self.row_filter.is_some()
             || self.row_statistics.is_some()
             || self.row_menu_dialog.is_some()
-            || self.formula_editor.is_some()
+            || (cfg!(test) && self.formula_editor.is_some())
             || self.column_dialog.is_some()
             || self.row_editor.is_some()
             || self.evaluate_design.is_some()
@@ -5507,10 +5862,8 @@ impl Workbench {
             }
         }
         if self.focus_view == Some(view) {
-            if view == Tab::Home {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
             self.focus_view = None;
         }
@@ -5537,7 +5890,7 @@ impl Workbench {
             || self.row_filter.is_some()
             || self.row_statistics.is_some()
             || self.row_menu_dialog.is_some()
-            || self.formula_editor.is_some()
+            || (cfg!(test) && self.formula_editor.is_some())
             || self.column_dialog.is_some()
             || self.row_editor.is_some()
             || self.evaluate_design.is_some()
@@ -5567,7 +5920,7 @@ impl Workbench {
                                 .on_hover_text(t("View Associated Data", "查看相关的数据"));
                             self.status_tools[1] = data.rect;
                             if data.clicked() {
-                                self.show_view(Tab::Data);
+                                self.activate_view(ctx, Tab::Data);
                             }
                         }
                         if view != Tab::Home {
@@ -5575,24 +5928,7 @@ impl Workbench {
                                 .on_hover_text(t("QingFeng Home Window", "QingFeng 主窗口"));
                             self.status_tools[0] = home.rect;
                             if home.clicked() {
-                                self.show_view(Tab::Home);
-                                ctx.send_viewport_cmd_to(
-                                    egui::ViewportId::ROOT,
-                                    egui::ViewportCommand::Minimized(false),
-                                );
-                                ctx.send_viewport_cmd_to(
-                                    egui::ViewportId::ROOT,
-                                    egui::ViewportCommand::Visible(true),
-                                );
-                                ctx.send_viewport_cmd_to(
-                                    egui::ViewportId::ROOT,
-                                    egui::ViewportCommand::Focus,
-                                );
-                                ctx.request_repaint_of(egui::ViewportId::ROOT);
-                                #[cfg(target_os = "linux")]
-                                if !cfg!(test) && std::env::var_os("WAYLAND_DISPLAY").is_some() {
-                                    activate_home_on_wayland(ctx);
-                                }
+                                self.activate_view(ctx, Tab::Home);
                             }
                             ui.separator();
                         }
@@ -6055,6 +6391,54 @@ impl Workbench {
             if keep { self.doc_dialog = Some(dialog); }
             if let Some(r) = req { self.submit(r); }
         }
+
+        // 7. Formula Editor standalone OS window (supports OS maximize/minimize/resize)
+        if let Some(mut editor) = self.formula_editor.take() {
+            let mut keep = true;
+            let mut req = None;
+            let id = egui::ViewportId::from_hash_of("formula_editor_os_win");
+            let title = editor.window_title();
+            let focus_now = editor.take_focus_window();
+            ctx.show_viewport_immediate(
+                id,
+                egui::ViewportBuilder::default()
+                    .with_icon(crate::icons::application_icon())
+                    .with_app_id("org.qingfeng.QingFeng")
+                    .with_title(title.clone())
+                    .with_inner_size([1240.0, 760.0])
+                    .with_min_inner_size([740.0, 500.0])
+                    .with_minimize_button(true)
+                    .with_maximize_button(true)
+                    .with_resizable(true),
+                |child, _class| {
+                    if child.input(|i| i.viewport().close_requested()) {
+                        child.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                        keep = false;
+                        return;
+                    }
+                    if focus_now {
+                        child.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                        child.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                        child.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::new().fill(Color32::from_gray(247)).inner_margin(8))
+                        .show(child, |ui| {
+                            let (r, k) = editor.show_ui(ui, child, &self.snapshot, self.busy);
+                            req = r;
+                            keep = k;
+                        });
+                },
+            );
+            if focus_now {
+                #[cfg(target_os = "linux")]
+                if !cfg!(test) && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+                    activate_window_on_wayland(ctx, id, vec![title]);
+                }
+            }
+            if keep { self.formula_editor = Some(editor); }
+            if let Some(r) = req { self.submit(r); }
+        }
     }
 }
 
@@ -6075,52 +6459,22 @@ impl eframe::App for Workbench {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.surface(ctx, Tab::Home);
-        for (view, title, id) in [
-            (Tab::Screening, t("Definitive Screening Design - QingFeng", "确定性筛选设计 - QingFeng").into(), "screening_window"),
-            (Tab::ScreeningFit, t("Fit Definitive Screening - QingFeng", "拟合确定性筛选 - QingFeng").into(), "screening_fit_window"),
-            (Tab::Augment, t("DOE - Augment Design - QingFeng", "实验设计 - 扩充设计 - QingFeng").into(), "augment_window"),
-            (
-                Tab::EasyDoe,
-                t("Easy DOE - QingFeng", "轻松实验设计 - QingFeng").into(),
-                "easy_doe_window",
-            ),
-            (
-                Tab::Design,
-                t("DOE - Custom Design - QingFeng", "实验设计 - 定制设计 - QingFeng").into(),
-                "design_window",
-            ),
-            (
-                Tab::Data,
-                format!("{} - QingFeng", self.snapshot.title),
-                "data_window",
-            ),
-            (
-                Tab::Report,
-                format!("{} - QingFeng", self.snapshot.report.title),
-                "report_window",
-            ),
-            (
-                Tab::Script,
-                t("Log - QingFeng", "日志 - QingFeng").into(),
-                "script_window",
-            ),
+        for view in [
+            Tab::Screening,
+            Tab::ScreeningFit,
+            Tab::Augment,
+            Tab::EasyDoe,
+            Tab::Design,
+            Tab::Data,
+            Tab::Report,
+            Tab::Script,
         ] {
-            let open = match view {
-                Tab::Data => self.data_open,
-                Tab::Report => self.report_open,
-                Tab::Script => self.script_open,
-                Tab::Design => self.design_open,
-                Tab::EasyDoe => self.easy_doe_open,
-                Tab::Augment => self.augment_open,
-                Tab::Screening => self.screening_open,
-                Tab::ScreeningFit => self.screening_fit_open,
-                Tab::Home => false,
-            };
-            if !open || self.window_hidden.contains(&view) {
+            if !self.view_open(view) || self.window_hidden.contains(&view) {
                 continue;
             }
+            let title = self.window_title_for(view);
             ctx.show_viewport_immediate(
-                egui::ViewportId::from_hash_of(id),
+                Self::viewport_id_for(view),
                 egui::ViewportBuilder::default()
                     .with_icon(crate::icons::application_icon())
                     .with_app_id("org.qingfeng.QingFeng")
@@ -6161,10 +6515,14 @@ impl eframe::App for Workbench {
 
 /// On Linux Wayland, compositors ignore cross-window `focus_window()` and
 /// `Minimized(false)` from another surface. On KDE Plasma 6 (KWin), a tiny
-/// ephemeral KWin script un-minimizes and activates `QingFeng Home` without
-/// minimizing the current data/report window.
+/// ephemeral KWin script un-minimizes and activates the target window without
+/// minimizing the current window.
 #[cfg(target_os = "linux")]
-fn activate_home_on_wayland(ctx: &egui::Context) {
+fn activate_window_on_wayland(
+    ctx: &egui::Context,
+    target_id: egui::ViewportId,
+    captions: Vec<String>,
+) {
     let is_kde = std::env::var("XDG_CURRENT_DESKTOP")
         .unwrap_or_default()
         .to_uppercase()
@@ -6179,22 +6537,37 @@ fn activate_home_on_wayland(ctx: &egui::Context) {
         None
     };
     if let Some(bin) = qdbus {
+        let Ok(targets_json) = serde_json::to_string(&captions) else {
+            return;
+        };
         std::thread::spawn(move || {
+            static KWIN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let _guard = KWIN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let pid = std::process::id();
+            let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let script_path = std::env::temp_dir().join(format!(
-                "qingfeng-focus-home-{}.js",
-                std::process::id()
+                "qingfeng-focus-{pid}-{seq}.js",
             ));
-            let js = "for (const w of workspace.windowList()) {\n\
-                if (w.caption === \"QingFeng Home\" || w.caption === \"QingFeng 主窗口\") {\n\
-                    w.minimized = false;\n\
-                    workspace.activeWindow = w;\n\
-                    break;\n\
-                }\n\
-            }\n";
+            let js = format!(
+                "const targets = {targets_json};\n\
+                const pid = {pid};\n\
+                let target = null;\n\
+                for (const w of workspace.windowList()) {{\n\
+                    if (targets.indexOf(w.caption) !== -1) {{\n\
+                        if (w.pid === pid) {{ target = w; break; }}\n\
+                        if (!target) {{ target = w; }}\n\
+                    }}\n\
+                }}\n\
+                if (target) {{\n\
+                    target.minimized = false;\n\
+                    workspace.activeWindow = target;\n\
+                }}\n"
+            );
             if std::fs::write(&script_path, js).is_ok() {
-                let name = "qf_focus_home";
+                let name = format!("qf_focus_{pid}_{seq}");
                 let _ = std::process::Command::new(bin)
-                    .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", name])
+                    .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", &name])
                     .output();
                 if let Ok(out) = std::process::Command::new(bin)
                     .args([
@@ -6202,7 +6575,7 @@ fn activate_home_on_wayland(ctx: &egui::Context) {
                         "/Scripting",
                         "org.kde.kwin.Scripting.loadScript",
                         &script_path.to_string_lossy(),
-                        name,
+                        &name,
                     ])
                     .output()
                 {
@@ -6211,14 +6584,14 @@ fn activate_home_on_wayland(ctx: &egui::Context) {
                             .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.start"])
                             .output();
                         let _ = std::process::Command::new(bin)
-                            .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", name])
+                            .args(["org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.unloadScript", &name])
                             .output();
                     }
                 }
                 let _ = std::fs::remove_file(&script_path);
             }
         });
-    } else {
+    } else if ctx.viewport_id() != target_id {
         // Non-KDE Wayland fallback: step the covering child window aside.
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
     }
@@ -6288,7 +6661,7 @@ fn column_list_name(ui: &mut Ui, selected: bool, name: &str, height: f32) -> (eg
 
 fn table_panel_heading(ui: &mut Ui, title: &str) -> egui::Response {
     let height = ui.text_style_height(&egui::TextStyle::Body).max(16.0) + 7.0;
-    let (rect, _) = ui.allocate_exact_size(
+    let (rect, bg_resp) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), height),
         egui::Sense::hover(),
     );
@@ -6311,13 +6684,34 @@ fn table_panel_heading(ui: &mut Ui, title: &str) -> egui::Response {
         RED,
         egui::Stroke::NONE,
     ));
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        title,
-        egui::TextStyle::Body.resolve(ui.style()),
-        Color32::from_gray(45),
+    let text_left = (rect.left() + 24.0).min(rect.right());
+    let text_right = (rect.right() - 8.0).max(text_left);
+    let text_rect = egui::Rect::from_min_max(
+        egui::pos2(text_left, rect.top()),
+        egui::pos2(text_right, rect.bottom()),
     );
+    if text_rect.width() > 2.0 {
+        let mut job = egui::text::LayoutJob::simple(
+            title.to_owned(),
+            egui::TextStyle::Body.resolve(ui.style()),
+            Color32::from_gray(45),
+            text_rect.width(),
+        );
+        job.wrap.max_rows = 1;
+        job.wrap.break_anywhere = true;
+        job.wrap.overflow_character = Some('…');
+        let galley = ui.painter().layout_job(job);
+        let elided = galley.elided;
+        let x = (rect.center().x - galley.size().x * 0.5)
+            .clamp(text_left, (text_right - galley.size().x).max(text_left));
+        let y = rect.center().y - galley.size().y * 0.5;
+        ui.painter()
+            .with_clip_rect(ui.clip_rect().intersect(text_rect))
+            .galley(egui::pos2(x, y), galley, Color32::from_gray(45));
+        if elided {
+            bg_resp.on_hover_text(title);
+        }
+    }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

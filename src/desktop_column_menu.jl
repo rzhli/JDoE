@@ -3,7 +3,7 @@
 const _DESKTOP_COLUMN_FLAGS = ("label", "frozen", "hidden", "excluded", "marker")
 const _DESKTOP_COLUMN_ROLES = ("none", "x", "y", "weight", "freq", "validation")
 
-function _desktop_column_property_ids(col, attr::AbstractDict)
+function _desktop_column_property_ids(col, attr::AbstractDict; imported_formula::Bool = false)
     ids = String[]
     has_property(col, Coding) && push!(ids, "coding")
     has_property(col, DesignRole) && push!(ids, "design_role")
@@ -11,7 +11,7 @@ function _desktop_column_property_ids(col, attr::AbstractDict)
     has_property(col, Units) && push!(ids, "units")
     has_property(col, ResponseLimits) && push!(ids, "response_limits")
     has_property(col, SpecLimits) && push!(ids, "spec_limits")
-    has_property(col, Formula) && push!(ids, "formula")
+    (has_property(col, Formula) || imported_formula) && push!(ids, "formula")
     has_property(col, ValueLabels) && push!(ids, "value_labels")
     has_property(col, ValueOrder) && push!(ids, "value_order")
     has_property(col, ValueColors) && push!(ids, "value_colors")
@@ -21,17 +21,26 @@ end
 
 function _desktop_column_menu_snapshot()
     table = SESSION[].table
-    table === nothing && return Dict("attributes"=>Dict(), "groups"=>Dict(), "properties"=>Dict(), "cell_colors"=>Dict())
+    table === nothing && return Dict("attributes"=>Dict(), "groups"=>Dict(), "group_order"=>String[], "properties"=>Dict(), "formula_columns"=>Dict{String,Bool}(), "cell_colors"=>Dict())
     names = Set(column_names(table))
     attrs = get(table.metadata, "desktop_columns", Dict())
+    imported_formulas = _desktop_imported_formula_map(table)
     props = Dict{String,Vector{String}}()
+    formula_cols = Dict{String,Bool}()
     for c in table.columns
-        p = _desktop_column_property_ids(c, get(attrs, c.name, Dict()))
+        imp = haskey(imported_formulas, c.name)
+        if has_property(c, Formula) || imp
+            formula_cols[c.name] = true
+        end
+        p = _desktop_column_property_ids(c, get(attrs, c.name, Dict()); imported_formula = imp)
         isempty(p) || (props[c.name] = p)
     end
+    group_order = String[string(g) for g in get(table.metadata, "desktop_column_group_order", String[])]
     return Dict("attributes"=>Dict(k=>v for (k,v) in attrs if k in names),
         "groups"=>get(table.metadata, "desktop_column_groups", Dict()),
+        "group_order"=>group_order,
         "properties"=>props,
+        "formula_columns"=>formula_cols,
         "cell_colors"=>get(table.metadata, "desktop_cell_colors", Dict{String,String}()))
 end
 

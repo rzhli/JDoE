@@ -685,6 +685,9 @@ function _desktop_fit_model(request, operation)
         )
     end
     if operation == "fit_model_profile" || operation == "fit_model_optimize" || operation == "fit_model_compare_opt"
+        if LAST_REPORT[] !== nothing && get(LAST_REPORT[].input, :mode, nothing) === :formula_profiler
+            return _desktop_formula_profiler_op(request, operation, table, LAST_REPORT[])
+        end
         fits = _desktop_active_sls_fits(table)
         limits = _parse_response_limits(request, table, fits)
         cur = Dict{Symbol,Any}()
@@ -1138,4 +1141,855 @@ function _desktop_fit_model(request, operation)
         _DESKTOP_FIT_MODEL_RECALL[] = (table,deepcopy(setup))
     end
     return Dict("table_generation"=>generation,"setup_saved"=>changed,"changed"=>changed,"effects"=>effects)
+end
+
+# ---------------------------------------------------------------------------
+# Standalone Formula Profiler scripts: Profiler(Y(:Pred Formula ...), ...)
+# ---------------------------------------------------------------------------
+
+function _fp_ast_num(x)
+    x isa Real && return Float64(x)
+    if x isa Expr && x.head === :call && length(x.args) == 2 && x.args[1] === :minus
+        v = _fp_ast_num(x.args[2])
+        return v === nothing ? nothing : -v
+    end
+    return nothing
+end
+
+function _fp_ast_flag(call)
+    call isa Expr && call.head === :call || return true
+    length(call.args) < 2 && return true
+    v = _fp_ast_num(call.args[2])
+    return v === nothing ? true : v != 0.0
+end
+
+function _fp_collect_cols!(out::Vector{String}, seen::Set{String}, e)
+    e isa Expr || return
+    if e.head === :col && !isempty(e.args)
+        name = String(e.args[1])
+        if !(name in seen)
+            push!(seen, name)
+            push!(out, name)
+        end
+        return
+    end
+    for a in e.args
+        _fp_collect_cols!(out, seen, a)
+    end
+end
+
+function _fp_formula_text(table::DataTable, colname::AbstractString)
+    has_column(table, colname) || return nothing
+    col = column(table, colname)
+    prop = get_property(col, Formula)
+    prop !== nothing && return string(prop.expr)
+    return _desktop_imported_formula_text(table, colname)
+end
+
+function _desktop_formula_profiler_from_script(table::Union{Nothing,DataTable}, source::AbstractString)
+    table === nothing && return nothing
+    s = strip(source)
+    startswith(lowercase(s), "profiler(") || return nothing
+    expr = try
+        QFScript.parse_script(s)
+    catch
+        return nothing
+    end
+    stmt = (expr isa Expr && expr.head === :block && !isempty(expr.args)) ? expr.args[1] : expr
+    stmt isa Expr && stmt.head === :call && !isempty(stmt.args) && stmt.args[1] === :profiler || return nothing
+
+    ys = String[]
+    limits = Dict{String,NamedTuple{(:goal, :lower, :middle, :upper, :importance, :low_d, :mid_d, :high_d),
+                                    Tuple{Symbol,Float64,Float64,Float64,Float64,Float64,Float64,Float64}}}()
+    factor_order = String[]
+    settings = Dict{Symbol,Any}()
+    factor_ranges = Dict{Symbol,Tuple{Float64,Float64}}()
+    show_importance = false
+    show_optimization = false
+
+    function parse_limits_list(yname::String, lst)
+        items = (lst isa Expr && lst.head === :list) ? lst.args : Any[lst]
+        lo = NaN; mid = NaN; hi = NaN
+        ld = 0.0183; md = 0.5; hd = 0.9819
+        goal = :maximize; imp = 1.0
+        for it in items
+            it isa Expr && it.head === :call && !isempty(it.args) || continue
+            h = it.args[1]
+            if h === :lower && length(it.args) >= 2
+                v = _fp_ast_num(it.args[2]); v === nothing || (lo = v)
+                if length(it.args) >= 3
+                    d = _fp_ast_num(it.args[3]); d === nothing || (ld = clamp(d, 0.0, 1.0))
+                end
+            elseif h === :middle && length(it.args) >= 2
+                v = _fp_ast_num(it.args[2]); v === nothing || (mid = v)
+                if length(it.args) >= 3
+                    d = _fp_ast_num(it.args[3]); d === nothing || (md = clamp(d, 0.0, 1.0))
+                end
+            elseif h === :upper && length(it.args) >= 2
+                v = _fp_ast_num(it.args[2]); v === nothing || (hi = v)
+                if length(it.args) >= 3
+                    d = _fp_ast_num(it.args[3]); d === nothing || (hd = clamp(d, 0.0, 1.0))
+                end
+            elseif h === :goal && length(it.args) >= 2
+                gs = replace(lowercase(strip(string(it.args[2]))), " " => "_")
+                goal = gs == "minimize" ? :minimize : gs == "match_target" ? :match_target : gs == "none" ? :none : :maximize
+            elseif h === :importance && length(it.args) >= 2
+                v = _fp_ast_num(it.args[2]); v === nothing || (imp = max(0.0, v))
+            end
+        end
+        if isfinite(lo) && isfinite(hi)
+            lo < hi || (hi = lo + 1.0)
+            isfinite(mid) || (mid = (lo + hi) / 2)
+            limits[yname] = (goal = goal, lower = lo, middle = clamp(mid, lo, hi), upper = hi,
+                             importance = imp, low_d = ld, mid_d = md, high_d = hd)
+        end
+    end
+
+    function walk_opts(args)
+        for a in args
+            a isa Expr || continue
+            if a.head === :call && !isempty(a.args)
+                h = a.args[1]
+                if h === :y
+                    for y in a.args[2:end]
+                        y isa Expr && y.head === :col && push!(ys, String(y.args[1]))
+                    end
+                elseif h === :profiler
+                    walk_opts(a.args[2:end])
+                elseif h === :independentuniforminputs
+                    show_importance = _fp_ast_flag(a)
+                elseif h === :optimizationcontrolpanel
+                    show_optimization = _fp_ast_flag(a)
+                elseif h === :reorderxvariables
+                    for x in a.args[2:end]
+                        x isa Expr && x.head === :col && push!(factor_order, String(x.args[1]))
+                    end
+                elseif h === :termvalue
+                    for tv in a.args[2:end]
+                        tv isa Expr && tv.head === :apply && length(tv.args) >= 2 || continue
+                        col = tv.args[1]
+                        col isa Expr && col.head === :col || continue
+                        fname = Symbol(String(col.args[1]))
+                        v = _fp_ast_num(tv.args[2])
+                        if v !== nothing
+                            settings[fname] = v
+                        elseif tv.args[2] isa AbstractString
+                            settings[fname] = String(tv.args[2])
+                        end
+                        rlo = NaN; rhi = NaN
+                        for opt in tv.args[3:end]
+                            opt isa Expr && opt.head === :call && length(opt.args) >= 2 || continue
+                            if opt.args[1] === :min
+                                mv = _fp_ast_num(opt.args[2]); mv === nothing || (rlo = mv)
+                            elseif opt.args[1] === :max
+                                mv = _fp_ast_num(opt.args[2]); mv === nothing || (rhi = mv)
+                            end
+                        end
+                        if isfinite(rlo) || isfinite(rhi)
+                            factor_ranges[fname] = (rlo, rhi)
+                        end
+                    end
+                end
+            elseif a.head === :send && length(a.args) == 2
+                lhs, rhs = a.args[1], a.args[2]
+                if lhs isa Expr && lhs.head === :col && rhs isa Expr && rhs.head === :call &&
+                   !isempty(rhs.args) && rhs.args[1] === :responselimits && length(rhs.args) >= 2
+                    parse_limits_list(String(lhs.args[1]), rhs.args[2])
+                end
+            end
+        end
+    end
+
+    walk_opts(stmt.args[2:end])
+    isempty(ys) && return nothing
+
+    formulas = Dict{String,String}()
+    asts = Dict{String,Any}()
+    used_cols = String[]
+    used_seen = Set{String}()
+    for y in ys
+        ftext = _fp_formula_text(table, y)
+        ftext === nothing && return nothing
+        ast = try
+            QFData.parse_formula(ftext)
+        catch
+            return nothing
+        end
+        formulas[y] = ftext
+        asts[y] = ast
+        _fp_collect_cols!(used_cols, used_seen, ast)
+    end
+    isempty(used_cols) && return nothing
+
+    # Order factors: Reorder X Variables first (keeping only columns present in table & used),
+    # then remaining used columns in table order.
+    ordered_factors = String[]
+    for f in factor_order
+        if f in used_seen && has_column(table, f) && !(f in ordered_factors)
+            push!(ordered_factors, f)
+        end
+    end
+    for f in used_cols
+        if has_column(table, f) && !(f in ordered_factors)
+            push!(ordered_factors, f)
+        end
+    end
+    isempty(ordered_factors) && return nothing
+
+    return (
+        ys = ys,
+        formulas = formulas,
+        asts = asts,
+        factors = ordered_factors,
+        limits = limits,
+        settings = settings,
+        factor_ranges = factor_ranges,
+        show_importance = show_importance,
+        show_optimization = show_optimization,
+        source = String(source),
+    )
+end
+
+function _fp_factor_specs(table::DataTable, fnames::Vector{String},
+                          script_ranges::Dict{Symbol,Tuple{Float64,Float64}})
+    out = NamedTuple{(:name, :continuous, :low, :high, :mean, :levels),
+                     Tuple{Symbol,Bool,Float64,Float64,Float64,Vector{String}}}[]
+    for fn in fnames
+        has_column(table, fn) || continue
+        col = column(table, fn)
+        sym = Symbol(fn)
+        if col.modeling_type === :Continuous && col.data_type === :Numeric
+            vals = Float64[Float64(v) for v in col.data if v isa Real && isfinite(v)]
+            lo, hi = isempty(vals) ? (-1.0, 1.0) : extrema(vals)
+            mean_v = isempty(vals) ? 0.0 : sum(vals) / length(vals)
+            if haskey(script_ranges, sym)
+                rlo, rhi = script_ranges[sym]
+                isfinite(rlo) && (lo = rlo)
+                isfinite(rhi) && (hi = rhi)
+            end
+            lo < hi || (hi = lo + 1.0)
+            push!(out, (name = sym, continuous = true, low = lo, high = hi, mean = clamp(mean_v, lo, hi), levels = String[]))
+        else
+            lvls = String[]
+            seen = Set{String}()
+            for v in col.data
+                ismissing(v) && continue
+                sv = string(v)
+                if !(sv in seen)
+                    push!(seen, sv)
+                    push!(lvls, sv)
+                end
+            end
+            isempty(lvls) && push!(lvls, "")
+            push!(out, (name = sym, continuous = false, low = 0.0, high = 0.0, mean = 0.0, levels = lvls))
+        end
+    end
+    return out
+end
+
+function _fp_default_limit(table::DataTable, yname::String,
+                           saved::Dict{String,NamedTuple{(:goal, :lower, :middle, :upper, :importance, :low_d, :mid_d, :high_d),
+                                                         Tuple{Symbol,Float64,Float64,Float64,Float64,Float64,Float64,Float64}}})
+    haskey(saved, yname) && return saved[yname]
+    col = column(table, yname)
+    rl = get_property(col, ResponseLimits)
+    vals = Float64[Float64(v) for v in col.data if v isa Real && isfinite(v)]
+    lo_d, hi_d = isempty(vals) ? (0.0, 1.0) : extrema(vals)
+    lo_d < hi_d || (hi_d = lo_d + 1.0)
+    if rl !== nothing
+        gs = replace(lowercase(strip(rl.goal)), " " => "_")
+        g = gs == "minimize" ? :minimize : gs == "match_target" ? :match_target : gs == "none" ? :none : :maximize
+        lo = rl.lower === nothing ? lo_d : Float64(rl.lower)
+        hi = rl.upper === nothing ? hi_d : Float64(rl.upper)
+        lo < hi || (hi = lo + 1.0)
+        mid = rl.middle === nothing ? (lo + hi) / 2 : clamp(Float64(rl.middle), lo, hi)
+        imp = rl.importance === nothing ? 1.0 : max(0.0, Float64(rl.importance))
+        ld = rl.low_d === nothing ? 0.0183 : Float64(rl.low_d)
+        md = rl.mid_d === nothing ? 0.5 : Float64(rl.mid_d)
+        hd = rl.high_d === nothing ? 0.9819 : Float64(rl.high_d)
+        return (goal = g, lower = lo, middle = mid, upper = hi, importance = imp, low_d = ld, mid_d = md, high_d = hd)
+    end
+    return (goal = :maximize, lower = lo_d, middle = (lo_d + hi_d) / 2, upper = hi_d, importance = 1.0,
+            low_d = 0.0183, mid_d = 0.5, high_d = 0.9819)
+end
+
+struct _FormulaEvalCtx
+    dt::DataTable
+    env::QFData.FormulaEnv
+    cols::Dict{Symbol,AbstractVector}
+end
+
+function _make_formula_eval_ctx(factors)
+    cols = Column[]
+    cmap = Dict{Symbol,AbstractVector}()
+    for f in factors
+        if f.continuous
+            v = Union{Missing,Float64}[f.mean]
+            push!(cols, Column(String(f.name), v; data_type = :Numeric, modeling_type = :Continuous))
+            cmap[f.name] = v
+        else
+            v = Union{Missing,String}[f.levels[1]]
+            push!(cols, Column(String(f.name), v; data_type = :Character, modeling_type = :Nominal))
+            cmap[f.name] = v
+        end
+    end
+    dt = DataTable("_fp_eval"; columns = cols)
+    env = QFData.FormulaEnv(dt)
+    return _FormulaEvalCtx(dt, env, cmap)
+end
+
+function _fp_eval_all!(ectx::_FormulaEvalCtx, asts::Vector{Any}, settings::Dict{Symbol,Any}, out::Vector{Float64})
+    for (sym, vec) in ectx.cols
+        val = get(settings, sym, missing)
+        if vec isa Vector{Union{Missing,Float64}}
+            vec[1] = val isa Real ? Float64(val) : missing
+        else
+            vec[1] = val === missing ? missing : string(val)
+        end
+    end
+    ectx.env.row = 1
+    empty!(ectx.env.cache)
+    @inbounds for i in eachindex(asts)
+        v = try
+            QFData.evaluate(asts[i], ectx.env)
+        catch
+            NaN
+        end
+        out[i] = (v isa Real && isfinite(v)) ? Float64(v) : NaN
+    end
+    return out
+end
+
+function _desktop_formula_profiler_run(table::DataTable, spec)
+    factors = _fp_factor_specs(table, spec.factors, spec.factor_ranges)
+    f_rows = Vector{Any}[]
+    for f in factors
+        val = get(spec.settings, f.name, f.continuous ? f.mean : f.levels[1])
+        rng = f.continuous ? "$(round(f.low; digits=4)) .. $(round(f.high; digits=4))" : join(f.levels, ", ")
+        push!(f_rows, Any[String(f.name), f.continuous ? "Continuous" : "Nominal", rng,
+                          val isa Real ? round(Float64(val); digits=4) : string(val)])
+    end
+    r_rows = Vector{Any}[]
+    for y in spec.ys
+        lim = _fp_default_limit(table, y, spec.limits)
+        push!(r_rows, Any[y, String(lim.goal), round(lim.lower; digits=4), round(lim.middle; digits=4),
+                          round(lim.upper; digits=4), round(lim.importance; digits=3)])
+    end
+    root = OutlineNode("Prediction Profiler", [
+        OutlineNode("Formula Responses", [
+            TableNode(["Response", "Goal", "Lower", "Middle", "Upper", "Importance"], r_rows),
+        ]),
+        OutlineNode("Input Factors", [
+            TableNode(["Factor", "Type", "Range / Levels", "Initial Setting"], f_rows),
+        ]),
+    ]; meta = Dict{String,Any}(
+        "layout" => "formula_profiler",
+        "auto_open_profiler" => true,
+        "auto_open_importance" => spec.show_importance,
+        "auto_open_optimization" => spec.show_optimization,
+    ))
+    input = Dict{Symbol,Any}(
+        :mode => :formula_profiler,
+        :Y => copy(spec.ys),
+        :formulas => spec.formulas,
+        :asts => spec.asts,
+        :factors => spec.factors,
+        :limits => spec.limits,
+        :settings => spec.settings,
+        :factor_ranges => spec.factor_ranges,
+        :show_importance => spec.show_importance,
+        :show_optimization => spec.show_optimization,
+    )
+    report = AnalysisReport(:Profiler, input, root; script = [spec.source])
+    _record_report!(SESSION[], report)
+    return "Opened Prediction Profiler for $(length(spec.ys)) formula response(s)."
+end
+
+function _fp_variable_importance(factors, ys::Vector{String}, asts::Vector{Any};
+                                 n_samples::Integer = 2048, seed::Integer = 20261216)
+    d = length(factors)
+    m = length(ys)
+    N = max(256, Int(n_samples))
+    main_mat = zeros(Float64, m, d)
+    total_mat = zeros(Float64, m, d)
+    if d == 0 || m == 0
+        return Dict{String,Any}(
+            "factors" => String[String(f.name) for f in factors],
+            "responses" => copy(ys),
+            "overall_main" => Float64[],
+            "overall_total" => Float64[],
+            "main" => Vector{Float64}[],
+            "total" => Vector{Float64}[],
+        )
+    end
+    rng = QFData.Random.MersenneTwister(Int(seed))
+    A = Matrix{Any}(undef, N, d)
+    B = Matrix{Any}(undef, N, d)
+    for (j, f) in enumerate(factors)
+        if f.continuous
+            span = f.high - f.low
+            for i in 1:N
+                A[i, j] = f.low + rand(rng) * span
+                B[i, j] = f.low + rand(rng) * span
+            end
+        else
+            nl = length(f.levels)
+            for i in 1:N
+                A[i, j] = f.levels[rand(rng, 1:nl)]
+                B[i, j] = f.levels[rand(rng, 1:nl)]
+            end
+        end
+    end
+    ectx = _make_formula_eval_ctx(factors)
+    fnames = Symbol[f.name for f in factors]
+    sdict = Dict{Symbol,Any}()
+    buf = Vector{Float64}(undef, m)
+    fA = Matrix{Float64}(undef, N, m)
+    fB = Matrix{Float64}(undef, N, m)
+    for i in 1:N
+        for j in 1:d; sdict[fnames[j]] = A[i, j]; end
+        _fp_eval_all!(ectx, asts, sdict, buf)
+        for r in 1:m; fA[i, r] = buf[r]; end
+        for j in 1:d; sdict[fnames[j]] = B[i, j]; end
+        _fp_eval_all!(ectx, asts, sdict, buf)
+        for r in 1:m; fB[i, r] = buf[r]; end
+    end
+    vars = Float64[QFStats.Statistics.var(vcat(@view(fA[:, r]), @view(fB[:, r]))) for r in 1:m]
+    fAB = Matrix{Float64}(undef, N, m)
+    for j in 1:d
+        for i in 1:N
+            for k in 1:d
+                sdict[fnames[k]] = (k == j) ? B[i, k] : A[i, k]
+            end
+            _fp_eval_all!(ectx, asts, sdict, buf)
+            for r in 1:m; fAB[i, r] = buf[r]; end
+        end
+        for r in 1:m
+            V = vars[r]
+            (isfinite(V) && V > 1e-18) || continue
+            s1 = 0.0; st = 0.0
+            @inbounds for i in 1:N
+                s1 += fB[i, r] * (fAB[i, r] - fA[i, r])
+                diff = fA[i, r] - fAB[i, r]
+                st += diff * diff
+            end
+            sm = clamp((s1 / N) / V, 0.0, 1.0)
+            st_v = clamp((0.5 * st / N) / V, 0.0, 1.0)
+            st_v < sm && (st_v = sm)
+            main_mat[r, j] = sm
+            total_mat[r, j] = st_v
+        end
+    end
+    overall_main = Float64[sum(@view(main_mat[:, j])) / m for j in 1:d]
+    overall_total = Float64[sum(@view(total_mat[:, j])) / m for j in 1:d]
+    return Dict{String,Any}(
+        "factors" => String[String(f.name) for f in factors],
+        "responses" => copy(ys),
+        "overall_main" => overall_main,
+        "overall_total" => overall_total,
+        "main" => [vec(main_mat[r, :]) for r in 1:m],
+        "total" => [vec(total_mat[r, :]) for r in 1:m],
+    )
+end
+
+function _fp_optimize(factors, asts::Vector{Any}, limits, start::Dict{Symbol,Any}, cons;
+                      trips::Int = 20, max_iter::Int = 250, tol::Float64 = 1e-5,
+                      use_equalities::Bool = true)
+    ectx = _make_formula_eval_ctx(factors)
+    m = length(asts)
+    preds = Vector{Float64}(undef, m)
+    ds = Vector{Float64}(undef, m)
+    imps = Float64[l.importance for l in limits]
+
+    # Map free continuous factors with optional equality grouping
+    eq_groups = use_equalities ? cons.eq_groups : Vector{Symbol}[]
+    group_rep = Dict{Symbol,Symbol}()
+    for g in eq_groups
+        isempty(g) && continue
+        rep = g[1]
+        for s in g; group_rep[s] = rep; end
+    end
+    cont = [f for f in factors if f.continuous]
+    free_reps = Symbol[]
+    rep_bounds = Tuple{Float64,Float64}[]
+    for f in cont
+        f.name in cons.locked && continue
+        rep = get(group_rep, f.name, f.name)
+        rep in free_reps && continue
+        members = [g.name for g in cont if get(group_rep, g.name, g.name) == rep]
+        any(nm -> nm in cons.locked, members) && continue
+        lo = -Inf; hi = Inf
+        for nm in members
+            ff = first(x for x in cont if x.name == nm)
+            blo, bhi = get(cons.bounds, nm, (ff.low, ff.high))
+            lo = max(lo, blo); hi = min(hi, bhi)
+        end
+        lo <= hi || ((lo, hi) = (f.low, f.high))
+        push!(free_reps, rep)
+        push!(rep_bounds, (lo, hi))
+    end
+
+    trial = copy(start)
+    for f in factors
+        if !haskey(trial, f.name)
+            trial[f.name] = f.continuous ? f.mean : f.levels[1]
+        end
+    end
+
+    function apply_vec!(x::AbstractVector{Float64})
+        @inbounds for (k, rep) in enumerate(free_reps)
+            lo, hi = rep_bounds[k]
+            v = clamp(x[k], lo, hi)
+            for f in cont
+                get(group_rep, f.name, f.name) == rep && (trial[f.name] = v)
+            end
+        end
+    end
+
+    function eval_obj(x::AbstractVector{Float64})
+        apply_vec!(x)
+        pen = 0.0
+        for (coeffs, rhs) in cons.lcons
+            s = sum(Float64(trial[k]) * c for (k, c) in coeffs if haskey(trial, k) && trial[k] isa Real; init = 0.0)
+            s > rhs && (pen += 100.0 * (s - rhs)^2 + 10.0 * (s - rhs))
+        end
+        if use_equalities
+            for (coeffs, rhs) in cons.eq_cons
+                s = sum(Float64(trial[k]) * c for (k, c) in coeffs if haskey(trial, k) && trial[k] isa Real; init = 0.0)
+                pen += 100.0 * (s - rhs)^2
+            end
+        end
+        _fp_eval_all!(ectx, asts, trial, preds)
+        for i in 1:m
+            lim = limits[i]
+            ds[i] = isfinite(preds[i]) ? QFStats.desirability(preds[i], lim.goal;
+                lower = lim.lower, middle = lim.middle, upper = lim.upper,
+                low_d = lim.low_d, mid_d = lim.mid_d, high_d = lim.high_d) : 0.0
+        end
+        ov = QFStats.overall_desirability(ds, imps)
+        return -(isfinite(ov) ? ov : 0.0) + pen
+    end
+
+    best_settings = copy(trial)
+    _fp_eval_all!(ectx, asts, best_settings, preds)
+    best_preds = copy(preds)
+    best_ds = Float64[isfinite(preds[i]) ? QFStats.desirability(preds[i], limits[i].goal;
+        lower = limits[i].lower, middle = limits[i].middle, upper = limits[i].upper,
+        low_d = limits[i].low_d, mid_d = limits[i].mid_d, high_d = limits[i].high_d) : 0.0 for i in 1:m]
+    best_ov = QFStats.overall_desirability(best_ds, imps)
+
+    nfree = length(free_reps)
+    if nfree > 0
+        rng = QFData.Random.MersenneTwister(20261218)
+        x0 = Float64[clamp(Float64(get(trial, rep, 0.0)), rep_bounds[k][1], rep_bounds[k][2]) for (k, rep) in enumerate(free_reps)]
+        best_val = eval_obj(x0)
+        best_x = copy(x0)
+        for t in 1:trips
+            init = if t == 1
+                copy(x0)
+            else
+                Float64[rep_bounds[k][1] + rand(rng) * (rep_bounds[k][2] - rep_bounds[k][1]) for k in 1:nfree]
+            end
+            res = QFStats.Optim.optimize(eval_obj, init, QFStats.Optim.NelderMead(),
+                QFStats.Optim.Options(iterations = max_iter, f_abstol = tol, x_abstol = tol))
+            cand = Float64[clamp(res.minimizer[k], rep_bounds[k][1], rep_bounds[k][2]) for k in 1:nfree]
+            v = eval_obj(cand)
+            if isfinite(v) && v < best_val
+                best_val = v
+                best_x = cand
+            end
+        end
+        apply_vec!(best_x)
+        best_settings = copy(trial)
+        _fp_eval_all!(ectx, asts, best_settings, best_preds)
+        for i in 1:m
+            best_ds[i] = isfinite(best_preds[i]) ? QFStats.desirability(best_preds[i], limits[i].goal;
+                lower = limits[i].lower, middle = limits[i].middle, upper = limits[i].upper,
+                low_d = limits[i].low_d, mid_d = limits[i].mid_d, high_d = limits[i].high_d) : 0.0
+        end
+        best_ov = QFStats.overall_desirability(best_ds, imps)
+    end
+    feasible = true
+    for (coeffs, rhs) in cons.lcons
+        s = sum(Float64(best_settings[k]) * c for (k, c) in coeffs if haskey(best_settings, k) && best_settings[k] isa Real; init = 0.0)
+        s > rhs + 1e-5 && (feasible = false)
+    end
+    return (settings = best_settings, predicted = best_preds, desirabilities = best_ds,
+            overall = best_ov, feasible = feasible, equal_groups = eq_groups)
+end
+
+function _build_formula_profile_payload(table::DataTable, factors, ys::Vector{String}, asts::Vector{Any},
+                                        cur::Dict{Symbol,Any}, limits,
+                                        x_factor_name::AbstractString, y_factor_name::AbstractString;
+                                        feasible::Bool = true,
+                                        factor_ranges::Dict{Symbol,Tuple{Float64,Float64}} = Dict{Symbol,Tuple{Float64,Float64}}(),
+                                        x_range::Union{Nothing,Tuple{Float64,Float64}} = nothing,
+                                        y_range::Union{Nothing,Tuple{Float64,Float64}} = nothing,
+                                        include_importance::Bool = false)
+    for f in factors
+        if !haskey(cur, f.name)
+            cur[f.name] = f.continuous ? f.mean : f.levels[1]
+        elseif f.continuous
+            cur[f.name] = Float64(cur[f.name])
+        else
+            s = string(cur[f.name])
+            cur[f.name] = s in f.levels ? s : f.levels[1]
+        end
+    end
+    f_out = Dict{String,Any}[
+        Dict{String,Any}(
+            "name" => String(f.name),
+            "continuous" => f.continuous,
+            "low" => f.continuous ? f.low : 0.0,
+            "high" => f.continuous ? f.high : 0.0,
+            "current" => f.continuous ? Float64(cur[f.name]) : string(cur[f.name]),
+            "levels" => f.levels,
+        ) for f in factors
+    ]
+    ectx = _make_formula_eval_ctx(factors)
+    m = length(ys)
+    preds = Vector{Float64}(undef, m)
+    _fp_eval_all!(ectx, asts, cur, preds)
+
+    r_out = Dict{String,Any}[]
+    ds = Float64[]
+    for (i, yname) in enumerate(ys)
+        pred = isfinite(preds[i]) ? preds[i] : 0.0
+        lim = limits[i]
+        dval = QFStats.desirability(pred, lim.goal; lower = lim.lower, middle = lim.middle, upper = lim.upper,
+                                    low_d = lim.low_d, mid_d = lim.mid_d, high_d = lim.high_d)
+        push!(ds, dval)
+        col = column(table, yname)
+        uprop = get_property(col, Units)
+        units = uprop !== nothing ? uprop.text : ""
+        push!(r_out, Dict{String,Any}(
+            "name" => yname,
+            "units" => units,
+            "current_y" => pred,
+            "se" => 0.0,
+            "ci_low" => pred,
+            "ci_high" => pred,
+            "goal" => String(lim.goal),
+            "lower" => lim.lower,
+            "middle" => lim.middle,
+            "upper" => lim.upper,
+            "low_d" => lim.low_d,
+            "mid_d" => lim.mid_d,
+            "high_d" => lim.high_d,
+            "spec_lower" => lim.lower,
+            "spec_upper" => lim.upper,
+            "importance" => lim.importance,
+            "desirability" => isfinite(dval) ? dval : 0.0,
+        ))
+    end
+    overall = QFStats.overall_desirability(ds, Float64[l.importance for l in limits])
+
+    curves = [Dict{String,Any}[] for _ in 1:m]
+    trial = copy(cur)
+    buf = Vector{Float64}(undef, m)
+    for f in factors
+        orig_val = trial[f.name]
+        if f.continuous
+            rlo, rhi = get(factor_ranges, f.name, (f.low, f.high))
+            (isfinite(rlo) && isfinite(rhi) && rhi > rlo) || ((rlo, rhi) = (f.low, f.high))
+            xs = collect(range(rlo, rhi; length = 21))
+            y_mats = [Vector{Float64}(undef, 21) for _ in 1:m]
+            for (k, xv) in enumerate(xs)
+                trial[f.name] = xv
+                _fp_eval_all!(ectx, asts, trial, buf)
+                for r in 1:m
+                    y_mats[r][k] = isfinite(buf[r]) ? buf[r] : 0.0
+                end
+            end
+            for r in 1:m
+                push!(curves[r], Dict{String,Any}("xs" => xs, "ys" => y_mats[r], "ci_low" => y_mats[r], "ci_high" => y_mats[r]))
+            end
+        else
+            xs = collect(1.0:length(f.levels))
+            y_mats = [Float64[] for _ in 1:m]
+            for lv in f.levels
+                trial[f.name] = lv
+                _fp_eval_all!(ectx, asts, trial, buf)
+                for r in 1:m
+                    push!(y_mats[r], isfinite(buf[r]) ? buf[r] : 0.0)
+                end
+            end
+            for r in 1:m
+                push!(curves[r], Dict{String,Any}("xs" => xs, "ys" => y_mats[r], "ci_low" => y_mats[r], "ci_high" => y_mats[r]))
+            end
+        end
+        trial[f.name] = orig_val
+    end
+
+    cont_factors = [f for f in factors if f.continuous]
+    contour_payload = Dict{String,Any}("available" => false)
+    if length(cont_factors) >= 2
+        xf = let idx = findfirst(f -> String(f.name) == x_factor_name, cont_factors)
+            idx === nothing ? cont_factors[1] : cont_factors[idx]
+        end
+        yf = let idx = findfirst(f -> String(f.name) == y_factor_name && f.name != xf.name, cont_factors)
+            idx === nothing ? first(f for f in cont_factors if f.name != xf.name) : cont_factors[idx]
+        end
+        xlo, xhi = x_range === nothing ? (xf.low, xf.high) : x_range
+        (isfinite(xlo) && isfinite(xhi) && xhi > xlo) || ((xlo, xhi) = (xf.low, xf.high))
+        ylo, yhi = y_range === nothing ? (yf.low, yf.high) : y_range
+        (isfinite(ylo) && isfinite(yhi) && yhi > ylo) || ((ylo, yhi) = (yf.low, yf.high))
+        n_grid = 29
+        gxs = collect(range(xlo, xhi; length = n_grid))
+        gys = collect(range(ylo, yhi; length = n_grid))
+        grids = [Vector{Float64}(undef, n_grid * n_grid) for _ in 1:m]
+        ox, oy = trial[xf.name], trial[yf.name]
+        k = 1
+        for yv in gys
+            trial[yf.name] = yv
+            for xv in gxs
+                trial[xf.name] = xv
+                _fp_eval_all!(ectx, asts, trial, buf)
+                for r in 1:m
+                    grids[r][k] = isfinite(buf[r]) ? buf[r] : 0.0
+                end
+                k += 1
+            end
+        end
+        trial[xf.name] = ox; trial[yf.name] = oy
+        contour_payload = Dict{String,Any}(
+            "available" => true,
+            "x_factor" => String(xf.name),
+            "y_factor" => String(yf.name),
+            "nx" => n_grid,
+            "ny" => n_grid,
+            "xs" => gxs,
+            "ys" => gys,
+            "grids" => grids,
+        )
+    end
+
+    out = Dict{String,Any}(
+        "factors" => f_out,
+        "responses" => r_out,
+        "overall_desirability" => isfinite(overall) ? overall : 0.0,
+        "feasible" => feasible,
+        "curves" => curves,
+        "contour" => contour_payload,
+    )
+    if include_importance
+        out["variable_importance"] = _fp_variable_importance(factors, ys, asts)
+    end
+    return out
+end
+
+function _desktop_formula_profiler_op(request, operation::String, table::DataTable, report::AnalysisReport)
+    inp = report.input
+    ys = String.(inp[:Y])
+    asts_map = inp[:asts]
+    asts = Any[asts_map[y] for y in ys]
+    saved_limits = inp[:limits]
+    script_ranges = inp[:factor_ranges]
+    factors = _fp_factor_specs(table, String.(inp[:factors]), script_ranges)
+
+    raw_limits = get(request, "response_limits", nothing)
+    limits = NamedTuple{(:goal, :lower, :middle, :upper, :importance, :low_d, :mid_d, :high_d),
+                        Tuple{Symbol,Float64,Float64,Float64,Float64,Float64,Float64,Float64}}[]
+    for (i, y) in enumerate(ys)
+        def = _fp_default_limit(table, y, saved_limits)
+        if raw_limits isa AbstractVector && i <= length(raw_limits) && raw_limits[i] isa AbstractDict
+            it = raw_limits[i]
+            g = Symbol(lowercase(strip(string(get(it, "goal", string(def.goal))))))
+            g in (:maximize, :minimize, :match_target, :none) || (g = def.goal)
+            lo = Float64(get(it, "lower", def.lower))
+            hi = Float64(get(it, "upper", def.upper))
+            lo < hi || (hi = lo + 1e-6)
+            mid = clamp(Float64(get(it, "middle", (lo + hi) / 2)), lo, hi)
+            imp = max(0.0, Float64(get(it, "importance", def.importance)))
+            ld = clamp(Float64(get(it, "low_d", def.low_d)), 0.0, 1.0)
+            md = clamp(Float64(get(it, "mid_d", def.mid_d)), 0.0, 1.0)
+            hd = clamp(Float64(get(it, "high_d", def.high_d)), 0.0, 1.0)
+            push!(limits, (goal = g, lower = lo, middle = mid, upper = hi, importance = imp, low_d = ld, mid_d = md, high_d = hd))
+        else
+            push!(limits, def)
+        end
+    end
+
+    cur = copy(inp[:settings])
+    raw_cur = get(request, "current_x", nothing)
+    if raw_cur isa AbstractDict && !isempty(raw_cur)
+        for (k, v) in raw_cur
+            cur[Symbol(k)] = v
+        end
+    end
+    xf = strip(_desktop_string(request, "x_factor"; default = "", empty = true))
+    yf = strip(_desktop_string(request, "y_factor"; default = "", empty = true))
+    factor_ranges = Dict{Symbol,Tuple{Float64,Float64}}()
+    raw_fr = get(request, "factor_ranges", nothing)
+    if raw_fr isa AbstractDict
+        for (k, v) in raw_fr
+            if v isa AbstractVector && length(v) == 2
+                lo, hi = Float64(v[1]), Float64(v[2])
+                (isfinite(lo) && isfinite(hi) && hi > lo) && (factor_ranges[Symbol(k)] = (lo, hi))
+            end
+        end
+    end
+    function _opt_range(key::String)
+        v = get(request, key, nothing)
+        if v isa AbstractVector && length(v) == 2
+            lo, hi = Float64(v[1]), Float64(v[2])
+            (isfinite(lo) && isfinite(hi) && hi > lo) && return (lo, hi)
+        end
+        return nothing
+    end
+    x_range = _opt_range("x_range")
+    y_range = _opt_range("y_range")
+
+    if operation == "fit_model_optimize" || operation == "fit_model_compare_opt"
+        cons = _parse_opt_constraints(request)
+        trips = _desktop_integer(request, "trips"; default = 20, min = 1, max = 200)
+        max_iter = _desktop_integer(request, "max_iter"; default = 250, min = 10, max = 5000)
+        tol = _doe_number(request, "tol"; default = 1e-5)
+        if operation == "fit_model_compare_opt"
+            opt_free = _fp_optimize(factors, asts, limits, cur, cons;
+                trips = trips, max_iter = max_iter, tol = tol, use_equalities = false)
+            opt_const = _fp_optimize(factors, asts, limits, cur, cons;
+                trips = trips, max_iter = max_iter, tol = tol, use_equalities = true)
+            fac_rows = Dict{String,Any}[
+                Dict{String,Any}(
+                    "name" => String(f.name),
+                    "continuous" => f.continuous,
+                    "unconstrained" => f.continuous ? Float64(opt_free.settings[f.name]) : string(opt_free.settings[f.name]),
+                    "constrained" => f.continuous ? Float64(opt_const.settings[f.name]) : string(opt_const.settings[f.name]),
+                ) for f in factors
+            ]
+            resp_rows = Dict{String,Any}[
+                Dict{String,Any}(
+                    "name" => ys[i],
+                    "goal" => String(limits[i].goal),
+                    "unconstrained" => isfinite(opt_free.predicted[i]) ? opt_free.predicted[i] : 0.0,
+                    "constrained" => isfinite(opt_const.predicted[i]) ? opt_const.predicted[i] : 0.0,
+                    "delta" => (isfinite(opt_free.predicted[i]) && isfinite(opt_const.predicted[i])) ? (opt_free.predicted[i] - opt_const.predicted[i]) : 0.0,
+                    "unconstrained_d" => isfinite(opt_free.desirabilities[i]) ? opt_free.desirabilities[i] : 0.0,
+                    "constrained_d" => isfinite(opt_const.desirabilities[i]) ? opt_const.desirabilities[i] : 0.0,
+                ) for i in eachindex(ys)
+            ]
+            return Dict{String,Any}(
+                "equal_groups" => [String.(g) for g in opt_const.equal_groups],
+                "unconstrained_overall" => isfinite(opt_free.overall) ? opt_free.overall : 0.0,
+                "constrained_overall" => isfinite(opt_const.overall) ? opt_const.overall : 0.0,
+                "gain_overall" => (isfinite(opt_free.overall) && isfinite(opt_const.overall)) ? (opt_free.overall - opt_const.overall) : 0.0,
+                "unconstrained_feasible" => opt_free.feasible,
+                "constrained_feasible" => opt_const.feasible,
+                "factors" => fac_rows,
+                "responses" => resp_rows,
+            )
+        end
+        opt = _fp_optimize(factors, asts, limits, cur, cons;
+            trips = trips, max_iter = max_iter, tol = tol, use_equalities = true)
+        include_imp = _desktop_boolean(request, "include_importance"; default = false)
+        return _build_formula_profile_payload(table, factors, ys, asts, copy(opt.settings), limits, xf, yf;
+            feasible = opt.feasible, factor_ranges = factor_ranges, x_range = x_range, y_range = y_range,
+            include_importance = include_imp)
+    else
+        include_imp = _desktop_boolean(request, "include_importance"; default = false)
+        return _build_formula_profile_payload(table, factors, ys, asts, cur, limits, xf, yf;
+            factor_ranges = factor_ranges, x_range = x_range, y_range = y_range,
+            include_importance = include_imp)
+    end
 end

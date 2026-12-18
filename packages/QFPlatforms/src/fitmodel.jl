@@ -179,18 +179,14 @@ function _sls_report_with_fit(dt::DataTable, y::Symbol, effects::Vector{String},
                                   vif = get(opts, :vif, false), parameter_power = get(opts, :parameter_power, false),
                                   uncoded = show_uncoded))
     push!(kids, OutlineNode("Effect Tests", _effect_test_table(res.effect_tests)))
-    if get(opts, :correlation_of_estimates, false)
-        keep = findall(!, res.zeroed)
-        cov = res.design.cov
-        sd = Float64[sqrt(max(cov[j, j], 0.0)) for j in keep]
-        push!(kids, OutlineNode("Correlation of Estimates", TableNode(vcat(["Corr"], res.terms[keep]),
-            Any[vcat(Any[res.terms[j]], Any[cov[j, k] / (sd[a] * sd[b]) for (b, k) in enumerate(keep)])
-                for (a, j) in enumerate(keep)])))
-    end
     if emphasis !== :minimal_report
         rdata = _sls_row_styles!(Dict{String,Any}("fitted" => res.fitted, "residuals" => res.residuals), dt, res.rows)
         push!(kids, OutlineNode("Residual by Predicted Plot", PlotNode(PlotSpec(:residual_by_predicted; data = rdata, options = common))))
-        if res.df_error > 1 && !isempty(res.externally_studentized)
+        if get(opts, :residual_by_row, false)
+            rrdata = _sls_row_styles!(Dict{String,Any}("rows" => res.rows, "residuals" => res.residuals), dt, res.rows)
+            push!(kids, OutlineNode("Residual by Row Plot", PlotNode(PlotSpec(:residual_by_row; data = rrdata, options = common))))
+        end
+        if get(opts, :studentized_residuals, true) && res.df_error > 1 && !isempty(res.externally_studentized)
             alpha = 1.0 - level
             td = TDist(res.df_error - 1)
             indiv_lim = quantile(td, 1.0 - alpha / 2)
@@ -207,13 +203,104 @@ function _sls_report_with_fit(dt::DataTable, y::Symbol, effects::Vector{String},
             ]))
         end
     end
+    if res.response_surface !== nothing
+        rs = res.response_surface
+        k = length(rs.factors)
+        fnames = String[string(f) for f in rs.factors]
+        coef_cols = vcat(["Coef"], fnames, [string(y)])
+        coef_rows = Any[]
+        for i in 1:k
+            r = Any[fnames[i]]
+            for j in 1:k
+                push!(r, j < i ? missing : rs.quadratic[i, j])
+            end
+            push!(r, rs.linear[i])
+            push!(coef_rows, r)
+        end
+        rs_children = ReportNode[
+            TableNode(coef_cols, coef_rows; meta = Dict("presentation" => "rs_coef")),
+        ]
+        sol_children = ReportNode[]
+        if rs.singular
+            push!(sol_children, TextNode("Solution is singular (degenerate response surface)."))
+        else
+            push!(sol_children, TableNode(["Variable", "Critical Value"],
+                Any[Any[fnames[i], rs.critical_values[i]] for i in 1:k]))
+            push!(sol_children, TextNode("Solution is a $(rs.solution_type)"))
+            rs.outside_range && push!(sol_children, TextNode("Critical values outside data range"))
+            push!(sol_children, TextNode(@sprintf("Predicted Value at Solution   %.5f", rs.predicted_at_solution)))
+        end
+        push!(rs_children, OutlineNode("Solution", sol_children))
+        ev_cols = vcat(["Eigenvalues and Eigenvectors"], ["EV$j" for j in 1:k])
+        ev_rows = Any[vcat(Any["Eigenvalue"], Any[rs.eigenvalues[j] for j in 1:k])]
+        for i in 1:k
+            push!(ev_rows, vcat(Any[fnames[i]], Any[rs.eigenvectors[i, j] for j in 1:k]))
+        end
+        push!(rs_children, OutlineNode("Canonical Curvature", TableNode(ev_cols, ev_rows;
+            meta = Dict("presentation" => "canonical_curvature"))))
+        push!(kids, OutlineNode("Response Surface", rs_children))
+    end
+    if get(opts, :correlation_of_estimates, false)
+        keep = findall(!, res.zeroed)
+        cov = res.design.cov
+        sd = Float64[sqrt(max(cov[j, j], 0.0)) for j in keep]
+        push!(kids, OutlineNode("Correlation of Estimates", TableNode(vcat(["Corr"], res.terms[keep]),
+            Any[vcat(Any[res.terms[j]], Any[cov[j, k] / (sd[a] * sd[b]) for (b, k) in enumerate(keep)])
+                for (a, j) in enumerate(keep)];
+            meta = Dict("presentation" => "corr_matrix"))))
+    end
+    if emphasis !== :minimal_report && get(opts, :residual_normal_quantile, false) && length(res.residuals) >= 3
+        ord = sortperm(res.residuals)
+        n_r = length(ord)
+        r_sorted = Float64[res.residuals[i] for i in ord]
+        rows_sorted = Int[res.rows[i] for i in ord]
+        nd = Normal()
+        probs = Float64[(i - 0.5) / n_r for i in 1:n_r]
+        zs = Float64[quantile(nd, p) for p in probs]
+        mu_r = mean(r_sorted)
+        sd_r = std(r_sorted; corrected = true)
+        tick_probs = [0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98, 0.99]
+        tick_z = Float64[quantile(nd, p) for p in tick_probs]
+        tick_labels = String[@sprintf("%g", p) for p in tick_probs]
+        cx = collect(range(first(tick_z), last(tick_z); length = 121))
+        cy = mu_r .+ sd_r .* cx
+        # Pointwise 95% normal quantile confidence envelope (order-statistic SE)
+        half = Float64[]
+        zcrit = quantile(nd, 0.975)
+        for zval in cx
+            pv = cdf(nd, zval)
+            fv = pdf(nd, zval)
+            se_z = fv > 1e-9 ? sqrt(pv * (1.0 - pv) / n_r) / fv : NaN
+            push!(half, isfinite(se_z) ? zcrit * sd_r * se_z : NaN)
+        end
+        nqdata = _sls_row_styles!(Dict{String,Any}(
+            "quantiles" => zs,
+            "residuals" => r_sorted,
+            "curve_x" => cx,
+            "curve_y" => cy,
+            "lower" => cy .- half,
+            "upper" => cy .+ half,
+            "tick_z" => tick_z,
+            "tick_labels" => tick_labels,
+        ), dt, rows_sorted)
+        push!(kids, OutlineNode("Residual Normal Quantile Plot", PlotNode(PlotSpec(:residual_normal_quantile; data = nqdata, options = common))))
+    end
     get(opts, :sequential_tests, false) && push!(kids, OutlineNode("Sequential (Type 1) Tests", _effect_test_table(res.sequential_tests)))
     get(opts, :expanded_estimates, false) && push!(kids, OutlineNode("Expanded Estimates", TableNode(
         ["Term", "Estimate", "Std Error", "t Ratio", "Prob>|t|"],
         Any[Any[e.term, e.estimate, e.stderr, e.tstat, e.pvalue] for e in res.expanded])))
-    get(opts, :press, false) && push!(kids, OutlineNode("Press", TableNode(["Press", "Press RMSE"], Any[Any[res.press, res.press_rmse]])))
+    if get(opts, :press, false)
+        press_rsq = (isfinite(res.press) && res.ss_total > 0) ? 1.0 - res.press / res.ss_total : NaN
+        push!(kids, OutlineNode("Press", TableNode(
+            ["Residual", "SSE", "RMSE", "RSquare"],
+            Any[
+                Any["Press", res.press, res.press_rmse, press_rsq],
+                Any["Ordinary", res.ss_error, res.rmse, res.rsquare],
+            ])))
+    end
     get(opts, :durbin_watson, false) && push!(kids, OutlineNode("Durbin-Watson", TableNode(
-        ["Durbin-Watson", "Number of Obs.", "AutoCorrelation"], Any[Any[res.durbin_watson, res.n, res.autocorrelation]])))
+        ["Durbin-Watson", "Number of Obs.", "AutoCorrelation", "Prob<DW"],
+        Any[Any[res.durbin_watson, res.n, res.autocorrelation, isfinite(res.durbin_watson_p) ? res.durbin_watson_p : missing]])))
     if get(opts, :validation_comparison, false)
         vrows = get(opts, :validation_rows, nothing)
         vover = get(opts, :nominal_overrides, Dict{Symbol,Any}())

@@ -10,7 +10,7 @@
 
 const _KINDS = Symbol[
     :histogram, :outlier_box_plot, :normal_quantile_plot, :cdf_plot, :fitted_density, :bar_chart, :mosaic_plot,
-    :mosaic, :scatter, :density_ellipse, :oneway_plot, :logistic_plot, :actual_by_predicted, :residual_by_predicted, :studentized_residuals, :effect_leverage,
+    :mosaic, :scatter, :density_ellipse, :oneway_plot, :logistic_plot, :actual_by_predicted, :residual_by_predicted, :residual_by_row, :studentized_residuals, :residual_normal_quantile, :effect_leverage,
     :scatterplot_matrix, :outlier_distances, :score_plot, :loading_plot, :scree_plot, :factor_loading_plot,
     :canonical_plot, :dendrogram, :cluster_biplot, :root_mean_press_plot, :vip_plot, :control_chart, :cusum,
     :oc_curve, :pareto, :capability_histogram, :matched_pairs, :color_map_correlations, :partition_tree, :prediction_profiler, :contour_profiler,
@@ -297,8 +297,23 @@ function _draw!(fig, ::Val{:residual_by_predicted}, spec, data)
         title = _opt(spec, "compact_report", false) ? "" : "Residual by Predicted Plot",
         xlabelsize = 13, ylabelsize = 13, xticklabelsize = 12, yticklabelsize = 12,
         xgridvisible = false, ygridvisible = false)
+    hlines!(ax, [0.0]; color = RGBf(0.26, 0.50, 0.88), linestyle = :solid, linewidth = 1.2)
     _sls_scatter!(ax, spec, fitted, resid)
-    hlines!(ax, [0.0]; color = :gray, linestyle = :dash)
+    return ax
+end
+
+function _draw!(fig, ::Val{:residual_by_row}, spec, data)
+    rows = Float64.(collect(_dat(spec, "rows")))
+    resid = _nanfloats(_dat(spec, "residuals"))
+    zh = _sls_zh(spec)
+    ax = Axis(fig[1, 1];
+        xlabel = zh ? "行号" : "Row Number",
+        ylabel = zh ? "残差" : "Residual",
+        title = _opt(spec, "compact_report", false) ? "" : "Residual by Row Plot",
+        xlabelsize = 13, ylabelsize = 13, xticklabelsize = 12, yticklabelsize = 12,
+        xgridvisible = false, ygridvisible = false)
+    hlines!(ax, [0.0]; color = RGBf(0.26, 0.50, 0.88), linestyle = :solid, linewidth = 1.2)
+    _sls_scatter!(ax, spec, rows, resid)
     return ax
 end
 
@@ -314,17 +329,58 @@ function _draw!(fig, ::Val{:studentized_residuals}, spec, data)
         title = _opt(spec, "compact_report", false) ? "" : "Studentized Residuals",
         xlabelsize = 13, ylabelsize = 13, xticklabelsize = 12, yticklabelsize = 12,
         xgridvisible = false, ygridvisible = false)
-    _sls_scatter!(ax, spec, rows, vals)
-    hlines!(ax, [0.0]; color = :gray, linestyle = :solid, linewidth = 0.8)
+    hlines!(ax, [0.0]; color = RGBf(0.26, 0.50, 0.88), linestyle = :solid, linewidth = 1.0)
     if isfinite(indiv)
-        hlines!(ax, [-indiv, indiv]; color = RGBf(0.18, 0.62, 0.32), linestyle = :dash, linewidth = 1.2)
+        hlines!(ax, [-indiv, indiv]; color = RGBf(0.18, 0.62, 0.32), linestyle = :solid, linewidth = 1.1)
     end
     if isfinite(bonf)
-        hlines!(ax, [-bonf, bonf]; color = RGBf(0.85, 0.22, 0.28), linestyle = :dash, linewidth = 1.2)
+        hlines!(ax, [-bonf, bonf]; color = RGBf(0.85, 0.22, 0.28), linestyle = :solid, linewidth = 1.1)
     end
+    _sls_scatter!(ax, spec, rows, vals)
     lim = max(isfinite(bonf) ? bonf : 0.0, isfinite(indiv) ? indiv : 0.0,
               maximum(abs, filter(isfinite, vals); init = 2.0)) * 1.15
     ylims!(ax, -lim, lim)
+    return ax
+end
+
+function _draw!(fig, ::Val{:residual_normal_quantile}, spec, data)
+    z = _nanfloats(_dat(spec, "quantiles"))
+    r = _nanfloats(_dat(spec, "residuals"))
+    y = string(_opt(spec, "y", ""))
+    zh = _sls_zh(spec)
+    tick_z = haskey(spec.data, "tick_z") ? _nanfloats(spec.data["tick_z"]) : Float64[]
+    tick_lbls = haskey(spec.data, "tick_labels") ? _labels(spec.data["tick_labels"]) : String[]
+    ax = if !isempty(tick_z) && length(tick_z) == length(tick_lbls)
+        Axis(fig[1, 1];
+            xlabel = zh ? "正态分位数" : "Normal Quantile",
+            ylabel = "$y " * (zh ? "残差" : "Residual"),
+            title = _opt(spec, "compact_report", false) ? "" : "Residual Normal Quantile Plot",
+            xticks = (tick_z, tick_lbls), xticklabelrotation = π / 2,
+            xlabelsize = 13, ylabelsize = 13, xticklabelsize = 10, yticklabelsize = 12,
+            xgridvisible = false, ygridvisible = false)
+    else
+        Axis(fig[1, 1];
+            xlabel = zh ? "正态分位数" : "Normal Quantile",
+            ylabel = "$y " * (zh ? "残差" : "Residual"),
+            title = _opt(spec, "compact_report", false) ? "" : "Residual Normal Quantile Plot",
+            xlabelsize = 13, ylabelsize = 13, xticklabelsize = 12, yticklabelsize = 12,
+            xgridvisible = false, ygridvisible = false)
+    end
+    if haskey(spec.data, "curve_x") && haskey(spec.data, "curve_y")
+        cx = _nanfloats(spec.data["curve_x"])
+        cy = _nanfloats(spec.data["curve_y"])
+        lines!(ax, cx, cy; color = RGBf(0.84, 0.25, 0.30), linewidth = 1.3)
+        if haskey(spec.data, "lower") && haskey(spec.data, "upper")
+            lo = _nanfloats(spec.data["lower"])
+            hi = _nanfloats(spec.data["upper"])
+            lines!(ax, cx, lo; color = RGBf(0.84, 0.25, 0.30), linestyle = :dash, linewidth = 1.0)
+            lines!(ax, cx, hi; color = RGBf(0.84, 0.25, 0.30), linestyle = :dash, linewidth = 1.0)
+        end
+    end
+    _sls_scatter!(ax, spec, z, r)
+    if !isempty(tick_z)
+        xlims!(ax, first(tick_z) - 0.15, last(tick_z) + 0.15)
+    end
     return ax
 end
 

@@ -139,7 +139,7 @@ isfile(joinpath(@__DIR__,"..","examples","bioprocess-timing","02_训练与验证
     @test summary["RSquare"] ≈ .910376971528 atol=1e-11
     @test summary["RSquare Adj"] ≈ .889110490196 atol=1e-11
     @test summary["Root Mean Square Error"] ≈ .514750400783 atol=1e-11
-    @test only(fit_section(root,"Press").rows)[2] ≈ .555886739317 atol=1e-11
+    @test fit_section(root,"Press").rows[1][3] ≈ .555886739317 atol=1e-11
     @test fit_section(root,"Analysis of Variance").rows[2][2] == 59
     @test length(fit_section(root,"Parameter Estimates").rows) == 15
     @test all(isequal(table[c.name],c.data) for c in raw.columns)

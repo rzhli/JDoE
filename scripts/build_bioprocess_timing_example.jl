@@ -65,10 +65,26 @@ col_notes = Dict{String,String}(
 
 factor_cols = Set(["T1", "T2", "T3", "DO1", "DO2", "DO3", "SCD", "Feed", "T", "DO"])
 
+# Collect cached formula expressions from imported column metadata (without retaining third-party wrapper metadata)
+cached_formulas = Dict{String,String}()
+if haskey(raw.metadata, "jmp") && raw.metadata["jmp"] isa AbstractDict
+    for cm in get(raw.metadata["jmp"], "columns", Any[])
+        cm isa AbstractDict || continue
+        cname = string(get(cm, "name", ""))
+        for p in get(cm, "properties", Any[])
+            s = string(p)
+            if startswith(s, "Formula(") && endswith(s, ")")
+                cached_formulas[cname] = s[9:prevind(s, lastindex(s))]
+                break
+            end
+        end
+    end
+end
+
+# Preserve all columns from the source dataset (4 metadata + 12 Input Parameters + 8 Responses + 40 Phase-Dependent Pred Formulas + 35 Static Pred Formulas = 99)
 cols = Column[]
-for cname in keep_cols
-    has_column(raw, cname) || error("Expected column '$cname' not found in $(src_path)")
-    c = column(raw, cname)
+for c in raw.columns
+    cname = c.name
     props = ColumnProperty[]
     if cname == "Block"
         push!(props, ValueOrder(["0", "1", "2", "Validation"]))
@@ -83,6 +99,13 @@ for cname in keep_cols
     if haskey(col_notes, cname)
         push!(props, Notes(col_notes[cname]))
     end
+    # Attach live Formula property only for simple arithmetic formulas like SCD_planned-SCD_actual;
+    # keep prediction & CI matrix formulas in cached_formulas so cached values stay untouched while
+    # displaying the '+' formula badge and full Formula Editor / Formula Profiler support.
+    if cname == "SCD_planned-SCD_actual" && haskey(cached_formulas, cname)
+        push!(props, Formula(cached_formulas[cname]))
+        delete!(cached_formulas, cname)
+    end
     mtype = cname in ("Block", "Type", "Bioreactor") ? :Nominal : c.modeling_type
     push!(cols, Column(cname, copy(c.data);
         data_type = c.data_type,
@@ -90,17 +113,21 @@ for cname in keep_cols
         properties = props))
 end
 
-# Extract exact author Data Filter & Fit Group scripts from the source table
+# Extract exact Data Filter, Fit Group, and Profiler scripts from the source table
 function extract_script(dt, prefix)
     idx = findfirst(s -> startswith(s.name, prefix), dt.table_scripts)
     idx === nothing && error("Script with prefix '$prefix' not found.")
     return dt.table_scripts[idx].source
 end
 
-df_no_val = extract_script(raw, "Data Filter:  - Validation")
-df_no_out = extract_script(raw, "Data Filter:  -1, -17, -30")
-fg_with   = extract_script(raw, "Fit Group: WITH outliers")
+df_no_val  = extract_script(raw, "Data Filter:  - Validation")
+df_no_out  = extract_script(raw, "Data Filter:  -1, -17, -30")
+fg_with    = extract_script(raw, "Fit Group: WITH outliers")
 fg_without = extract_script(raw, "Fit Group: WITHOUT outliers")
+prof_pd       = extract_script(raw, "Profiler: Phase_dependent")
+prof_pd_apg   = extract_script(raw, "Profiler: Phase_dependent, APG + Titer")
+prof_st       = extract_script(raw, "Profiler: Static")
+prof_st_apg   = extract_script(raw, "Profiler: Static, APG + Titer")
 
 # Focused 2-response decoupling Fit Group (Titer + APG, Fig. 3)
 fg_titer_apg = """Fit Group(
@@ -117,9 +144,13 @@ scripts = TableScript[
     TableScript("Data Filter: -Outliers (1,17,30) -Validation (n=71)", df_no_out),
     TableScript("Data Filter: -Validation (n=74, Table S3)", df_no_val),
     TableScript("Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)", fg_without),
-    TableScript("Model: Phase-Dependent Titer + APG Decoupling (Fig. 3)", fg_titer_apg),
     TableScript("Model: WITH Outliers + Log[Lactate] (Table S3, 8Y)", fg_with),
+    TableScript("Model: Phase-Dependent Titer + APG Decoupling (Fig. 3)", fg_titer_apg),
     TableScript("Model: Static Reference Constant T & DO (Table S6, 7Y)", fg_static),
+    TableScript("Profiler: Phase_dependent", prof_pd),
+    TableScript("Profiler: Phase_dependent, APG + Titer", prof_pd_apg),
+    TableScript("Profiler: Static", prof_st),
+    TableScript("Profiler: Static, APG + Titer", prof_st_apg),
 ]
 
 notes_text = """DoDE Case Study — Multivariate Phase-Dependent Optimization of CHO Fed-Batch Bioprocesses
@@ -142,10 +173,42 @@ table_vars = Dict{String,Any}(
     "Notes" => notes_text,
 )
 
+# Carry over column groups & script groups cleanly
+meta = Dict{String,Any}()
+if haskey(raw.metadata, "desktop_columns")
+    meta["desktop_columns"] = deepcopy(raw.metadata["desktop_columns"])
+end
+if haskey(raw.metadata, "desktop_column_groups")
+    meta["desktop_column_groups"] = deepcopy(raw.metadata["desktop_column_groups"])
+end
+if haskey(raw.metadata, "desktop_column_group_order")
+    meta["desktop_column_group_order"] = deepcopy(raw.metadata["desktop_column_group_order"])
+end
+meta["cached_formulas"] = cached_formulas
+meta["desktop_script_groups"] = Dict{String,Any}[
+    Dict("name" => "Data Filter:", "items" => [
+        "Data Filter: -Outliers (1,17,30) -Validation (n=71)",
+        "Data Filter: -Validation (n=74, Table S3)",
+    ]),
+    Dict("name" => "Models", "items" => [
+        "Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)",
+        "Model: WITH Outliers + Log[Lactate] (Table S3, 8Y)",
+        "Model: Phase-Dependent Titer + APG Decoupling (Fig. 3)",
+        "Model: Static Reference Constant T & DO (Table S6, 7Y)",
+    ]),
+    Dict("name" => "Profiler:", "items" => [
+        "Profiler: Phase_dependent",
+        "Profiler: Phase_dependent, APG + Titer",
+        "Profiler: Static",
+        "Profiler: Static, APG + Titer",
+    ]),
+]
+
 dt = DataTable("Bioprocess Timing — Phase-Dependent DoDE (Kienzle et al., 2026)";
     columns = cols,
     table_variables = table_vars,
-    table_scripts = scripts)
+    table_scripts = scripts,
+    metadata = meta)
 
 # Default active scope: exclude 4 Validation runs + 3 lactate outliers (#1, #17, #30) => n=71 (Table S4)
 blk = column(dt, "Block").data

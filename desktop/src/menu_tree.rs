@@ -2185,20 +2185,20 @@ impl Workbench {
             }
             Cmd::NewDataView => {
                 if self.snapshot.loaded {
-                    self.show_view(Tab::Data);
+                    self.activate_view(ctx, Tab::Data);
                 }
             }
             Cmd::RevealAll => {
                 self.window_hidden.clear();
                 self.window_minimized.clear();
                 for entry in self.window_entries() {
-                    self.focus_window(entry.target);
+                    self.focus_window(ctx, entry.target);
                 }
-                self.show_view(Tab::Home);
+                self.activate_view(ctx, Tab::Home);
             }
             Cmd::BringAllForward => {
                 for entry in self.window_entries() {
-                    self.focus_window(entry.target);
+                    self.focus_window(ctx, entry.target);
                 }
             }
             Cmd::ArrangeSelectCurrent => {
@@ -2219,7 +2219,7 @@ impl Workbench {
             Cmd::ArrangeSelected => {
                 let targets: Vec<_> = self.arrange_selected.iter().copied().collect();
                 for target in targets {
-                    self.focus_window(target);
+                    self.focus_window(ctx, target);
                 }
                 self.status = t("Arranged selected windows.", "已排列选定窗口。").into();
             }
@@ -2238,9 +2238,9 @@ impl Workbench {
                 let entries = self.window_entries();
                 let cur = self.current_window_target();
                 if let Some(next) = entries.iter().find(|e| Some(e.target) != cur) {
-                    self.focus_window(next.target);
+                    self.focus_window(ctx, next.target);
                 } else {
-                    self.show_view(Tab::Home);
+                    self.activate_view(ctx, Tab::Home);
                 }
             }
             Cmd::Platform(action) => self.run_platform_action(action, ctx),
@@ -2352,11 +2352,11 @@ impl Workbench {
                 self.modal_view = self.tab;
                 self.oc_curve = Some(crate::oc_curve::OcCurveDialog::default());
             }
-            Cmd::Home => self.show_view(Tab::Home),
-            Cmd::Log => self.show_view(Tab::Script),
+            Cmd::Home => self.activate_view(ctx, Tab::Home),
+            Cmd::Log => self.activate_view(ctx, Tab::Script),
             Cmd::Redraw => self.submit(native!({"op":"refresh"})),
             Cmd::Zoom(scale) => self.set_scale(ctx, scale),
-            Cmd::Focus(target) => self.focus_window(target),
+            Cmd::Focus(target) => self.focus_window(ctx, target),
             Cmd::CloseAll => {
                 let entries = self.window_entries();
                 for entry in entries {
@@ -2386,7 +2386,7 @@ impl Workbench {
             }
             Cmd::Unhide(target) => {
                 self.hide_window(target, false);
-                self.focus_window(target);
+                self.focus_window(ctx, target);
             }
             Cmd::UnhideAll => {
                 for entry in self.window_entries() {

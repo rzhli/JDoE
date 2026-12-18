@@ -150,9 +150,16 @@ end
 
 Render every plot of a report, titled by its outline path.
 """
+function _compact_size(kind::Symbol)
+    if kind in (:residual_by_predicted, :residual_by_row, :studentized_residuals)
+        return (400, 185)
+    end
+    return (360, 290)
+end
+
 function figures(report::AnalysisReport; data = nothing, size = (640, 420))
     return [(path = p.path, kind = p.spec.kind, figure = figure(p.spec; data = data,
-                size = _opt(p.spec, "compact_report", false) ? (360, 290) : size,
+                size = _opt(p.spec, "compact_report", false) ? _compact_size(p.spec.kind) : size,
                 title = _opt(p.spec, "compact_report", false) ? nothing : p.path))
             for p in plot_specs(report)]
 end
@@ -185,7 +192,7 @@ function render_report(report::AnalysisReport, dir::AbstractString; format::Symb
     for (i, p) in enumerate(plot_specs(report))
         compact = _opt(p.spec, "compact_report", false)
         fig = figure(p.spec; data = data,
-                     size = compact ? (360, 290) : size,
+                     size = compact ? _compact_size(p.spec.kind) : size,
                      title = compact ? nothing : p.path)
         path = joinpath(dir, "plot_" * lpad(i, 2, '0') * "_" * String(p.spec.kind) * "." * String(format))
         push!(paths, save_figure(path, fig; px_per_unit = compact ? 1.25 : 2))

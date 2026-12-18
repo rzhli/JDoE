@@ -83,7 +83,10 @@ fn fit_report_horizontal_panels_fdr_delete_and_edit() {
         outline(8,3,"Leverage Plot",Value::Null),
     ],..Default::default()};
     for _ in 0..5 {probe.draw(&mut app,Tab::Report,vec![]);}
-    assert!(probe.modal_text("x").left()>probe.modal_text("Whole Model").right());
+    let wm_rect=probe.modal_text("Whole Model");
+    let x_rect=probe.modal_text("x");
+    assert!(x_rect.left()>wm_rect.right());
+    assert!(x_rect.left()-wm_rect.left()<390.0,"Expected compact Whole Model column without blank gap, got dx={}",x_rect.left()-wm_rect.left());
     let fdr=probe.modal_text("FDR").center();probe.click(&mut app,Tab::Report,fdr);
     probe.modal_text("FDR LogWorth");probe.modal_text("2.699");
     let x=probe.output.shapes.iter().find_map(|s|match &s.shape {
@@ -1300,6 +1303,35 @@ fn sidebar_selection_uses_full_width_and_counts_have_padding_at_fractional_scale
         }
     }
     probe.capture("wide-sidebar-150-dpi125.png");
+}
+
+#[test]
+fn sidebar_shrinks_with_long_script_names_and_title() {
+    let (mut app, _requests) = app();
+    let mut probe = Probe::new(&mut app);
+    app.snapshot.loaded = true;
+    app.snapshot.title = "Bioprocess Timing — Phase-Dependent DoDE (Very Long Table Title)".into();
+    app.snapshot.table_scripts = vec![
+        crate::model::TableScript {
+            name: "Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y) Extra Long Script Name".into(),
+            source: "Fit Model();".into(),
+        },
+        crate::model::TableScript {
+            name: "Model: Second Very Long Script Name For Grouping Check".into(),
+            source: "Fit Model();".into(),
+        },
+    ];
+    for _ in 0..3 {
+        probe.draw(&mut app, Tab::Data, vec![]);
+    }
+    let panel = egui::containers::panel::PanelState::load(&probe.ctx, egui::Id::new("table_panels_v2"))
+        .unwrap()
+        .rect;
+    assert!(
+        panel.width() <= 190.0,
+        "Long script name expanded sidebar to {} instead of truncating",
+        panel.width()
+    );
 }
 
 #[test]

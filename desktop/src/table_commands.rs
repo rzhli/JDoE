@@ -219,13 +219,15 @@ impl Workbench {
                 self.submit(request);
             }
         }
-        if let Some(mut editor) = self.formula_editor.take() {
-            let (request, open) = editor.show(ctx, &self.snapshot, self.busy);
-            if open {
-                self.formula_editor = Some(editor);
-            }
-            if let Some(request) = request {
-                self.submit(request);
+        if cfg!(test) {
+            if let Some(mut editor) = self.formula_editor.take() {
+                let (request, open) = editor.show(ctx, &self.snapshot, self.busy);
+                if open {
+                    self.formula_editor = Some(editor);
+                }
+                if let Some(request) = request {
+                    self.submit(request);
+                }
             }
         }
     }

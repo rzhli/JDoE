@@ -231,6 +231,61 @@ function _jmp_live_properties(expressions)
     return props
 end
 
+function _jmp_groups(bytes, properties, tag::Int, item_names::Vector{String})
+    groups = Dict{String,Any}[]
+    for rec in properties
+        rec.tag == tag || continue
+        r = _jmp_record(bytes, rec)
+        try
+            count = _jmp_uint(r, 4)
+            for _ in 1:count
+                nlen = _jmp_uint(r, 4)
+                gname = strip(_jmp_text(_jmp_take(r, nlen)))
+                gcount = _jmp_uint(r, 4)
+                gstart = _jmp_uint(r, 4)
+                isempty(gname) && continue
+                lo = gstart + 1
+                hi = min(gstart + gcount, length(item_names))
+                if 1 <= lo <= hi
+                    push!(groups, Dict{String,Any}(
+                        "name" => gname,
+                        "items" => item_names[lo:hi],
+                    ))
+                end
+            end
+        catch err
+            err isa ArgumentError || rethrow()
+            empty!(groups)
+        end
+    end
+    return groups
+end
+
+function _jmp_apply_groups!(metadata::Dict{String,Any}, bytes, properties,
+                            cols::Vector{Column}, scripts::Vector{TableScript})
+    col_groups = _jmp_groups(bytes, properties, 17, String[c.name for c in cols])
+    if !isempty(col_groups)
+        attrs = get!(metadata, "desktop_columns", Dict{String,Any}())
+        groups = get!(metadata, "desktop_column_groups", Dict{String,Any}())
+        group_order = String[]
+        for g in col_groups
+            gname = String(g["name"])
+            push!(group_order, gname)
+            groups[gname] = Dict{String,Any}("collapsed" => false)
+            for cname in g["items"]
+                cdict = get!(attrs, String(cname), Dict{String,Any}())
+                cdict["group"] = gname
+            end
+        end
+        metadata["desktop_column_group_order"] = group_order
+    end
+    script_groups = _jmp_groups(bytes, properties, 23, String[s.name for s in scripts])
+    if !isempty(script_groups)
+        metadata["desktop_script_groups"] = script_groups
+    end
+    return nothing
+end
+
 """
     read_jmp(path; max_bytes = 134217728, max_cells = 10000000) -> DataTable
 
@@ -309,6 +364,7 @@ function read_jmp(path::AbstractString; max_bytes::Integer = 134217728,
             "scripts" => originals, "scripts_executed" => false,
             "formula_values_are_cached" => true,
             "row_states_applied" => false))
+    _jmp_apply_groups!(metadata, bytes, properties, cols, scripts)
     return DataTable(splitext(basename(path))[1]; columns = cols,
         table_scripts = scripts, metadata = metadata)
 end
