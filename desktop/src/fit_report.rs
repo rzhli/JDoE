@@ -1034,7 +1034,7 @@ fn label_cell_fill(ui: &Ui) -> Color32 {
     }
 }
 
-fn header_cell(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
+fn header_cell(ui: &mut Ui, text: impl Into<RichText>) {
     egui::Frame::NONE
         .fill(label_cell_fill(ui))
         .inner_margin(egui::Margin::symmetric(5, 2))
