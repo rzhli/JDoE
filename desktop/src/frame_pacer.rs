@@ -23,8 +23,12 @@ pub fn wayland_session() -> bool {
 }
 
 /// Whether buffer swaps may wait for vertical sync on this session.
+/// On Linux multi-viewport sessions (Wayland OR XWayland), a hidden/minimized or
+/// secondary surface can stall `SwapBuffers` if vsync is enabled, freezing every
+/// window on the shared UI thread. Use FramePacer instead of blocking vsync.
 pub fn swap_waits_for_vsync() -> bool {
-    !wayland_session()
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    !(wayland_session() || set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET"))
 }
 
 #[derive(Default)]

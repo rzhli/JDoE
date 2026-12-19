@@ -699,6 +699,138 @@ function qf_report()
         "title" => rep.root.text, "nodes" => nodes, "nplots" => plots[])
 end
 
+const _INTERACTIVE_PLOT_KINDS = Set((
+    :actual_by_predicted,
+    :effect_leverage,
+    :residual_by_predicted,
+    :residual_by_row,
+    :studentized_residuals,
+    :residual_normal_quantile,
+))
+
+function _iplot_floats(v)
+    out = Float64[]
+    v === nothing && return out
+    for x in v
+        push!(out, (x isa Real && isfinite(x)) ? Float64(x) : NaN)
+    end
+    return out
+end
+
+function _iplot_pstr(p)
+    (p isa Real && isfinite(p)) ? (p < 0.0001 ? "<.0001" : "=" * string(round(Float64(p); digits = 4))) : "=—"
+end
+
+function _interactive_plot_payload(spec::PlotSpec)
+    kind = spec.kind
+    d = spec.data
+    opts = spec.options
+    zh = startswith(lowercase(string(get(opts, "language", "en"))), "zh")
+    y_name = string(get(opts, "y", ""))
+    payload = Dict{String,Any}("kind" => string(kind))
+
+    if kind === :actual_by_predicted
+        xs = _iplot_floats(get(d, "fitted", Float64[]))
+        ys = _iplot_floats(get(d, "actual", Float64[]))
+        xl = "$y_name " * (zh ? "预测值" : "Predicted")
+        if haskey(d, "rmse") && d["rmse"] isa Real && isfinite(d["rmse"])
+            rsq = get(d, "rsquare", NaN)
+            rsq_s = (rsq isa Real && isfinite(rsq)) ? string(round(Float64(rsq); digits = 2)) : "—"
+            xl *= " RMSE=" * string(round(Float64(d["rmse"]); digits = 4)) *
+                  "\nRSq=" * rsq_s * " " * (zh ? "P值" : "PValue") * _iplot_pstr(get(d, "p", NaN))
+        end
+        payload["xlabel"] = xl
+        payload["ylabel"] = "$y_name " * (zh ? "实际值" : "Actual")
+        payload["x"] = xs
+        payload["y"] = ys
+        fin_x = filter(isfinite, xs); fin_y = filter(isfinite, ys)
+        if !isempty(fin_x) && !isempty(fin_y)
+            lo = min(minimum(fin_x), minimum(fin_y))
+            hi = max(maximum(fin_x), maximum(fin_y))
+            pad = max((hi - lo) * 0.04, 0.05)
+            payload["x_range"] = Float64[lo - pad, hi + pad]
+            payload["y_range"] = Float64[lo - pad, hi + pad]
+        end
+    elseif kind === :effect_leverage
+        xs = _iplot_floats(get(d, "x", Float64[]))
+        ys = _iplot_floats(get(d, "actual", Float64[]))
+        eff = string(get(opts, "effect", ""))
+        payload["xlabel"] = "$eff " * (zh ? "杠杆率" : "Leverage") * ", P" * _iplot_pstr(get(d, "p", NaN))
+        payload["ylabel"] = "$y_name " * (zh ? "杠杆残差" : "Leverage Residual")
+        payload["x"] = xs
+        payload["y"] = ys
+        if haskey(d, "curve_x")
+            cx = _iplot_floats(d["curve_x"])
+            !isempty(cx) && (payload["x_range"] = Float64[first(cx), last(cx)])
+        end
+        if haskey(opts, "ylimits") && length(opts["ylimits"]) == 2
+            payload["y_range"] = Float64[Float64(opts["ylimits"][1]), Float64(opts["ylimits"][2])]
+        end
+    elseif kind === :residual_by_predicted
+        xs = _iplot_floats(get(d, "fitted", Float64[]))
+        ys = _iplot_floats(get(d, "residuals", Float64[]))
+        payload["xlabel"] = "$y_name " * (zh ? "预测值" : "Predicted")
+        payload["ylabel"] = "$y_name " * (zh ? "残差" : "Residual")
+        payload["x"] = xs
+        payload["y"] = ys
+        payload["zero_line"] = true
+    elseif kind === :residual_by_row
+        xs = _iplot_floats(get(d, "rows", Float64[]))
+        ys = _iplot_floats(get(d, "residuals", Float64[]))
+        payload["xlabel"] = zh ? "行号" : "Row Number"
+        payload["ylabel"] = zh ? "残差" : "Residual"
+        payload["x"] = xs
+        payload["y"] = ys
+        payload["zero_line"] = true
+    elseif kind === :studentized_residuals
+        xs = _iplot_floats(get(d, "rows", Float64[]))
+        ys = _iplot_floats(get(d, "values", Float64[]))
+        payload["xlabel"] = zh ? "行号" : "Row Number"
+        payload["ylabel"] = zh ? "学生化残差" : "Studentized Residual"
+        payload["x"] = xs
+        payload["y"] = ys
+        payload["zero_line"] = true
+        indiv = get(d, "indiv_limit", NaN)
+        bonf = get(d, "bonferroni_limit", NaN)
+        (indiv isa Real && isfinite(indiv)) && (payload["indiv_limit"] = Float64(indiv))
+        (bonf isa Real && isfinite(bonf)) && (payload["bonferroni_limit"] = Float64(bonf))
+        fin_y = filter(isfinite, ys)
+        lim = max((bonf isa Real && isfinite(bonf)) ? Float64(bonf) : 0.0,
+                  (indiv isa Real && isfinite(indiv)) ? Float64(indiv) : 0.0,
+                  isempty(fin_y) ? 2.0 : maximum(abs, fin_y)) * 1.15
+        payload["y_range"] = Float64[-lim, lim]
+    elseif kind === :residual_normal_quantile
+        xs = _iplot_floats(get(d, "quantiles", Float64[]))
+        ys = _iplot_floats(get(d, "residuals", Float64[]))
+        payload["xlabel"] = zh ? "正态分位数" : "Normal Quantile"
+        payload["ylabel"] = "$y_name " * (zh ? "残差" : "Residual")
+        payload["x"] = xs
+        payload["y"] = ys
+        payload["dashed_band"] = true
+        if haskey(d, "tick_z") && haskey(d, "tick_labels")
+            tz = _iplot_floats(d["tick_z"])
+            payload["tick_x"] = tz
+            payload["tick_labels"] = String[string(s) for s in d["tick_labels"]]
+            !isempty(tz) && (payload["x_range"] = Float64[first(tz) - 0.15, last(tz) + 0.15])
+        end
+    end
+
+    haskey(d, "rows") && (payload["rows"] = Int[Int(r) for r in d["rows"]])
+    haskey(d, "hidden") && (payload["hidden"] = Bool[Bool(v) for v in d["hidden"]])
+    haskey(d, "colors") && (payload["colors"] = Int[Int(v) for v in d["colors"]])
+    haskey(d, "markers") && (payload["markers"] = Int[Int(v) for v in d["markers"]])
+    if haskey(d, "curve_x") && haskey(d, "curve_y")
+        payload["curve_x"] = _iplot_floats(d["curve_x"])
+        payload["curve_y"] = _iplot_floats(d["curve_y"])
+        haskey(d, "lower") && (payload["lower"] = _iplot_floats(d["lower"]))
+        haskey(d, "upper") && (payload["upper"] = _iplot_floats(d["upper"]))
+    end
+    if haskey(d, "mean_response") && d["mean_response"] isa Real && isfinite(d["mean_response"])
+        payload["mean_response"] = Float64(d["mean_response"])
+    end
+    return payload
+end
+
 function _report_nodes!(out, node, depth::Int, plots::Ref{Int})
     entry = Dict{String,Any}("id" => length(out), "depth" => depth)
     if node isa OutlineNode || node isa TitleNode || node isa TextNode
@@ -726,7 +858,11 @@ function _report_nodes!(out, node, depth::Int, plots::Ref{Int})
         entry["kind"] = "plot"
         entry["plot"] = plots[]
         entry["plotKind"] = string(node.spec.kind)
-        entry["meta"] = node.spec.options
+        meta = Dict{String,Any}(string(k) => v for (k, v) in node.spec.options)
+        if node.spec.kind in _INTERACTIVE_PLOT_KINDS
+            meta["interactive"] = _interactive_plot_payload(node.spec)
+        end
+        entry["meta"] = meta
         plots[] += 1
     else
         entry["kind"] = "text"

@@ -6938,42 +6938,58 @@ fn render_nodes(
                         !s.is_empty() && s.parse::<f64>().is_err()
                     })
                 });
+                let font = egui::TextStyle::Body.resolve(ui.style());
+                let ncols = node.columns.len().max(node.rows.first().map_or(0, Vec::len));
+                let mut widths = vec![44.0_f32; ncols];
+                for (ci, col) in node.columns.iter().enumerate() {
+                    let w = ui.painter().layout_no_wrap(col.clone(), font.clone(), Color32::BLACK).size().x * 1.06;
+                    widths[ci] = widths[ci].max(w.ceil());
+                }
+                for row in &node.rows {
+                    for (ci, cell) in row.iter().enumerate().take(ncols) {
+                        let w = ui.painter().layout_no_wrap(cell.clone(), font.clone(), Color32::BLACK).size().x;
+                        widths[ci] = widths[ci].max(w.ceil());
+                    }
+                }
                 egui::Grid::new(("report_table", node.id))
-                    .min_col_width(72.0)
                     .spacing([0.0, 0.0])
                     .show(ui, |ui| {
-                        for col in &node.columns {
+                        for (ci, col) in node.columns.iter().enumerate() {
+                            let w = widths.get(ci).copied().unwrap_or(56.0);
                             egui::Frame::NONE
                                 .fill(label_bg)
-                                .inner_margin(egui::Margin::symmetric(8, 3))
+                                .inner_margin(egui::Margin::symmetric(6, 3))
                                 .show(ui, |ui| {
-                                    ui.set_min_width(ui.available_width());
+                                    ui.set_width(w);
                                     ui.strong(col);
                                 });
                         }
                         ui.end_row();
                         for row in &node.rows {
                             for (ci, cell) in row.iter().enumerate() {
+                                let w = widths.get(ci).copied().unwrap_or(56.0);
                                 if ci == 0 && has_name_col {
                                     egui::Frame::NONE
                                         .fill(label_bg)
-                                        .inner_margin(egui::Margin::symmetric(8, 2))
+                                        .inner_margin(egui::Margin::symmetric(6, 2))
                                         .show(ui, |ui| {
-                                            ui.set_min_width(ui.available_width());
+                                            ui.set_width(w);
                                             ui.label(cell);
                                         });
                                 } else if cell.trim().parse::<f64>().is_ok() {
                                     egui::Frame::NONE
-                                        .inner_margin(egui::Margin::symmetric(8, 2))
+                                        .inner_margin(egui::Margin::symmetric(6, 2))
                                         .show(ui, |ui| {
+                                            ui.set_width(w);
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                                 ui.label(cell);
                                             });
                                         });
                                 } else {
                                     egui::Frame::NONE
-                                        .inner_margin(egui::Margin::symmetric(8, 2))
+                                        .inner_margin(egui::Margin::symmetric(6, 2))
                                         .show(ui, |ui| {
+                                            ui.set_width(w);
                                             ui.label(cell);
                                         });
                                 }
@@ -6984,6 +7000,15 @@ fn render_nodes(
                 ui.add_space(10.0);
             }
             "plot" => {
+                if crate::interactive_plot::show(
+                    ui,
+                    ui.id().with(("iplot", report_seq, node.id)),
+                    &node.meta,
+                    (650.0 * tools.zoom).max(280.0),
+                ) {
+                    i += 1;
+                    continue;
+                }
                 if let Some(plot_idx) = node.plot {
                     if let Some(path) = paths.get(plot_idx) {
                         if path.is_empty() {

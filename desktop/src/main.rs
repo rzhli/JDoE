@@ -21,6 +21,7 @@ mod evaluate_design;
 mod fit_model;
 mod fit_profilers;
 mod fit_report;
+mod interactive_plot;
 mod oc_curve;
 mod tables_dialog;
 mod classical_doe;
