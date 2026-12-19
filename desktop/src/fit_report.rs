@@ -472,18 +472,31 @@ fn effect_summary(ui: &mut Ui, report_id: egui::Id, node: &ReportNode, columns: 
         .auto_shrink([false, true])
         .show(ui, |ui| {
             egui::Grid::new(id).spacing([6.0, 1.0]).show(ui, |ui| {
-                ui.strong(t("Source", "源")); ui.strong(if fdr {"FDR LogWorth"} else {"LogWorth"});
-                ui.label(""); ui.strong(if fdr { t("FDR PValue", "FDR p 值") } else { t("PValue", "p 值") }); ui.end_row();
+                header_cell(ui, t("Source", "源"));
+                header_cell(ui, if fdr {"FDR LogWorth"} else {"LogWorth"});
+                header_cell(ui, "");
+                header_cell(ui, if fdr { t("FDR PValue", "FDR p 值") } else { t("PValue", "p 值") });
+                ui.end_row();
                 let mut seen_above: Vec<&[String]> = Vec::new();
                 for index in order {
                     let row = &node.rows[index]; let Some(source) = row.first() else {continue};
                     let effect_index = node.meta["effect_indices"].as_array().and_then(|v|v.get(index)).and_then(|v|v.as_u64()).unwrap_or((index+1) as u64) as usize;
-                    let hit = ui.selectable_label(selected.contains(&effect_index), source);
+                    let is_sel = selected.contains(&effect_index);
+                    let hit = egui::Frame::NONE
+                        .fill(if is_sel { ui.visuals().selection.bg_fill } else { label_cell_fill(ui) })
+                        .inner_margin(egui::Margin::symmetric(5, 1))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.selectable_label(is_sel, source)
+                        })
+                        .inner;
                     if hit.clicked() {
                         if !ui.input(|i|i.modifiers.ctrl || i.modifiers.command) {selected.clear();}
                         if !selected.insert(effect_index) {selected.remove(&effect_index);}
                     }
-                    ui.label(format!("{:.3}", number(row,log_col)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(format!("{:.3}", number(row,log_col)));
+                    });
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(96.0,17.0), egui::Sense::hover());
                     let painter = ui.painter();
                     painter.rect_filled(rect,0.0,ui.visuals().extreme_bg_color);
@@ -508,7 +521,10 @@ fn effect_summary(ui: &mut Ui, report_id: egui::Id, node: &ReportNode, columns: 
                     } else {
                         format!("{:.5}", number(row, p_col))
                     };
-                    ui.label(ptxt); ui.end_row();
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(ptxt);
+                    });
+                    ui.end_row();
                 }
             });
         });
@@ -1010,15 +1026,52 @@ fn effect_summary(ui: &mut Ui, report_id: egui::Id, node: &ReportNode, columns: 
     }
 }
 
+fn label_cell_fill(ui: &Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        Color32::from_gray(48)
+    } else {
+        Color32::from_gray(236)
+    }
+}
+
+fn header_cell(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
+    egui::Frame::NONE
+        .fill(label_cell_fill(ui))
+        .inner_margin(egui::Margin::symmetric(5, 2))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.strong(text);
+        });
+}
+
+fn name_cell(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
+    egui::Frame::NONE
+        .fill(label_cell_fill(ui))
+        .inner_margin(egui::Margin::symmetric(5, 1))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(text);
+        });
+}
+
+fn num_cell(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.label(text);
+    });
+}
+
 fn table(ui: &mut Ui, node: &ReportNode) {
     let pres = node.meta["presentation"].as_str().unwrap_or("");
     if node.columns == ["Statistic", "Value"] && node.rows.iter().any(|r|r.first().is_some_and(|v|v=="RSquare")) {
         ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
             for information in [false,true] {
-                egui::Grid::new(("fit_summary",node.id,information)).spacing([12.,2.]).show(ui, |ui| {
+                egui::Grid::new(("fit_summary",node.id,information)).spacing([8., 1.]).show(ui, |ui| {
                     for row in &node.rows {
                         if row.len()>=2 && matches!(row[0].as_str(),"AICc"|"BIC") == information {
-                            ui.label(label(&row[0]));ui.label(&row[1]);ui.end_row();
+                            name_cell(ui, label(&row[0]));
+                            num_cell(ui, &row[1]);
+                            ui.end_row();
                         }
                     }
                 });
@@ -1029,22 +1082,24 @@ fn table(ui: &mut Ui, node: &ReportNode) {
             .id_salt(("corr_matrix_scroll", node.id))
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                egui::Grid::new(("fit_table", node.id)).striped(true).spacing([8.0, 2.0]).show(ui, |ui| {
-                    for col in &node.columns { ui.strong(label(col)); }
+                egui::Grid::new(("fit_table", node.id)).spacing([6.0, 1.0]).show(ui, |ui| {
+                    for col in &node.columns { header_cell(ui, label(col)); }
                     ui.end_row();
                     for (ri, row) in node.rows.iter().enumerate() {
                         for (ci, cell) in row.iter().enumerate() {
                             if ci == 0 {
-                                ui.label(cell);
+                                name_cell(ui, cell);
                             } else if let Ok(v) = cell.parse::<f64>() {
                                 let txt = format!("{v:.4}");
                                 if ci == ri + 1 {
-                                    ui.colored_label(Color32::from_rgb(35, 105, 169), txt);
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.colored_label(Color32::from_rgb(35, 105, 169), txt);
+                                    });
                                 } else {
-                                    ui.label(txt);
+                                    num_cell(ui, txt);
                                 }
                             } else {
-                                ui.label(cell);
+                                num_cell(ui, cell);
                             }
                         }
                         ui.end_row();
@@ -1056,23 +1111,25 @@ fn table(ui: &mut Ui, node: &ReportNode) {
             .id_salt(("rs_coef_scroll", node.id))
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                egui::Grid::new(("fit_table", node.id)).striped(true).spacing([10.0, 2.0]).show(ui, |ui| {
-                    for col in &node.columns { ui.strong(label(col)); }
+                egui::Grid::new(("fit_table", node.id)).spacing([8.0, 1.0]).show(ui, |ui| {
+                    for col in &node.columns { header_cell(ui, label(col)); }
                     ui.end_row();
                     for row in &node.rows {
                         for (ci, cell) in row.iter().enumerate() {
                             if ci == 0 {
-                                ui.label(cell);
+                                name_cell(ui, cell);
                             } else if cell.trim().is_empty() {
-                                ui.weak(".");
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.weak(".");
+                                });
                             } else if let Ok(v) = cell.parse::<f64>() {
                                 if v == 0.0 {
-                                    ui.label("0");
+                                    num_cell(ui, "0");
                                 } else {
-                                    ui.label(format!("{v:.7}").trim_end_matches('0').trim_end_matches('.'));
+                                    num_cell(ui, format!("{v:.7}").trim_end_matches('0').trim_end_matches('.'));
                                 }
                             } else {
-                                ui.label(cell);
+                                num_cell(ui, cell);
                             }
                         }
                         ui.end_row();
@@ -1085,19 +1142,19 @@ fn table(ui: &mut Ui, node: &ReportNode) {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.strong(label("Eigenvalues and Eigenvectors"));
-                egui::Grid::new(("fit_table", node.id)).striped(true).spacing([10.0, 2.0]).show(ui, |ui| {
+                egui::Grid::new(("fit_table", node.id)).spacing([8.0, 1.0]).show(ui, |ui| {
                     for (ri, row) in node.rows.iter().enumerate() {
                         for (ci, cell) in row.iter().enumerate() {
                             if ci == 0 {
-                                ui.label(label(cell));
+                                name_cell(ui, label(cell));
                             } else if let Ok(v) = cell.parse::<f64>() {
                                 if ri == 0 {
-                                    ui.label(format!("{v:.4}"));
+                                    num_cell(ui, format!("{v:.4}"));
                                 } else {
-                                    ui.label(format!("{v:.5}"));
+                                    num_cell(ui, format!("{v:.5}"));
                                 }
                             } else {
-                                ui.label(cell);
+                                num_cell(ui, cell);
                             }
                         }
                         ui.end_row();
@@ -1109,34 +1166,45 @@ fn table(ui: &mut Ui, node: &ReportNode) {
             .id_salt(("fit_table_scroll", node.id))
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                egui::Grid::new(("fit_table",node.id)).striped(true).spacing([10.0,2.0]).show(ui, |ui| {
-                    for col in &node.columns {ui.strong(label(col));} ui.end_row();
+                egui::Grid::new(("fit_table",node.id)).spacing([8.0, 1.0]).show(ui, |ui| {
+                    for col in &node.columns { header_cell(ui, label(col)); }
+                    ui.end_row();
                     for row in &node.rows {
                         for (i,cell) in row.iter().enumerate() {
-                            let is_prob = node.columns.get(i).is_some_and(|s| s.starts_with("Prob"));
-                            if is_prob {
-                                if let Ok(pv) = cell.parse::<f64>() {
-                                    if pv < 0.0001 {
-                                        ui.colored_label(Color32::from_rgb(200, 38, 52), "<.0001*");
-                                    } else if pv < 0.01 {
-                                        ui.colored_label(Color32::from_rgb(200, 38, 52), format!("{pv:.4}*"));
-                                    } else if pv < 0.05 {
-                                        ui.colored_label(Color32::from_rgb(198, 92, 24), format!("{pv:.4}*"));
-                                    } else {
-                                        ui.label(format!("{pv:.4}"));
-                                    }
-                                    continue;
-                                }
-                            }
-                            if cell.trim().is_empty() && i > 0 && node.columns.get(i).is_some_and(|c| c == "VIF") {
-                                ui.weak(".");
-                            } else {
-                                let lbl = if i == 0 && (node.columns.get(1).is_some_and(|c| c == "DF") || node.columns.first().is_some_and(|c| c == "Residual")) {
+                            if i == 0 {
+                                let lbl = if node.columns.get(1).is_some_and(|c| c == "DF") || node.columns.first().is_some_and(|c| c == "Residual") {
                                     label(cell)
                                 } else {
                                     cell.clone()
                                 };
-                                ui.label(lbl);
+                                name_cell(ui, lbl);
+                                continue;
+                            }
+                            let is_prob = node.columns.get(i).is_some_and(|s| s.starts_with("Prob"));
+                            if is_prob {
+                                if let Ok(pv) = cell.parse::<f64>() {
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if pv < 0.0001 {
+                                            ui.colored_label(Color32::from_rgb(200, 38, 52), "<.0001*");
+                                        } else if pv < 0.01 {
+                                            ui.colored_label(Color32::from_rgb(200, 38, 52), format!("{pv:.4}*"));
+                                        } else if pv < 0.05 {
+                                            ui.colored_label(Color32::from_rgb(198, 92, 24), format!("{pv:.4}*"));
+                                        } else {
+                                            ui.label(format!("{pv:.4}"));
+                                        }
+                                    });
+                                    continue;
+                                }
+                            }
+                            if cell.trim().is_empty() && node.columns.get(i).is_some_and(|c| c == "VIF") {
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.weak(".");
+                                });
+                            } else if cell.trim().parse::<f64>().is_ok() {
+                                num_cell(ui, cell);
+                            } else {
+                                ui.label(cell);
                             }
                         }
                         ui.end_row();
@@ -1145,7 +1213,10 @@ fn table(ui: &mut Ui, node: &ReportNode) {
             });
         // Lack Of Fit carries its Max RSq beside the table, as in the reference report.
         if let Some(v) = node.meta["max_rsq"].as_f64() {
-            ui.horizontal(|ui| {ui.strong(label("Max RSq"));ui.label(format!("{v:.4}"));});
+            ui.horizontal(|ui| {
+                header_cell(ui, label("Max RSq"));
+                num_cell(ui, format!("{v:.4}"));
+            });
         }
     }
     ui.add_space(5.0);

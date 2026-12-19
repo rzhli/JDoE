@@ -6911,18 +6911,42 @@ fn render_nodes(
                 ui.label(&node.text);
             }
             "table" => {
+                let label_bg = if ui.visuals().dark_mode {
+                    Color32::from_gray(48)
+                } else {
+                    Color32::from_gray(236)
+                };
                 egui::Grid::new(("report_table", node.id))
-                    .striped(true)
-                    .min_col_width(95.0)
-                    .spacing([18.0, 6.0])
+                    .min_col_width(80.0)
+                    .spacing([8.0, 1.0])
                     .show(ui, |ui| {
                         for col in &node.columns {
-                            ui.strong(col);
+                            egui::Frame::NONE
+                                .fill(label_bg)
+                                .inner_margin(egui::Margin::symmetric(5, 2))
+                                .show(ui, |ui| {
+                                    ui.set_min_width(ui.available_width());
+                                    ui.strong(col);
+                                });
                         }
                         ui.end_row();
                         for row in &node.rows {
-                            for cell in row {
-                                ui.label(cell);
+                            for (ci, cell) in row.iter().enumerate() {
+                                if ci == 0 {
+                                    egui::Frame::NONE
+                                        .fill(label_bg)
+                                        .inner_margin(egui::Margin::symmetric(5, 1))
+                                        .show(ui, |ui| {
+                                            ui.set_min_width(ui.available_width());
+                                            ui.label(cell);
+                                        });
+                                } else if cell.trim().parse::<f64>().is_ok() {
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        ui.label(cell);
+                                    });
+                                } else {
+                                    ui.label(cell);
+                                }
                             }
                             ui.end_row();
                         }
