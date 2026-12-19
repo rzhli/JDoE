@@ -90,7 +90,6 @@ for c in raw.columns
         push!(props, ValueOrder(["0", "1", "2", "Validation"]))
         push!(props, DesignRole("Blocking"))
     elseif cname in factor_cols
-        push!(props, Coding(-1.0, 1.0))
         push!(props, DesignRole("Continuous"))
     end
     if haskey(resp_limits, cname)
