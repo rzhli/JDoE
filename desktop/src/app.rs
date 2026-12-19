@@ -6961,7 +6961,9 @@ fn render_nodes(
                                 .inner_margin(egui::Margin::symmetric(6, 3))
                                 .show(ui, |ui| {
                                     ui.set_width(w);
-                                    ui.strong(col);
+                                    ui.vertical_centered(|ui| {
+                                        ui.strong(col);
+                                    });
                                 });
                         }
                         ui.end_row();
@@ -6976,21 +6978,14 @@ fn render_nodes(
                                             ui.set_width(w);
                                             ui.label(cell);
                                         });
-                                } else if cell.trim().parse::<f64>().is_ok() {
-                                    egui::Frame::NONE
-                                        .inner_margin(egui::Margin::symmetric(6, 2))
-                                        .show(ui, |ui| {
-                                            ui.set_width(w);
-                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                                ui.label(cell);
-                                            });
-                                        });
                                 } else {
                                     egui::Frame::NONE
                                         .inner_margin(egui::Margin::symmetric(6, 2))
                                         .show(ui, |ui| {
                                             ui.set_width(w);
-                                            ui.label(cell);
+                                            ui.vertical_centered(|ui| {
+                                                ui.label(cell);
+                                            });
                                         });
                                 }
                             }

@@ -1064,7 +1064,9 @@ fn header_cell(ui: &mut Ui, text: impl Into<RichText>, width: f32) {
         .inner_margin(egui::Margin::symmetric(6, 3))
         .show(ui, |ui| {
             ui.set_width(width);
-            ui.strong(text);
+            ui.vertical_centered(|ui| {
+                ui.strong(text);
+            });
         });
 }
 
@@ -1083,7 +1085,7 @@ fn num_cell(ui: &mut Ui, text: impl Into<egui::WidgetText>, width: f32) {
         .inner_margin(egui::Margin::symmetric(6, 2))
         .show(ui, |ui| {
             ui.set_width(width);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.vertical_centered(|ui| {
                 ui.label(text);
             });
         });
@@ -1094,7 +1096,7 @@ fn colored_num_cell(ui: &mut Ui, color: Color32, text: impl Into<RichText>, widt
         .inner_margin(egui::Margin::symmetric(6, 2))
         .show(ui, |ui| {
             ui.set_width(width);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.vertical_centered(|ui| {
                 ui.colored_label(color, text);
             });
         });
@@ -1105,7 +1107,7 @@ fn weak_num_cell(ui: &mut Ui, text: impl Into<RichText>, width: f32) {
         .inner_margin(egui::Margin::symmetric(6, 2))
         .show(ui, |ui| {
             ui.set_width(width);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.vertical_centered(|ui| {
                 ui.weak(text);
             });
         });
@@ -1116,7 +1118,9 @@ fn text_cell(ui: &mut Ui, text: impl Into<egui::WidgetText>, width: f32) {
         .inner_margin(egui::Margin::symmetric(6, 2))
         .show(ui, |ui| {
             ui.set_width(width);
-            ui.label(text);
+            ui.vertical_centered(|ui| {
+                ui.label(text);
+            });
         });
 }
 
