@@ -292,7 +292,7 @@ fn paint_dashed_polyline(painter: &egui::Painter, pts: &[Pos2], stroke: Stroke) 
 /// Returns `true` if rendered interactively (so the caller skips PNG fallback).
 pub fn show(ui: &mut Ui, id_key: egui::Id, meta: &Value, max_width: f32) -> bool {
     let spec = &meta["interactive"];
-    if !spec.is_object() {
+    if !matches!(spec, Value::Object(_)) {
         return false;
     }
     let kind = spec["kind"].as_str().unwrap_or("");
