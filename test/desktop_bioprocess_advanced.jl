@@ -139,7 +139,7 @@ using QFScript
         # Run Table S4 Phase-Dependent 7-response Fit Group script
         r_run = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "run_table_script",
-            "name" => "Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)",
+            "name" => "Fit Group: WITHOUT outliers",
         ))
         @test r_run["ok"] == true
 
@@ -205,7 +205,7 @@ using QFScript
 
         r_run = QingFeng.desktop_dispatch(Dict{String,Any}(
             "op" => "run_table_script",
-            "name" => "Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)",
+            "name" => "Fit Group: WITHOUT outliers",
         ))
         @test r_run["ok"] == true
 

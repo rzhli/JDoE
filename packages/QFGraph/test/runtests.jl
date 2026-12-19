@@ -130,7 +130,9 @@ _fig_ok(f) = f isa Figure && !isempty(f.content)
         @test _fig_ok(figure(PlotSpec(:acf_plot; data = Dict("lags" => [1, 2, 3], "acf" => [0.5, 0.2, -0.1], "band" => 0.4))))
         @test _fig_ok(figure(PlotSpec(:fit_curve_plot; data = Dict("x" => [1.0, 2.0, 3.0], "y" => [2.0, 4.0, 7.0], "gx" => [1.0, 2.0, 3.0], "curve_names" => ["Linear"], "curves" => [[2.0, 4.5, 7.0]]))))
         @test _fig_ok(figure(PlotSpec(:studentized_residuals; data = Dict("rows" => [1, 2, 3, 4], "values" => [0.5, -1.2, 0.8, -0.3], "indiv_limit" => 2.5, "bonferroni_limit" => 3.2))))
-        @test length(plot_kinds()) == 60
+        @test _fig_ok(figure(PlotSpec(:residual_by_row; data = Dict("rows" => [1, 2, 3, 4], "residuals" => [0.5, -1.2, 0.8, -0.3]))))
+        @test _fig_ok(figure(PlotSpec(:residual_normal_quantile; data = Dict("quantiles" => [-1.0, -0.3, 0.3, 1.0], "residuals" => [-1.2, -0.3, 0.5, 0.8], "curve_x" => [-1.5, 1.5], "curve_y" => [-1.5, 1.5], "lower" => [-2.0, 1.0], "upper" => [-1.0, 2.0]))))
+        @test length(plot_kinds()) == 62
         @test all(k -> hasmethod(QFGraph._draw!, Tuple{Any,Val{k},Any,Any}), plot_kinds())
     end
 

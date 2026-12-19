@@ -338,6 +338,9 @@ pub struct Workbench {
     column_dialog: Option<crate::column_menu::Dialog>,
     grid_scroll_column: Option<String>,
     textures: HashMap<String, Result<egui::TextureHandle, String>>,
+    report_seq: u64,
+    pending_plot_render: bool,
+    requested_plot_renders: HashSet<usize>,
     demo: bool,
 }
 
@@ -587,6 +590,9 @@ impl Workbench {
             column_dialog: None,
             grid_scroll_column: None,
             textures: HashMap::new(),
+            report_seq: 0,
+            pending_plot_render: false,
+            requested_plot_renders: HashSet::new(),
             demo,
             prefs,
         }
@@ -753,6 +759,35 @@ impl Workbench {
                     }
                     Ok(reply) => { self.header_summary.error = reply.error; self.header_summary.data = Value::Null; }
                     Err(error) => { self.header_summary.error = error; self.header_summary.data = Value::Null; }
+                }
+                self.status = t("Ready", "就绪").into();
+                continue;
+            }
+            if event.op == "render_report_plots" {
+                self.pending_plot_render = false;
+                let stale = completed
+                    .as_ref()
+                    .and_then(|req| req["report_seq"].as_u64())
+                    .is_some_and(|seq| seq != self.report_seq);
+                if !stale {
+                    if let Ok(reply) = event.result {
+                        if reply.ok {
+                            if let Some(paths) = reply
+                                .data
+                                .as_ref()
+                                .and_then(|d| d["plot_paths"].as_array())
+                                .map(|arr| {
+                                    arr.iter()
+                                        .map(|v| v.as_str().unwrap_or("").to_owned())
+                                        .collect::<Vec<_>>()
+                                })
+                            {
+                                if paths.len() == self.snapshot.plot_paths.len() {
+                                    self.snapshot.plot_paths = paths;
+                                }
+                            }
+                        }
+                    }
                 }
                 self.status = t("Ready", "就绪").into();
                 continue;
@@ -1306,6 +1341,29 @@ impl Workbench {
                         }
                     }
                     if let Some(snapshot) = reply.snapshot {
+                        let report_replaced = (matches!(
+                            event.op.as_str(),
+                            "run_script"
+                                | "run_table_script"
+                                | "run_julia_script"
+                                | "fit_model_run"
+                                | "fit_model_delete"
+                                | "fit_model_stepwise_to_sls"
+                                | "launch"
+                                | "open"
+                                | "sample"
+                                | "new"
+                                | "close"
+                                | "revert"
+                        ) && !restores_dialog
+                            && !snapshot.data_filter_open)
+                            || self.snapshot.report.nodes.len() != snapshot.report.nodes.len()
+                            || self.snapshot.report.title != snapshot.report.title;
+                        if report_replaced {
+                            self.report_seq = self.report_seq.wrapping_add(1);
+                            self.pending_plot_render = false;
+                            self.requested_plot_renders.clear();
+                        }
                         if self.snapshot.plot_paths != snapshot.plot_paths {
                             self.textures.clear();
                         }
@@ -4405,6 +4463,7 @@ impl Workbench {
         let is_formula_profiler = root_layout == "formula_profiler";
         let mut fit_action = None;
         let mut profiler_req = None;
+        let mut missing_plots = Vec::new();
         egui::ScrollArea::both()
             .id_salt("report_scroll")
             .scroll_source(egui::scroll_area::ScrollSource {drag:false,..Default::default()})
@@ -4416,29 +4475,58 @@ impl Workbench {
                     profiler_req = self.fit_profilers.show(ui, self.busy);
                     ui.separator();
                     if is_fit {
-                        fit_action = crate::fit_report::show(ui, &self.snapshot.report.nodes,
-                            &self.snapshot.columns, &self.snapshot.plot_paths, &mut self.textures, self.busy);
+                        let (act, missing) = crate::fit_report::show(
+                            ui,
+                            self.report_seq,
+                            &self.snapshot.report.nodes,
+                            &self.snapshot.columns,
+                            &self.snapshot.plot_paths,
+                            &mut self.textures,
+                            self.busy,
+                        );
+                        fit_action = act;
+                        missing_plots = missing;
                     } else {
                         render_nodes(
                             ui,
+                            self.report_seq,
                             &self.snapshot.report.nodes,
                             &self.snapshot.plot_paths,
                             &mut self.textures,
                             &mut self.plot_tools,
                             0,
                             self.snapshot.report.nodes.len(),
+                            &mut missing_plots,
                         );
                     }
-                } else {render_nodes(
-                    ui,
-                    &self.snapshot.report.nodes,
-                    &self.snapshot.plot_paths,
-                    &mut self.textures,
-                    &mut self.plot_tools,
-                    0,
-                    self.snapshot.report.nodes.len(),
-                );}
+                } else {
+                    render_nodes(
+                        ui,
+                        self.report_seq,
+                        &self.snapshot.report.nodes,
+                        &self.snapshot.plot_paths,
+                        &mut self.textures,
+                        &mut self.plot_tools,
+                        0,
+                        self.snapshot.report.nodes.len(),
+                        &mut missing_plots,
+                    );
+                }
             });
+        missing_plots.retain(|idx| !self.requested_plot_renders.contains(idx));
+        missing_plots.sort_unstable();
+        missing_plots.dedup();
+        if !missing_plots.is_empty() && !self.busy && !self.pending_plot_render {
+            for &idx in &missing_plots {
+                self.requested_plot_renders.insert(idx);
+            }
+            self.pending_plot_render = true;
+            self.submit(native!({
+                "op": "render_report_plots",
+                "report_seq": self.report_seq,
+                "indices": missing_plots,
+            }));
+        }
         if let Some(req) = profiler_req {
             self.submit(req);
         }
@@ -5741,6 +5829,7 @@ impl Workbench {
         }
     }
 
+    #[cfg(target_os = "linux")]
     fn window_captions_for(&self, view: Tab) -> Vec<String> {
         match view {
             Tab::Home => vec!["QingFeng Home".into(), "QingFeng 主窗口".into()],
@@ -5749,6 +5838,7 @@ impl Workbench {
     }
 
     fn activate_view(&mut self, ctx: &egui::Context, view: Tab) {
+        #[cfg(target_os = "linux")]
         let was_open = self.view_open(view) && !self.window_hidden.contains(&view);
         self.show_view(view);
         let id = Self::viewport_id_for(view);
@@ -6785,26 +6875,30 @@ fn model_color(column: &Column) -> Color32 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_nodes(
     ui: &mut Ui,
+    report_seq: u64,
     nodes: &[ReportNode],
     paths: &[String],
     textures: &mut HashMap<String, Result<egui::TextureHandle, String>>,
     tools: &mut crate::workspace_tools::PlotToolState,
     start: usize,
     end: usize,
+    missing_plots: &mut Vec<usize>,
 ) {
     let mut i = start;
     while i < end {
         let node = &nodes[i];
         if node.kind == "outline" {
             let next = subtree_end(nodes, i, end);
+            let default_open = node.meta["default_open"].as_bool().unwrap_or(true);
             egui::CollapsingHeader::new(RichText::new(&node.text).strong())
-                .id_salt(("report_node", node.id))
+                .id_salt(("report_node", report_seq, node.id))
                 .show_background(true)
-                .default_open(true)
+                .default_open(default_open)
                 .show(ui, |ui| {
-                    render_nodes(ui, nodes, paths, textures, tools, i + 1, next)
+                    render_nodes(ui, report_seq, nodes, paths, textures, tools, i + 1, next, missing_plots)
                 });
             i = next;
             continue;
@@ -6836,39 +6930,60 @@ fn render_nodes(
                 ui.add_space(10.0);
             }
             "plot" => {
-                if let Some(path) = node.plot.and_then(|p| paths.get(p)) {
-                    if !textures.contains_key(path) {
-                        let result = std::fs::read(path.strip_prefix("file://").unwrap_or(path))
-                            .map_err(|e| e.to_string())
-                            .and_then(|bytes| {
-                                image::load_from_memory(&bytes).map_err(|e| e.to_string())
-                            })
-                            .map(|image| {
-                                let rgba = image.to_rgba8();
-                                ui.ctx().load_texture(
-                                    path,
-                                    egui::ColorImage::from_rgba_unmultiplied(
-                                        [rgba.width() as usize, rgba.height() as usize],
-                                        &rgba,
-                                    ),
-                                    egui::TextureOptions::LINEAR,
-                                )
-                            });
-                        textures.insert(path.clone(), result);
-                    }
-                    match &textures[path] {
-                        Ok(texture) => {
-                            let max_w = 650.0 * tools.zoom;
-                            let img = ui.add(
-                                egui::Image::new(texture)
-                                    .fit_to_original_size(tools.zoom)
-                                    .max_width(max_w),
+                if let Some(plot_idx) = node.plot {
+                    if let Some(path) = paths.get(plot_idx) {
+                        if path.is_empty() {
+                            missing_plots.push(plot_idx);
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(300.0, 200.0), egui::Sense::hover());
+                            ui.painter().rect_filled(rect, 3.0, ui.visuals().faint_bg_color);
+                            ui.painter().rect_stroke(
+                                rect,
+                                3.0,
+                                egui::Stroke::new(0.8_f32, ui.visuals().widgets.noninteractive.bg_stroke.color),
+                                egui::StrokeKind::Inside,
                             );
-                            let plot_idx = node.plot.unwrap_or(node.id);
-                            tools.interact_plot(ui, img.rect, plot_idx);
+                            ui.painter().text(
+                                rect.center(),
+                                egui::Align2::CENTER_CENTER,
+                                t("Rendering plot...", "正在渲染图形..."),
+                                egui::FontId::proportional(12.5),
+                                ui.visuals().weak_text_color(),
+                            );
+                            i += 1;
+                            continue;
                         }
-                        Err(error) => {
-                            ui.colored_label(RED, format!("Could not load plot: {error}"));
+                        if !textures.contains_key(path) {
+                            let result = std::fs::read(path.strip_prefix("file://").unwrap_or(path))
+                                .map_err(|e| e.to_string())
+                                .and_then(|bytes| {
+                                    image::load_from_memory(&bytes).map_err(|e| e.to_string())
+                                })
+                                .map(|image| {
+                                    let rgba = image.to_rgba8();
+                                    ui.ctx().load_texture(
+                                        path,
+                                        egui::ColorImage::from_rgba_unmultiplied(
+                                            [rgba.width() as usize, rgba.height() as usize],
+                                            &rgba,
+                                        ),
+                                        egui::TextureOptions::LINEAR,
+                                    )
+                                });
+                            textures.insert(path.clone(), result);
+                        }
+                        match &textures[path] {
+                            Ok(texture) => {
+                                let max_w = 650.0 * tools.zoom;
+                                let img = ui.add(
+                                    egui::Image::new(texture)
+                                        .fit_to_original_size(tools.zoom)
+                                        .max_width(max_w),
+                                );
+                                tools.interact_plot(ui, img.rect, plot_idx);
+                            }
+                            Err(error) => {
+                                ui.colored_label(RED, format!("Could not load plot: {error}"));
+                            }
                         }
                     }
                 }

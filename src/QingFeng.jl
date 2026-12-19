@@ -939,6 +939,115 @@ function qf_report_plots()
     end
 end
 
+function _collect_plot_nodes_open!(out::Vector{Tuple{String,PlotSpec,Bool}}, node::ReportNode,
+                                   path::Vector{String}, open::Bool)
+    if node isa OutlineNode
+        child_open = open && (get(node.meta, "default_open", true) !== false)
+        for c in node.children
+            sub = c isa OutlineNode ? vcat(path, c.text) : path
+            _collect_plot_nodes_open!(out, c, sub, child_open)
+        end
+    elseif node isa PlotNode
+        push!(out, (join(path, " > "), node.spec, open))
+    end
+    return out
+end
+
+function _single_plot_cache_path(path::String, spec::PlotSpec, dt)
+    key = _plot_cache_key(Tuple{String,PlotSpec}[(path, spec)], dt)
+    return try
+        joinpath(_plot_cache_root(), "single", key * "_" * String(spec.kind) * ".png")
+    catch
+        nothing
+    end
+end
+
+function _render_single_cached_plot(path::String, spec::PlotSpec, dt)
+    cpath = _single_plot_cache_path(path, spec, dt)
+    if cpath !== nothing && isfile(cpath) && filesize(cpath) > 0
+        return "file://" * cpath
+    end
+    if cpath !== nothing
+        try
+            mkpath(dirname(cpath))
+            tmp = cpath * ".tmp." * string(getpid()) * "." * string(time_ns()) * ".png"
+            _optional_call(:QFGraph, :render_plot, spec, tmp; data = dt)
+            if isfile(cpath) && filesize(cpath) > 0
+                rm(tmp; force = true)
+            else
+                mv(tmp, cpath; force = true)
+            end
+            return "file://" * cpath
+        catch
+        end
+    end
+    dir = mktempdir(; prefix = "qf_plot_")
+    out = joinpath(dir, String(spec.kind) * ".png")
+    _optional_call(:QFGraph, :render_plot, spec, out; data = dt)
+    return "file://" * out
+end
+
+function qf_report_plots_initial()
+    guard() do
+        rep = LAST_REPORT[]
+        rep === nothing && return String[]
+        dt = SESSION[].table
+        entries = Tuple{String,PlotSpec,Bool}[]
+        _collect_plot_nodes_open!(entries, rep.root, String[rep.root.text], true)
+        isempty(entries) && return String[]
+        # When all plots are in initially-open outlines, keep the fast full-report cache path.
+        if all(e -> e[3], entries)
+            return qf_report_plots()
+        end
+        # Check if the full-report directory cache already exists from a previous full render.
+        plots = Tuple{String,PlotSpec}[(e[1], e[2]) for e in entries]
+        key = _plot_cache_key(plots, dt)
+        expected_names = ["plot_" * lpad(i, 2, '0') * "_" * String(p[2].kind) * ".png" for (i, p) in enumerate(plots)]
+        cache_dir = try
+            joinpath(_plot_cache_root(), key)
+        catch
+            nothing
+        end
+        if cache_dir !== nothing && isfile(joinpath(cache_dir, ".ready"))
+            cached = [joinpath(cache_dir, n) for n in expected_names]
+            if all(p -> isfile(p) && filesize(p) > 0, cached)
+                return String["file://" * p for p in cached]
+            end
+        end
+        # Lazy mode: only render plots in initially-open outlines; collapsed outlines stay "" until expanded!
+        out = Vector{String}(undef, length(entries))
+        for (i, (ppath, spec, is_open)) in enumerate(entries)
+            cpath = _single_plot_cache_path(ppath, spec, dt)
+            if cpath !== nothing && isfile(cpath) && filesize(cpath) > 0
+                out[i] = "file://" * cpath
+            elseif is_open
+                out[i] = _render_single_cached_plot(ppath, spec, dt)
+            else
+                out[i] = ""
+            end
+        end
+        return out
+    end
+end
+
+function qf_render_plot_indices(indices::AbstractVector{<:Integer})
+    guard() do
+        rep = LAST_REPORT[]
+        rep === nothing && return Dict{Int,String}()
+        dt = SESSION[].table
+        plots = Tuple{String,PlotSpec}[]
+        _collect_plot_nodes!(plots, rep.root, String[rep.root.text])
+        rendered = Dict{Int,String}()
+        for raw_idx in indices
+            idx = Int(raw_idx)
+            1 <= idx <= length(plots) || continue
+            ppath, spec = plots[idx]
+            rendered[idx] = _render_single_cached_plot(ppath, spec, dt)
+        end
+        return rendered
+    end
+end
+
 qf_script() = export_script(SESSION[])
 
 include("desktop_bridge.jl")
@@ -978,6 +1087,7 @@ merge!(_DESKTOP_OP_HANDLERS, Dict{String,Function}(
     "row_statistics_preview" => (req, _) -> _desktop_row_statistics(req, false),
     "row_statistics_apply"   => (req, _) -> _desktop_row_statistics(req, true),
     "data_filter"            => (req, _) -> _desktop_data_filter(req),
+    "render_report_plots"    => _op_render_report_plots,
     "table_filter"           => (req, _) -> _desktop_table_filter(req, false),
     "table_filter_save"      => (req, _) -> _desktop_table_filter(req, true),
     "row_editor"             => (req, _) -> _desktop_row_editor(req),

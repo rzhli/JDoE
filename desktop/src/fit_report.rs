@@ -207,21 +207,22 @@ fn paint_modeling_icon(ui: &mut Ui, modeling: &str) {
     }
 }
 
-pub fn show(ui: &mut Ui, nodes: &[ReportNode], columns: &[Column], paths: &[String],
-    textures: &mut HashMap<String, Result<egui::TextureHandle, String>>, busy: bool) -> Option<Action> {
+pub fn show(ui: &mut Ui, report_seq: u64, nodes: &[ReportNode], columns: &[Column], paths: &[String],
+    textures: &mut HashMap<String, Result<egui::TextureHandle, String>>, busy: bool) -> (Option<Action>, Vec<usize>) {
     let mut action = None;
-    // New analysis gets independent selection/FDR/collapse state.
-    ui.push_id(("fit_report", paths.first()), |ui| {
+    let mut missing_plots = Vec::new();
+    // New analysis gets independent selection/FDR/collapse state; lazy plot arrivals keep report_seq unchanged.
+    ui.push_id(("fit_report", report_seq), |ui| {
         let report_id = ui.id();
-        render(ui, report_id, nodes, columns, paths, textures, 0, nodes.len(), "", busy, &mut action);
+        render(ui, report_id, nodes, columns, paths, textures, 0, nodes.len(), "", busy, &mut action, &mut missing_plots);
     });
-    action
+    (action, missing_plots)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn render(ui: &mut Ui, report_id: egui::Id, nodes: &[ReportNode], columns: &[Column], paths: &[String],
     textures: &mut HashMap<String, Result<egui::TextureHandle, String>>, start: usize,
-    end: usize, response: &str, busy: bool, action: &mut Option<Action>) {
+    end: usize, response: &str, busy: bool, action: &mut Option<Action>, missing_plots: &mut Vec<usize>) {
     let mut i = start;
     while i < end {
         let node = &nodes[i];
@@ -230,12 +231,13 @@ fn render(ui: &mut Ui, report_id: egui::Id, nodes: &[ReportNode], columns: &[Col
             let layout = node.meta["layout"].as_str().unwrap_or("");
             let response = node.meta["response"].as_str().unwrap_or(response);
             let id = ui.make_persistent_id(("outline", node.id));
+            let default_open = node.meta["default_open"].as_bool().unwrap_or(true);
             let heading_width = if matches!(layout, "fit_group" | "fit_response" | "whole_model" | "fit_effect") {
                 ui.available_width()
             } else {
                 estimate_section_width(ui.ctx(), report_id, &nodes[i..next]).min(ui.available_width())
             };
-            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true)
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open)
                 .show_header(ui, |ui| {
                     let band = egui::Rect::from_min_size(ui.cursor().min,
                         egui::vec2((heading_width-20.0).max(1.0),ui.spacing().interact_size.y));
@@ -346,10 +348,11 @@ fn render(ui: &mut Ui, report_id: egui::Id, nodes: &[ReportNode], columns: &[Col
                                 ui.vertical(|ui| {
                                     ui.set_width(top_w);
                                     ui.set_max_width(top_w);
+                                    let whole_default_open = nodes[ws].meta["default_open"].as_bool().unwrap_or(true);
                                     let state = egui::collapsing_header::CollapsingState::load_with_default_open(
                                         ui.ctx(),
                                         whole_id,
-                                        true,
+                                        whole_default_open,
                                     );
                                     whole_open = state.is_open();
                                     state
@@ -366,20 +369,20 @@ fn render(ui: &mut Ui, report_id: egui::Id, nodes: &[ReportNode], columns: &[Col
                                             ui.strong(label(&nodes[ws].text));
                                         })
                                         .body(|ui| {
-                                            render(ui, report_id, nodes, columns, paths, textures, ws + 1, upper_end, response, busy, action);
+                                            render(ui, report_id, nodes, columns, paths, textures, ws + 1, upper_end, response, busy, action, missing_plots);
                                         });
                                 });
                                 for &(cs, ce) in &other_ranges {
                                     ui.vertical(|ui| {
                                         ui.set_width(325.0);
                                         ui.set_max_width(325.0);
-                                        render(ui, report_id, nodes, columns, paths, textures, cs, ce, response, busy, action);
+                                        render(ui, report_id, nodes, columns, paths, textures, cs, ce, response, busy, action, missing_plots);
                                     });
                                 }
                             });
                             if whole_open && upper_end < we {
                                 ui.indent(("whole_lower", nodes[ws].id), |ui| {
-                                    render(ui, report_id, nodes, columns, paths, textures, upper_end, we, response, busy, action);
+                                    render(ui, report_id, nodes, columns, paths, textures, upper_end, we, response, busy, action, missing_plots);
                                 });
                             }
                         } else {
@@ -389,19 +392,19 @@ fn render(ui: &mut Ui, report_id: egui::Id, nodes: &[ReportNode], columns: &[Col
                                     ui.vertical(|ui| {
                                         ui.set_width(325.0);
                                         ui.set_max_width(325.0);
-                                        render(ui, report_id, nodes, columns, paths, textures, cs, ce, response, busy, action);
+                                        render(ui, report_id, nodes, columns, paths, textures, cs, ce, response, busy, action, missing_plots);
                                     });
                                 }
                             });
                         }
-                    } else {render(ui, report_id, nodes, columns, paths, textures, i + 1, next, response, busy, action);}
+                    } else {render(ui, report_id, nodes, columns, paths, textures, i + 1, next, response, busy, action, missing_plots);}
                 });
             i = next; continue;
         }
         match node.kind.as_str() {
             "table" if node.meta["presentation"] == "effect_summary" => effect_summary(ui, report_id, node, columns, response, busy, action),
             "table" => table(ui, node),
-            "plot" => plot(ui, node, paths, textures),
+            "plot" => plot(ui, node, paths, textures, missing_plots),
             "title" | "text" => {ui.label(label(&node.text));},
             _ => {},
         }
@@ -1148,8 +1151,34 @@ fn table(ui: &mut Ui, node: &ReportNode) {
     ui.add_space(5.0);
 }
 
-fn plot(ui: &mut Ui, node: &ReportNode, paths: &[String], textures: &mut HashMap<String,Result<egui::TextureHandle,String>>) {
-    let Some(path) = node.plot.and_then(|p|paths.get(p)) else {return};
+fn plot(
+    ui: &mut Ui,
+    node: &ReportNode,
+    paths: &[String],
+    textures: &mut HashMap<String,Result<egui::TextureHandle,String>>,
+    missing_plots: &mut Vec<usize>,
+) {
+    let Some(plot_idx) = node.plot else { return };
+    let Some(path) = paths.get(plot_idx) else { return };
+    if path.is_empty() {
+        missing_plots.push(plot_idx);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(300.0, 200.0), egui::Sense::hover());
+        ui.painter().rect_filled(rect, 3.0, ui.visuals().faint_bg_color);
+        ui.painter().rect_stroke(
+            rect,
+            3.0,
+            egui::Stroke::new(0.8_f32, ui.visuals().widgets.noninteractive.bg_stroke.color),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            t("Rendering plot...", "正在渲染图形..."),
+            egui::FontId::proportional(12.5),
+            ui.visuals().weak_text_color(),
+        );
+        return;
+    }
     if !textures.contains_key(path) {
         let result = std::fs::read(path.strip_prefix("file://").unwrap_or(path)).map_err(|e|e.to_string())
             .and_then(|bytes|image::load_from_memory(&bytes).map_err(|e|e.to_string())).map(|img| {

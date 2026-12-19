@@ -138,10 +138,11 @@ using LinearAlgebra, Statistics
         y = 1 .+ 2 .* x .+ 3 .* x .^ 2
         dt = DataTable("t"; columns = [Column("x", x), Column("y", y)])
         f = fit_model(dt, :y, ["x", "x*x"])
-        @test f.terms == ["Intercept", "x", "x*x"]
+        @test f.terms == ["Intercept", "x", "(x-3.5)*(x-3.5)"]
         @test f.estimate ≈ [1 - 3 * 3.5^2, 2 + 6 * 3.5, 3.0] atol = 1e-8
         @test f.rsquare ≈ 1.0
         u = fit_model(dt, :y, ["x", "x*x"]; center_polynomials = false)
+        @test u.terms == ["Intercept", "x", "x*x"]
         @test u.estimate ≈ [1.0, 2.0, 3.0] atol = 1e-8
         dt2 = DataTable("t"; columns = [Column("x", x), Column("x2", 2 .* x), Column("y", y)])
         z = fit_model(dt2, :y, ["x", "x2"])

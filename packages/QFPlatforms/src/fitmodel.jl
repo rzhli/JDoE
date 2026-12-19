@@ -372,7 +372,9 @@ function _sls_report_with_fit(dt::DataTable, y::Symbol, effects::Vector{String},
                 meta = Dict("layout" => "fit_effect", "effect" => lev.source)))
         end
     end
-    return OutlineNode("Response $y", response_kids; meta = Dict("layout" => "fit_response", "response" => string(y))), res
+    rmeta = Dict{String,Any}("layout" => "fit_response", "response" => string(y))
+    get(opts, :response_closed, false) && (rmeta["default_open"] = false)
+    return OutlineNode("Response $y", response_kids; meta = rmeta), res
 end
 
 _sls_report(dt::DataTable, y::Symbol, effects::Vector{String}, opts::Dict{Symbol,Any}, level::Float64) =

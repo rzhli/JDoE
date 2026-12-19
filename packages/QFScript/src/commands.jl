@@ -804,7 +804,21 @@ function _cmd_fit_model(env::ScriptEnv, raw; group::Bool = false)
             continue
         elseif h === :transformcolumn
             _transform_column!(env, c)
-        elseif h === :emphasis || h === :sendtoreport || h === :keepdialogopen
+        elseif h === :sendtoreport
+            for d in _cargs(c)
+                _chead(d) === :dispatch || continue
+                da = _cargs(d)
+                if length(da) >= 4 && da[2] isa AbstractString && startswith(da[2], "Response ")
+                    lst = da[4]
+                    for item in (lst isa Expr && lst.head === :list ? lst.args : Any[lst])
+                        if _chead(item) === :close && _flag(item)
+                            opts[:response_closed] = true
+                        end
+                    end
+                end
+            end
+            continue
+        elseif h === :emphasis || h === :keepdialogopen
             # Report layout only; the report tree has one fixed arrangement.
             continue
         elseif h === :by

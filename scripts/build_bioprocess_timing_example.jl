@@ -129,24 +129,11 @@ prof_pd_apg   = extract_script(raw, "Profiler: Phase_dependent, APG + Titer")
 prof_st       = extract_script(raw, "Profiler: Static")
 prof_st_apg   = extract_script(raw, "Profiler: Static, APG + Titer")
 
-# Focused 2-response decoupling Fit Group (Titer + APG, Fig. 3)
-fg_titer_apg = """Fit Group(
-    Fit Model(Y(:Titer), Effects(:T1 & RS, :T2 & RS, :T3 & RS, :DO1 & RS, :DO2 & RS, :DO3 & RS, :SCD & RS, :Feed & RS, :T1 * :T1, :T1 * :T2, :T2 * :T2, :T1 * :DO1, :DO1 * :DO1, :T3 * :DO3, :T1 * :SCD, :DO1 * :SCD, :T1 * :Feed, :T3 * :Feed, :DO1 * :Feed, :DO3 * :Feed, :SCD * :Feed, :Feed * :Feed), Personality("Standard Least Squares"), Run(Press(1))),
-    Fit Model(Y(:APG), Effects(:T1 & RS, :T2 & RS, :T3 & RS, :DO1 & RS, :DO2 & RS, :DO3 & RS, :SCD & RS, :Feed & RS, :T1 * :T2, :T1 * :T3, :T2 * :T3, :T1 * :DO1, :DO1 * :DO1, :DO1 * :DO3, :DO1 * :SCD, :DO2 * :SCD, :DO3 * :SCD, :T2 * :Feed, :T3 * :Feed), Personality("Standard Least Squares"), Run(Press(1)))
-);"""
-
-# Static constant-parameter reference Fit Group (T, DO, SCD, Feed — Table S6 comparison)
-fg_static = """Fit Group(
-    Fit Model(Y(:Viability, :Titer, :APG, :BPG, :LMW, :HMW, :Oligo), Effects(:T, :DO, :SCD, :Feed, :T * :T, :DO * :DO, :SCD * :SCD, :Feed * :Feed, :T * :DO, :T * :SCD, :T * :Feed, :DO * :SCD, :DO * :Feed, :SCD * :Feed), Personality("Standard Least Squares"), Run(Press(1)))
-);"""
-
 scripts = TableScript[
-    TableScript("Data Filter: -Outliers (1,17,30) -Validation (n=71)", df_no_out),
-    TableScript("Data Filter: -Validation (n=74, Table S3)", df_no_val),
-    TableScript("Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)", fg_without),
-    TableScript("Model: WITH Outliers + Log[Lactate] (Table S3, 8Y)", fg_with),
-    TableScript("Model: Phase-Dependent Titer + APG Decoupling (Fig. 3)", fg_titer_apg),
-    TableScript("Model: Static Reference Constant T & DO (Table S6, 7Y)", fg_static),
+    TableScript("Data Filter:  - Validation", df_no_val),
+    TableScript("Data Filter:  -1, -17, -30 (Outliers) , -Validation", df_no_out),
+    TableScript("Fit Group: WITH outliers", fg_with),
+    TableScript("Fit Group: WITHOUT outliers", fg_without),
     TableScript("Profiler: Phase_dependent", prof_pd),
     TableScript("Profiler: Phase_dependent, APG + Titer", prof_pd_apg),
     TableScript("Profiler: Static", prof_st),
@@ -162,8 +149,8 @@ Dataset Structure (78 Bioreactors, Day 14 Harvest):
 • Bioreactors 1, 17, and 30 are lactate-accumulating outliers. Default row state excludes those 3 outliers + 4 Validation runs (71 active runs, matching Table S4).
 
 Key Paper Findings Reproduced in QingFeng:
-1. Table S3 (WITH outliers, n=74): Run "Data Filter: -Validation" then "Model: WITH Outliers + Log[Lactate]" -> Log[Lactate] R²=0.910, RMSE=0.515, PRESS RMSE=0.556.
-2. Table S4 (WITHOUT outliers, n=71/68): Run "Model: Phase-Dependent WITHOUT Outliers" -> Titer R²=0.984 (RMSE=187.73, PRESS=243.33), APG R²=0.969 (RMSE=0.762), Viability R²=0.948 (RMSE=2.337), BPG R²=0.924, LMW R²=0.934, HMW R²=0.921, Oligo R²=0.941.
+1. Table S3 (WITH outliers, n=74): Run "Data Filter:  - Validation" then "Fit Group: WITH outliers" -> Log[Lactate] R²=0.910, RMSE=0.515, PRESS RMSE=0.556.
+2. Table S4 (WITHOUT outliers, n=71/68): Run "Fit Group: WITHOUT outliers" -> Titer R²=0.984 (RMSE=187.73, PRESS=243.33), APG R²=0.969 (RMSE=0.762), Viability R²=0.948 (RMSE=2.337), BPG R²=0.924, LMW R²=0.934, HMW R²=0.921, Oligo R²=0.941.
 3. Variable Importance (Table S8): Open Prediction Profiler and enable "Variable Importance" -> T1 dominates Titer (~0.64/0.71) while T3 dominates APG (~0.41/0.45) and BPG (~0.33/0.38).
 4. Multivariate Optimization (Table S7 & Table S9): Non-symmetric ResponseLimits (Viability Mid d=0.95, LMW Mid d=0.10, APG Mid d=0.20, Titer Imp=7) are embedded on every response column. Phase-dependent shifting (high T1 -> low T2/T3) decouples Titer from APG, gaining +1.56 g/L Titer while lowering APG by -1.3% vs static constant T."""
 
@@ -187,14 +174,12 @@ end
 meta["cached_formulas"] = cached_formulas
 meta["desktop_script_groups"] = Dict{String,Any}[
     Dict("name" => "Data Filter:", "items" => [
-        "Data Filter: -Outliers (1,17,30) -Validation (n=71)",
-        "Data Filter: -Validation (n=74, Table S3)",
+        "Data Filter:  - Validation",
+        "Data Filter:  -1, -17, -30 (Outliers) , -Validation",
     ]),
     Dict("name" => "Models", "items" => [
-        "Model: Phase-Dependent WITHOUT Outliers (Table S4, 7Y)",
-        "Model: WITH Outliers + Log[Lactate] (Table S3, 8Y)",
-        "Model: Phase-Dependent Titer + APG Decoupling (Fig. 3)",
-        "Model: Static Reference Constant T & DO (Table S6, 7Y)",
+        "Fit Group: WITH outliers",
+        "Fit Group: WITHOUT outliers",
     ]),
     Dict("name" => "Profiler:", "items" => [
         "Profiler: Phase_dependent",

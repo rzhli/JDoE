@@ -10,6 +10,8 @@ const _DESKTOP_PLOT_PATHS = Ref(String[])
 const _DESKTOP_PLOT_ERROR = Ref("")
 const _DESKTOP_TABLE_IDENTITY = Ref{Union{Nothing,DataTable}}(nothing)
 const _DESKTOP_TABLE_GENERATION = Ref(0)
+const _DESKTOP_DATA_VERSION = Ref(0)
+const _DESKTOP_SCRIPT_CACHE = Dict{UInt64,Tuple{AnalysisReport,String}}()
 const _DESKTOP_ROLES = ("y", "x", "by", "weight", "freq", "group")
 const _DESKTOP_OPERATIONS = Set((
     "table_options", "row_menu", "column_menu",
@@ -35,7 +37,7 @@ const _DESKTOP_OPERATIONS = Set((
     "fit_model_source", "fit_model_run", "fit_model_save", "fit_model_delete",
     "fit_model_profile", "fit_model_optimize", "fit_model_compare_opt",
     "fit_model_validation", "fit_model_stepwise_to_sls",
-    "fit_model_save_column", "fit_model_edit_effects",
+    "fit_model_save_column", "fit_model_edit_effects", "render_report_plots",
     "excel_import_source", "excel_import_preview", "excel_import_run",
     "custom_design_spec", "custom_design_preview", "custom_design_evaluate", "custom_design_table", "custom_design_restore",
     "easy_doe_spec", "easy_doe_preview", "easy_doe_data", "easy_doe_set_cell", "easy_doe_set_design_cell",
@@ -95,8 +97,9 @@ end
 
 # Clear before potentially mutating operations: an interpreter or formula may
 # have changed some cells before reporting an error, invalidating old results.
-function _desktop_mutate(f::Function)
+function _desktop_mutate(f::Function; bump_data_version::Bool = true)
     _desktop_clear_report!()
+    bump_data_version && (_DESKTOP_DATA_VERSION[] += 1)
     return f()
 end
 
@@ -111,13 +114,28 @@ function _desktop_plot_paths()
         _DESKTOP_PLOT_PATHS[] = String[]
         _DESKTOP_PLOT_ERROR[] = ""
         try
-            _DESKTOP_PLOT_PATHS[] = String.(_desktop_checked(qf_report_plots()))
+            _DESKTOP_PLOT_PATHS[] = String.(_desktop_checked(qf_report_plots_initial()))
         catch err
             # Numerical reports remain usable if an individual renderer fails.
             _DESKTOP_PLOT_ERROR[] = Base.invokelatest(sprint, showerror, err)
         end
     end
     return copy(_DESKTOP_PLOT_PATHS[])
+end
+
+function _op_render_report_plots(request::DesktopObject, ::String)
+    raw = get(request, "indices", Any[])
+    raw isa AbstractVector || throw(ArgumentError("indices must be an array."))
+    # Rust sends 0-based plot indices; convert to 1-based Julia indices.
+    idxs = Int[Int(i) + 1 for i in raw if i isa Real && i >= 0]
+    rendered = _desktop_checked(qf_render_plot_indices(idxs))
+    paths = _DESKTOP_PLOT_PATHS[]
+    for (idx, url) in rendered
+        if 1 <= idx <= length(paths)
+            paths[idx] = url
+        end
+    end
+    return Dict{String,Any}("plot_paths" => copy(paths))
 end
 
 function _desktop_snapshot()
@@ -419,6 +437,16 @@ function _desktop_launch(request::AbstractDict)
     return "Completed $(platform_display_name(platform))."
 end
 
+function _desktop_script_cache_key(table::DataTable, source::String)
+    return hash((objectid(table), _DESKTOP_TABLE_GENERATION[], _DESKTOP_DATA_VERSION[],
+                 n_rows(table), n_cols(table), table.row_states.excluded, source))
+end
+
+function _desktop_is_cacheable_analysis_script(source::AbstractString)
+    s = lowercase(lstrip(source))
+    return startswith(s, "fit group(") || startswith(s, "fit model(") || startswith(s, "profiler(")
+end
+
 function _desktop_run_script(source::String)
     filter_config = _desktop_data_filter_from_script(SESSION[].table, source)
     if filter_config !== nothing
@@ -426,10 +454,25 @@ function _desktop_run_script(source::String)
         record!(SESSION[], source)
         return message
     end
+    tbl_before = SESSION[].table
+    cacheable = tbl_before !== nothing && _desktop_is_cacheable_analysis_script(source)
+    if cacheable
+        ckey = _desktop_script_cache_key(tbl_before, source)
+        cached = get(_DESKTOP_SCRIPT_CACHE, ckey, nothing)
+        if cached !== nothing
+            LAST_REPORT[] = cached[1]
+            return cached[2]
+        end
+    end
+    cols_before = tbl_before === nothing ? 0 : n_cols(tbl_before)
     profiler_spec = _desktop_formula_profiler_from_script(SESSION[].table, source)
     if profiler_spec !== nothing
         message = _desktop_formula_profiler_run(SESSION[].table, profiler_spec)
         record!(SESSION[], source)
+        if cacheable && LAST_REPORT[] !== nothing
+            length(_DESKTOP_SCRIPT_CACHE) >= 16 && empty!(_DESKTOP_SCRIPT_CACHE)
+            _DESKTOP_SCRIPT_CACHE[_desktop_script_cache_key(SESSION[].table, source)] = (LAST_REPORT[], message)
+        end
         return message
     end
     env = ScriptEnv()
@@ -439,12 +482,21 @@ function _desktop_run_script(source::String)
         SESSION[].table = env.table
         SESSION[].source = env.table.name
         _DESKTOP_OFFSET[] = 0
+        _DESKTOP_DATA_VERSION[] += 1
+        empty!(_DESKTOP_SCRIPT_CACHE)
+    elseif SESSION[].table !== nothing && n_cols(SESSION[].table) != cols_before
+        _DESKTOP_DATA_VERSION[] += 1
     end
     record!(SESSION[], source)
     # A later statement may edit the data after an analysis. Only show the
     # final result as a report, avoiding an already stale intermediate one.
     !isempty(results) && last(results) isa AnalysisReport && (LAST_REPORT[] = last(results))
-    return "Ran script ($(length(results)) statement(s))."
+    message = "Ran script ($(length(results)) statement(s))."
+    if cacheable && SESSION[].table === tbl_before && LAST_REPORT[] !== nothing
+        length(_DESKTOP_SCRIPT_CACHE) >= 16 && empty!(_DESKTOP_SCRIPT_CACHE)
+        _DESKTOP_SCRIPT_CACHE[_desktop_script_cache_key(SESSION[].table, source)] = (LAST_REPORT[], message)
+    end
+    return message
 end
 
 struct _DesktopDialogRestoreError <: Exception
@@ -700,7 +752,9 @@ function _op_run_table_script(request::DesktopObject, ::String)
             return Dict{String,Any}("dialog" => "classical_doe", "spec" => spec)
         end
     end
-    return _desktop_mutate(() -> _desktop_run_script(table.table_scripts[index].source))
+    src = table.table_scripts[index].source
+    bump = !_desktop_is_cacheable_analysis_script(src)
+    return _desktop_mutate(() -> _desktop_run_script(src); bump_data_version = bump)
 end
 
 function _op_run_script(request::DesktopObject, ::String)
@@ -944,7 +998,7 @@ function desktop_dispatch(request)
                 "message" => message)
             # Width scans do not change the page, row states or report. Avoid
             # retransmitting the whole visible table for each column batch.
-            operation in ("column_width_values", "table_filter", "table_summary", "row_statistics_preview", "formula_source", "formula_preview", "fit_model_profile", "fit_model_optimize", "fit_model_compare_opt", "fit_model_validation") ||
+            operation in ("column_width_values", "table_filter", "table_summary", "row_statistics_preview", "formula_source", "formula_preview", "fit_model_profile", "fit_model_optimize", "fit_model_compare_opt", "fit_model_validation", "render_report_plots") ||
                 (operation == "data_filter" && get(parsed, "action", "read") == "read") ||
                 (operation == "row_editor" && !value["changed"]) || (response["snapshot"] = _desktop_snapshot())
             value isa AbstractDict && (response["data"] = value)

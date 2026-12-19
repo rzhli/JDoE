@@ -20,7 +20,7 @@ using QFCore: PlotSpec, PlotNode, OutlineNode, TableNode, TextNode, TitleNode, R
 using QFData
 using QFData: DataTable, column
 
-export figure, figures, plot_specs, render_report, save_figure, plot_kinds
+export figure, figures, plot_specs, render_report, render_plot, save_figure, plot_kinds
 
 const _PALETTE = CairoMakie.Makie.wong_colors()
 _color(i::Integer) = _PALETTE[mod1(i, length(_PALETTE))]
@@ -176,6 +176,15 @@ function save_figure(path::AbstractString, fig::Figure; px_per_unit::Real = 2)
         save(path, fig)
     end
     return String(path)
+end
+
+function render_plot(spec::PlotSpec, path::AbstractString; data = nothing, size = (640, 420))
+    compact = _opt(spec, "compact_report", false)
+    fig = figure(spec; data = data,
+                 size = compact ? _compact_size(spec.kind) : size,
+                 title = nothing)
+    mkpath(dirname(path))
+    return save_figure(path, fig; px_per_unit = compact ? 1.25 : 2)
 end
 
 """
