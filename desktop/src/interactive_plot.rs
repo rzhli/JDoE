@@ -596,7 +596,7 @@ pub fn show(ui: &mut Ui, id_key: egui::Id, meta: &Value, max_width: f32) -> bool
         )
     };
 
-    let painter = ui.painter();
+    let painter = ui.painter().clone();
     let dark = ui.visuals().dark_mode;
     let bg = if dark { Color32::from_gray(28) } else { Color32::WHITE };
     let border_col = if dark { Color32::from_gray(110) } else { Color32::from_gray(165) };
