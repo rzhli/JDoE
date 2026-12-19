@@ -6916,14 +6916,20 @@ fn render_nodes(
                 } else {
                     Color32::from_gray(236)
                 };
+                let has_name_col = node.rows.iter().any(|r| {
+                    r.first().is_some_and(|c| {
+                        let s = c.trim();
+                        !s.is_empty() && s.parse::<f64>().is_err()
+                    })
+                });
                 egui::Grid::new(("report_table", node.id))
-                    .min_col_width(80.0)
-                    .spacing([8.0, 1.0])
+                    .min_col_width(72.0)
+                    .spacing([0.0, 0.0])
                     .show(ui, |ui| {
                         for col in &node.columns {
                             egui::Frame::NONE
                                 .fill(label_bg)
-                                .inner_margin(egui::Margin::symmetric(5, 2))
+                                .inner_margin(egui::Margin::symmetric(8, 3))
                                 .show(ui, |ui| {
                                     ui.set_min_width(ui.available_width());
                                     ui.strong(col);
@@ -6932,20 +6938,28 @@ fn render_nodes(
                         ui.end_row();
                         for row in &node.rows {
                             for (ci, cell) in row.iter().enumerate() {
-                                if ci == 0 {
+                                if ci == 0 && has_name_col {
                                     egui::Frame::NONE
                                         .fill(label_bg)
-                                        .inner_margin(egui::Margin::symmetric(5, 1))
+                                        .inner_margin(egui::Margin::symmetric(8, 2))
                                         .show(ui, |ui| {
                                             ui.set_min_width(ui.available_width());
                                             ui.label(cell);
                                         });
                                 } else if cell.trim().parse::<f64>().is_ok() {
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        ui.label(cell);
-                                    });
+                                    egui::Frame::NONE
+                                        .inner_margin(egui::Margin::symmetric(8, 2))
+                                        .show(ui, |ui| {
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                ui.label(cell);
+                                            });
+                                        });
                                 } else {
-                                    ui.label(cell);
+                                    egui::Frame::NONE
+                                        .inner_margin(egui::Margin::symmetric(8, 2))
+                                        .show(ui, |ui| {
+                                            ui.label(cell);
+                                        });
                                 }
                             }
                             ui.end_row();

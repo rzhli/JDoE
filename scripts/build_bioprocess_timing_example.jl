@@ -195,10 +195,17 @@ dt = DataTable("Bioprocess Timing — Phase-Dependent DoDE (Kienzle et al., 2026
     metadata = meta)
 
 # Default active scope: exclude 4 Validation runs + 3 lactate outliers (#1, #17, #30) => n=71 (Table S4)
+# Mark lactate-accumulating outlier bioreactors (#1, #17, #30) with red (color=2) star/asterisk (marker=9)
+# so they stand out in diagnostic plots (Actual by Predicted, Residual, Studentized Residuals) when included.
 blk = column(dt, "Block").data
 bio = column(dt, "Bioreactor").data
 for i in 1:n_rows(dt)
-    if string(blk[i]) == "Validation" || string(bio[i]) in ("1", "17", "30")
+    is_outlier = string(bio[i]) in ("1", "17", "30")
+    if is_outlier
+        dt.row_states.color[i] = UInt8(2)
+        dt.row_states.marker[i] = UInt8(9)
+    end
+    if string(blk[i]) == "Validation" || is_outlier
         dt.row_states.excluded[i] = true
     end
 end
