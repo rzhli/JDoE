@@ -94,7 +94,7 @@ fn estimate_section_width(ctx: &egui::Context, report_id: egui::Id, nodes: &[Rep
     }
     for node in nodes {
         if node.kind == "plot" {
-            need = need.max(345.0);
+            need = need.max(375.0);
             continue;
         }
         if node.kind != "table" {
@@ -115,7 +115,7 @@ fn estimate_section_width(ctx: &egui::Context, report_id: egui::Id, nodes: &[Rep
                     d.get_temp::<bool>(es_id.with("fdr")).unwrap_or(false),
                 )
             });
-            let w = (max_src as f32 * 6.9).max(52.0) + if fdr { 275.0 } else { 240.0 };
+            let w = (max_src as f32 * 8.0).max(74.0) + if fdr { 365.0 } else { 325.0 };
             let min_w = if inline_mode == 2 { 550.0 } else { 0.0 };
             need = need.max(w.max(min_w));
             continue;
@@ -339,7 +339,7 @@ fn render(ui: &mut Ui, report_id: egui::Id, nodes: &[ReportNode], columns: &[Col
                                         .unwrap_or(0)
                                         == 2
                             });
-                            let min_top_w = if editing_inline { 575.0 } else { 300.0 };
+                            let min_top_w = if editing_inline { 575.0 } else { 380.0 };
                             let top_w = estimate_section_width(ui.ctx(), report_id, &nodes[ws..upper_end]).max(min_top_w);
                             let whole_id = ui.make_persistent_id(("outline", nodes[ws].id));
                             let mut whole_open = true;
@@ -470,13 +470,14 @@ fn effect_summary(ui: &mut Ui, report_id: egui::Id, node: &ReportNode, columns: 
     let src_hdr = t("Source", "源");
     let lw_hdr = if fdr { "FDR LogWorth" } else { "LogWorth" };
     let p_hdr = if fdr { t("FDR PValue", "FDR p 值") } else { t("PValue", "p 值") };
-    let mut es_w0 = measure_text(ui, src_hdr, true);
+    let btn_pad = ui.spacing().button_padding.x * 2.0 + 4.0;
+    let mut es_w0 = measure_text(ui, src_hdr, true) + btn_pad;
     let es_w1 = measure_text(ui, lw_hdr, true).max(measure_text(ui, "99.999", false));
     let es_w2 = 104.0_f32;
     let es_w3 = measure_text(ui, p_hdr, true).max(measure_text(ui, "0.00000 ^", false));
     for row in &node.rows {
         if let Some(s) = row.first() {
-            es_w0 = es_w0.max(measure_text(ui, s, false) + 4.0);
+            es_w0 = es_w0.max(measure_text(ui, s, false) + btn_pad);
         }
     }
     egui::ScrollArea::horizontal()

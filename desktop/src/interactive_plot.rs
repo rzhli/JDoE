@@ -368,7 +368,19 @@ pub fn show(ui: &mut Ui, id_key: egui::Id, meta: &Value, max_width: f32) -> bool
 
     let has_title = !state.title.trim().is_empty() || state.editing == EditTarget::Title;
     let top_pad = if has_title { 24.0_f32 } else { 8.0_f32 };
-    let left_margin = 58.0_f32;
+    let tick_font = FontId::proportional(11.0);
+    let y_ticks = nice_ticks(state.y_min, state.y_max, 6);
+    let max_ytick_w = y_ticks
+        .iter()
+        .map(|&ty| {
+            ui.painter()
+                .layout_no_wrap(format_tick(ty), tick_font.clone(), Color32::BLACK)
+                .size()
+                .x
+        })
+        .fold(14.0_f32, f32::max);
+    let ylabel_w = 18.0_f32;
+    let left_margin = (ylabel_w + max_ytick_w + 14.0).clamp(40.0, 68.0);
     let right_pad = 12.0_f32;
     let x_tick_h = if !tick_x.is_empty() { 34.0_f32 } else { 20.0_f32 };
     let xlabel_lines = state.xlabel.lines().count().max(1) as f32;
@@ -387,8 +399,9 @@ pub fn show(ui: &mut Ui, id_key: egui::Id, meta: &Value, max_width: f32) -> bool
         Pos2::new(plot_rect.left(), plot_rect.bottom()),
         Pos2::new(plot_rect.right(), plot_rect.bottom() + x_tick_h),
     );
+    let ylabel_right = (plot_rect.left() - max_ytick_w - 8.0).max(outer_rect.left() + ylabel_w);
     let y_axis_rect = Rect::from_min_max(
-        Pos2::new(outer_rect.left() + 18.0, plot_rect.top()),
+        Pos2::new(ylabel_right, plot_rect.top()),
         Pos2::new(plot_rect.left(), plot_rect.bottom()),
     );
     let xlabel_rect = Rect::from_min_max(
@@ -396,8 +409,8 @@ pub fn show(ui: &mut Ui, id_key: egui::Id, meta: &Value, max_width: f32) -> bool
         Pos2::new(plot_rect.right() + 6.0, outer_rect.bottom()),
     );
     let ylabel_rect = Rect::from_min_max(
-        Pos2::new(outer_rect.left(), plot_rect.top()),
-        Pos2::new(outer_rect.left() + 20.0, plot_rect.bottom()),
+        Pos2::new((ylabel_right - ylabel_w).max(outer_rect.left()), plot_rect.top()),
+        Pos2::new(ylabel_right, plot_rect.bottom()),
     );
     let title_rect = Rect::from_min_max(
         Pos2::new(plot_rect.left(), outer_rect.top()),
@@ -734,7 +747,6 @@ pub fn show(ui: &mut Ui, id_key: egui::Id, meta: &Value, max_width: f32) -> bool
     );
 
     // X ticks
-    let tick_font = FontId::proportional(11.0);
     if !tick_x.is_empty() && tick_x.len() == tick_labels.len() {
         let mut last_x = f32::NEG_INFINITY;
         for (tx, lbl) in tick_x.iter().zip(&tick_labels) {
@@ -779,7 +791,8 @@ pub fn show(ui: &mut Ui, id_key: egui::Id, meta: &Value, max_width: f32) -> bool
     }
 
     // Y ticks
-    for ty in nice_ticks(state.y_min, state.y_max, 6) {
+    for ty in &y_ticks {
+        let ty = *ty;
         let py = to_screen(state.x_min, ty).y;
         if py < plot_rect.top() - 1.0 || py > plot_rect.bottom() + 1.0 {
             continue;
