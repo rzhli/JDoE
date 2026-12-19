@@ -1365,7 +1365,13 @@ impl Workbench {
                             self.requested_plot_renders.clear();
                         }
                         if self.snapshot.plot_paths != snapshot.plot_paths {
-                            self.textures.clear();
+                            let keep: HashSet<&str> = snapshot
+                                .plot_paths
+                                .iter()
+                                .filter(|p| !p.is_empty())
+                                .map(String::as_str)
+                                .collect();
+                            self.textures.retain(|k, _| keep.contains(k.as_str()));
                         }
                         if changed_table {
                             self.screening_fit.clear_source();
@@ -5842,13 +5848,23 @@ impl Workbench {
         let was_open = self.view_open(view) && !self.window_hidden.contains(&view);
         self.show_view(view);
         let id = Self::viewport_id_for(view);
-        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Minimized(false));
-        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Visible(true));
-        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
-        ctx.request_repaint_of(id);
+        // Only send viewport commands to already-created windows; newly opened
+        // child viewports receive initial focus from `show_viewport_immediate`
+        // + `self.focus_view` on their first frame (sending commands before
+        // winit creates the surface can crash some Wayland/GL drivers).
+        #[cfg(target_os = "linux")]
+        let send_now = was_open || view == Tab::Home;
+        #[cfg(not(target_os = "linux"))]
+        let send_now = true;
+        if send_now {
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
+            ctx.request_repaint_of(id);
+        }
         ctx.request_repaint_of(egui::ViewportId::ROOT);
         #[cfg(target_os = "linux")]
-        if !cfg!(test) && was_open && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        if !cfg!(test) && was_open && crate::frame_pacer::wayland_session() {
             activate_window_on_wayland(ctx, id, self.window_captions_for(view));
         }
     }
@@ -6522,7 +6538,7 @@ impl Workbench {
             );
             if focus_now {
                 #[cfg(target_os = "linux")]
-                if !cfg!(test) && std::env::var_os("WAYLAND_DISPLAY").is_some() {
+                if !cfg!(test) && crate::frame_pacer::wayland_session() {
                     activate_window_on_wayland(ctx, id, vec![title]);
                 }
             }

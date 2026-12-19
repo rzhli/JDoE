@@ -123,6 +123,17 @@ def main():
         return
     if args.build_only:
         return
+    # On Linux Wayland sessions with XWayland available (DISPLAY set), prefer the
+    # X11 backend unless the user explicitly requested a backend via
+    # WINIT_UNIX_BACKEND. Multi-viewport winit/smithay-client-toolkit on Wayland
+    # can hit a protocol race (`not a valid new object id, message data_offer(n)`)
+    # when rapidly opening/activating secondary windows.
+    if (sys.platform.startswith("linux")
+            and env.get("DISPLAY")
+            and env.get("WAYLAND_DISPLAY")
+            and not env.get("WINIT_UNIX_BACKEND")
+            and not env.get("QF_FORCE_WAYLAND")):
+        env["WINIT_UNIX_BACKEND"] = "x11"
     os.execve(binary, [str(binary), *app_args], env)
 
 

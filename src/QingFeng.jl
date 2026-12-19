@@ -52,6 +52,15 @@ const _OPTIONAL_DEP_IDS = let
 end
 
 function _optional_module(package::Symbol)
+    # Wait for any in-flight background preload task before invoking optional packages
+    # so embedded Julia never races module loading/GC with an active UI request.
+    preload_task = _PRELOAD[]
+    if preload_task !== nothing && !istaskdone(preload_task)
+        try
+            wait(preload_task)
+        catch
+        end
+    end
     lock(_OPTIONAL_LOCK) do
         get!(_OPTIONAL_MODULES, package) do
             id = get(_OPTIONAL_PKG_IDS, package, nothing)

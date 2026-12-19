@@ -48,7 +48,48 @@ mod window_list;
 
 use std::time::Duration;
 
+fn crash_log_path() -> std::path::PathBuf {
+    if let Some(root) = std::env::var_os("QF_ROOT").filter(|v| !v.is_empty()) {
+        std::path::PathBuf::from(root).join(".runtime").join("crash.log")
+    } else {
+        std::env::temp_dir().join("qingfeng-crash.log")
+    }
+}
+
+fn install_crash_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let bt = std::backtrace::Backtrace::force_capture();
+        let path = crash_log_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let thread_name = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_owned();
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let msg = format!(
+            "=== QingFeng panic at unix={ts} (thread={thread_name}) ===\n{info}\n{bt}\n\n"
+        );
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            use std::io::Write;
+            let _ = file.write_all(msg.as_bytes());
+        }
+        eprintln!("[crash] Panic details written to {}", path.display());
+        default_hook(info);
+    }));
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    install_crash_hook();
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help") {
         println!(

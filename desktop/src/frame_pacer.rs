@@ -12,6 +12,12 @@ const MIN_FRAME: Duration = Duration::from_millis(8);
 
 /// True when winit will open Wayland windows (its own selection rule).
 pub fn wayland_session() -> bool {
+    if std::env::var("WINIT_UNIX_BACKEND")
+        .ok()
+        .is_some_and(|v| v.eq_ignore_ascii_case("x11"))
+    {
+        return false;
+    }
     let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
     set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET")
 }
